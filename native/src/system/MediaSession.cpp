@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/Background.h"
 #include "core/Log.h"
 #include "system/WinRt.h"
 #include "system/YouTubeArtwork.h"
@@ -203,7 +204,7 @@ Com<IWICBitmapSource> Picture(IStream* stream, UINT longest) {
 // C# SystemServices with ArtworkUpgradeSchedule: the large cover is looked for now and, as the browser may write its
 // history late, 2 and 6 seconds later.
 void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wstring& key, const std::wstring& appId, const std::wstring& title) {
-    std::thread([shared, key, appId, title, generation = shared->generation] {
+    background::Run("MediaSession.Sharpen", [shared, key, appId, title, generation = shared->generation] {
         HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         // also 15 and 40 s after (Whale often writes the visit down late).
         for (DWORD wait : {0u, 2000u, 4000u, 9000u, 25000u}) {
@@ -234,7 +235,7 @@ void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wst
             break;
         }
         if (SUCCEEDED(init)) CoUninitialize();
-    }).detach();
+    });
 }
 
 // a picture's pixels as one number (FNV-1a over a sample of them).
@@ -391,7 +392,7 @@ static void RefreshChangedTrack(auto& shared, bool newTrack) {
     // a browser that goes on to the next track by itself names it first and changes the picture a
     // moment later, without saying so: the picture is read again 0.5, 1.5, 3 and 6 s on.
     if (newTrack) {
-        std::thread([shared, generation = shared->generation] {
+        background::Run("MediaSession.RefreshChangedTrack", [shared, generation = shared->generation] {
             HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             for (DWORD wait : {500u, 1000u, 1500u, 3000u}) {
                 {
@@ -403,7 +404,7 @@ static void RefreshChangedTrack(auto& shared, bool newTrack) {
                 ReadProperties(shared);
             }
             if (SUCCEEDED(init)) CoUninitialize();
-        }).detach();
+        });
     }
 }
 
@@ -412,8 +413,8 @@ static void CompleteArtworkRequest(auto& shared) {
     // last cover stays up to 1.5 s and only a track that still has no picture then drops it.
     unsigned ticket = ++shared->bareTicket;
     std::weak_ptr<MediaSession::Shared> weak = shared;
-    std::thread([weak, ticket] {
-        Sleep(1500);
+    background::Run("MediaSession.CompleteArtworkRequest", [weak, ticket] {
+        background::Pause(1500);
         auto alive = weak.lock();
         if (!alive) return;
         std::lock_guard<std::mutex> lock(alive->gate);
@@ -422,7 +423,7 @@ static void CompleteArtworkRequest(auto& shared) {
         alive->coverHash = 0;
         ++alive->state.version;
         alive->Post();
-    }).detach();
+    });
 }
 
 static void ApplyMediaProperties(auto& shared, auto& request, auto& properties, auto& title, auto& artist) {

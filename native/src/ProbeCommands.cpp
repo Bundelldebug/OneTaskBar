@@ -1,3 +1,5 @@
+#include "core/Background.h"
+#include "shell/Recovery.h"
 #include "StartupCommands.h"
 #include <windows.h>
 #include <mmsystem.h>
@@ -1106,6 +1108,7 @@ std::optional<int> ProbeWindowsAndServices(const std::wstring& arguments) {
     if (arguments.find(L"--nowbar-order-test") != std::wstring::npos) return ProbeNowbarOrder();
     if (arguments.find(L"--nowbar-ink-test") != std::wstring::npos) return ProbeNowbarInk();
     if (arguments.find(L"--hud-test") != std::wstring::npos) return ProbeHud();
+    if (arguments.find(L"--recovery-test") != std::wstring::npos) return recovery::SelfTest() && background::SelfTest() ? 0 : 1;
     if (arguments.find(L"--loc-test") != std::wstring::npos) return ProbeLoc();
     if (arguments.find(L"--launch-test") != std::wstring::npos) return ProbeLaunch();
     if (arguments.find(L"--activity-test") != std::wstring::npos) return ProbeActivity();

@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/Background.h"
 #include "core/Log.h"
 #include "ui/Loc.h"
 
@@ -199,11 +200,11 @@ bool OpenPrismOverride(const activity::Item& item) {
     const std::wstring program = item.launchTarget;
     const std::wstring arguments = item.label.empty() ? L"--override-open" : L"--override-pull \"" + item.label + L"\"";
     // Prism takes the device's playback over to this PC (an older Prism just comes to the front).
-    std::thread([program, arguments] {
+    background::Run("PrismOverride.OpenPrismOverride", [program, arguments] {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         ShellExecuteW(nullptr, L"open", program.c_str(), arguments.c_str(), nullptr, SW_SHOWNORMAL);
         CoUninitialize();
-    }).detach();
+    });
     Log("prism", "asked Prism to take over a device's playback");
     return true;
 }

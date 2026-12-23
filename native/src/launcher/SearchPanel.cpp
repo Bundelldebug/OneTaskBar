@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "activity/OrielActivities.h"
+#include "core/Background.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "launcher/AppMenu.h"
@@ -180,10 +181,10 @@ void SearchPanel::StartFileSearch() {
     unsigned generation = fileGeneration;
     HWND target = surface.Handle();
     std::wstring text = query;
-    std::thread([cancel, generation, target, text] {
+    background::Run("SearchPanel.StartFileSearch", [cancel, generation, target, text] {
         auto* result = new FileResult{generation, FindFiles(text, *cancel)};
         if (*cancel || !PostMessageW(target, kFilesMessage, 0, reinterpret_cast<LPARAM>(result))) delete result;
-    }).detach();
+    });
 }
 
 void SearchPanel::LayoutCardRows(float& width, const float& padding, const float& titleGap, float& titleHeight,

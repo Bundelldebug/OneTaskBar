@@ -2,6 +2,7 @@
 #include "gfx/FrameClock.h"
 
 #include "shell/AdminSupport.h"
+#include "shell/Recovery.h"
 #include "shell/Takeover.h"
 #include "ui/Style.h"
 
@@ -20,6 +21,7 @@ AppControl::AppControl(bool replace) : replace(replace) {
     RegisterClassW(&type);
     // A hidden top-level window (not message-only), so broadcasts such as TaskbarCreated reach it.
     window = CreateWindowExW(WS_EX_TOOLWINDOW, kClass, L"One TaskBar · control", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, this);
+    if (window) recovery::ArmFault(window);
     // The administrator helper's keys come down to this window.
     if (window) ChangeWindowMessageFilterEx(window, admin::kRemoteKey, MSGFLT_ALLOW, nullptr);
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
@@ -100,6 +102,9 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
             if (desktopChanged) desktopChanged(force);
         } else if (wParam == kTrayTimer) {
             TrackTrayUsage();
+        } else if (wParam == recovery::kFaultTimer) {
+            KillTimer(window, recovery::kFaultTimer);
+            recovery::RaiseFault();
         }
         return 0;
     case admin::kRemoteKey:

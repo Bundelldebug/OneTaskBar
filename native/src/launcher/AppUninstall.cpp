@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Log.h"
 #include "ui/Loc.h"
 
@@ -152,7 +153,7 @@ bool CanUninstall(const std::wstring& appId, const std::wstring& target, const s
 }
 
 void UninstallApp(const std::wstring& name, const std::wstring& appId, const std::wstring& target, const std::wstring& executable) {
-    std::thread([name, appId, target, executable] {
+    background::Run("AppUninstall.UninstallApp", [name, appId, target, executable] {
         std::wstring shown = name.empty() ? loc::Say(L"이 앱", L"this app", L"このアプリ", L"此应用") : name;
         std::wstring question = loc::Say(L"‘%s’ 앱을 삭제할까요?", L"Uninstall \"%s\"?", L"「%s」をアンインストールしますか?", L"要卸载“%s”吗?");
         size_t at = question.find(L"%s");
@@ -180,7 +181,7 @@ void UninstallApp(const std::wstring& name, const std::wstring& appId, const std
         HINSTANCE result = ShellExecuteW(nullptr, L"open", program.c_str(), arguments.empty() ? nullptr : arguments.c_str(), nullptr, SW_SHOWNORMAL);
         Log("uninstall", "started the uninstaller of " + Narrow(shown));
         if (reinterpret_cast<INT_PTR>(result) <= 32) OpenInstalledApps();
-    }).detach();
+    });
 }
 
 }  // namespace otb

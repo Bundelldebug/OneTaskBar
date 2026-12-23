@@ -1,5 +1,6 @@
 #include "system/DeviceLevels.h"
 #include "custom/Widgets.h"
+#include "core/Background.h"
 #include "core/Log.h"
 
 #include <windows.h>
@@ -172,13 +173,13 @@ std::vector<DeviceLevel> ConnectedLevels() {
     }
     if (GetTickCount64() - readAt > 8000 && !reading) {
         reading = true;
-        std::thread([] {
+        background::Run("DeviceLevels.ConnectedLevels", [] {
             std::vector<DeviceLevel> next = ReadConnectedLevels();
             std::lock_guard<std::mutex> done(gate);
             cached = std::move(next);
             readAt = GetTickCount64();
             reading = false;
-        }).detach();
+        });
     }
     return cached;
 }

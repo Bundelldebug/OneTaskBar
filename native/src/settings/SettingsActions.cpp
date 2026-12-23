@@ -15,6 +15,7 @@
 #include <optional>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "desktop/DesktopWidgets.h"
@@ -43,10 +44,10 @@ std::wstring ApplyWallpaper(SettingsWindow* window) {
         return L"저장한 프리셋이 없습니다";
     if (!window)
         return L"설정 창을 찾지 못했습니다";
-    std::thread([window, desktop, lock] {
+    background::Run("SettingsActions.ApplyWallpaper", [window, desktop, lock] {
         std::wstring result = wallpaper::Apply(desktop, lock);
         window->Post([window, result] { window->Say(result); });
-    }).detach();
+    });
     return L"프리셋을 적용하는 중입니다";
 }
 
@@ -65,7 +66,7 @@ std::wstring RemoveClassic(SettingsWindow* window) {
     const std::wstring question = loc::T(L"이전 C# 버전을 삭제할까요? 설정, 고정한 앱, 위젯 배치는 그대로 남습니다.");
     if (MessageBoxW(window->Handle(), question.c_str(), L"One TaskBar", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
         return L"";
-    std::thread([window] {
+    background::Run("SettingsActions.RemoveClassic", [window] {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         outside::Result result = outside::Run(L"--remove-classic", 180);
         CoUninitialize();
@@ -75,7 +76,7 @@ std::wstring RemoveClassic(SettingsWindow* window) {
                           : result == outside::Result::kCancelled ? L"삭제를 취소했습니다"
                                                                   : L"이전 C# 버전을 삭제하지 못했습니다. C# 버전을 종료한 뒤 다시 시도해 주세요"));
         });
-    }).detach();
+    });
     return L"이전 C# 버전을 삭제하는 중입니다";
 }
 
@@ -212,7 +213,7 @@ std::wstring ChangeOutside(SettingsWindow& window, const std::string& name, bool
     bool administrator = name == "admin";
     if (!administrator) data::EditPreferences([on](Json& data) { data.Set("DesktopMenuEntry", Json::Of(on)); });
     SettingsWindow* owner = &window;
-    std::thread([owner, administrator, on] {
+    background::Run("SettingsActions.ChangeOutside", [owner, administrator, on] {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         std::wstring message = administrator ? admin::Set(on) : menu_entry::Set(on);
         CoUninitialize();
@@ -220,22 +221,22 @@ std::wstring ChangeOutside(SettingsWindow& window, const std::string& name, bool
             owner->Reload();
             owner->Say(message);
         });
-    }).detach();
+    });
     return administrator ? L"Windows 확인을 기다립니다" : L"";
 }
 
 void CheckForUpdate(
 SettingsWindow& window, bool betas, std::function<void(const std::wstring&)> done) {
     SettingsWindow* owner = &window;
-    std::thread([owner, betas, done] {
+    background::Run("SettingsActions.CheckForUpdate", [owner, betas, done] {
         std::wstring line = update::Check(betas);
         owner->Post([line, done] { done(line); });
-    }).detach();
+    });
 }
 
 void InstallUpdate(SettingsWindow& window, std::function<void(const std::wstring&, bool done)> report) {
     SettingsWindow* owner = &window;
-    std::thread([owner, report] {
+    background::Run("SettingsActions.InstallUpdate", [owner, report] {
         auto say = [owner, report](const std::wstring& text, bool done) { owner->Post([report, text, done] { report(text, done); }); };
         update::Offer offer = update::Pending();
         if (!update::Download(offer, update::SetupFile(), [&say](int percent) { say(L"업데이트를 내려받는 중 " + std::to_wstring(percent) + L"%", false); })) {
@@ -248,7 +249,7 @@ void InstallUpdate(SettingsWindow& window, std::function<void(const std::wstring
         CoUninitialize();
         // The setup program may close this app before its answer is read.
         if (result != outside::Result::kDone) say(L"설치를 시작하지 못했습니다. 릴리스 페이지에서 받아 주세요.", true);
-    }).detach();
+    });
 }
 
 void FindWeatherPlace(SettingsWindow& window, const std::wstring& typed, std::function<void(const std::wstring&)> done) {
@@ -263,7 +264,7 @@ void FindWeatherPlace(SettingsWindow& window, const std::wstring& typed, std::fu
     }
     done(L"위치를 찾는 중입니다");
     SettingsWindow* owner = &window;
-    std::thread([owner, name, done] {
+    background::Run("SettingsActions.FindWeatherPlace", [owner, name, done] {
         std::wstring found;
         double latitude = 0, longitude = 0;
         bool known = Weather::FindPlace(name, found, latitude, longitude);
@@ -280,7 +281,7 @@ void FindWeatherPlace(SettingsWindow& window, const std::wstring& typed, std::fu
             Weather::Instance().Reset();
             done(saved ? found + L" 날씨를 표시합니다" : std::wstring(L"설정을 저장하지 못했습니다"));
         });
-    }).detach();
+    });
 }
 
 }  // namespace otb

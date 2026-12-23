@@ -14,7 +14,9 @@
 #include "custom/InputIndicator.h"
 #include "custom/Power.h"
 #include "custom/CrashLog.h"
+#include "core/Background.h"
 #include "core/Log.h"
+#include "shell/Recovery.h"
 #include "shell/WindowActivation.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FramePacer.h"
@@ -226,7 +228,10 @@ std::optional<int> ProcessHandoff(std::wstring& arguments) {
         OsdGate::Recover();
         ToastGate::Recover();
         MediaFlight::Recover();
-        return code;
+        // The app crashed while it was the taskbar: it comes back.
+        if (code != recovery::kRestart) return code;
+        recovery::StartAgain(arguments.find(L"--unpackaged") == std::wstring::npos ? L"--replace" : L"--replace --unpackaged");
+        return 0;
     }
     // --center-test: looks up the test notification "OneTaskBar 확인" in the Windows centre without pressing it.
     if (arguments.find(L"--center-test") != std::wstring::npos) {
@@ -352,7 +357,7 @@ void ShowGlassDemo() {
 }
 
 int RunWithGraphics(const std::wstring& arguments, bool probe, bool glassDemo) {
-    Graphics::Instance().Create();
+    Graphics::Instance().Create(arguments.find(L"--device-lost") != std::wstring::npos);
     wc::Compositor::Instance().Create();
     // --replace: this app is the taskbar (not beside the running C# app, which already is).
     bool replace = arguments.find(L"--replace") != std::wstring::npos && !data::CSharpRunning() && !probe && !glassDemo;
@@ -377,6 +382,7 @@ int RunWithGraphics(const std::wstring& arguments, bool probe, bool glassDemo) {
     // Every COM object goes before COM itself: the visible parts first, then caches, then the shared devices.
     island.reset();
     control.reset();  // gives the taskbar back
+    background::Finish(2000);
     Icons::Clear();
     ClearPhone();
     wc::Compositor::Instance().Release();
@@ -399,16 +405,24 @@ int RunApplication(const std::wstring& arguments) {
     // A single-threaded Windows Runtime apartment: COM, WinRT activation and the composition dispatcher queue.
     RoInitialize(RO_INIT_SINGLETHREADED);
     int code = 0;
+    // A check reports its failure; the app itself is started again.
+    const bool comesBack = !glassDemo && arguments.find(L"probe") == std::wstring::npos;
+    const int failed = comesBack ? recovery::kRestart : 1;
     try {
         code = RunWithGraphics(arguments, probe, glassDemo);
     } catch (const HrError& error) {
         Log("app", std::string("failed: ") + error.what + " hr=" + std::to_string(long(error.hr)));
-        code = 1;
+        code = failed;
+    } catch (const std::exception& error) {
+        Log("app", std::string("failed: ") + error.what());
+        code = failed;
     }
     activation::Shutdown();
     RoUninitialize();
     if (single) CloseHandle(single);
-    return code;
+    if (code != recovery::kRestart) return code;
+    if (comesBack) recovery::StartAgain(arguments.find(L"--device-lost") == std::wstring::npos ? arguments + L" --device-lost" : arguments);
+    return 0;
 }
 }  // namespace
 

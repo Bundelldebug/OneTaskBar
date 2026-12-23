@@ -9,6 +9,7 @@
 #include <mutex>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/Pins.h"
@@ -266,7 +267,7 @@ void Weather::Request(HWND notify, UINT message) {
         busy = true;
         nextAt = now + 30 * 60 * 1000ULL;
     }
-    std::thread([this, notify, message] { Fetch(notify, message); }).detach();
+    background::Run("Weather.Request", [this, notify, message] { Fetch(notify, message); });
 }
 
 void Weather::Fetch(HWND notify, UINT message) {

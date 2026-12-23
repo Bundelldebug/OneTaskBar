@@ -7,6 +7,7 @@
 #include <string>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Com.h"
 #include "core/Log.h"
 
@@ -135,13 +136,13 @@ void Start(const std::shared_ptr<DoNotDisturb::Shared>& shared, bool toggle) {
     // One worker at a time; a toggle asked for while a read runs is done right after it.
     if (toggle) shared->wantToggle = true;
     if (shared->busy.exchange(true)) return;
-    std::thread([shared] {
+    background::Run("DoNotDisturb.Start", [shared] {
         for (;;) {
             Work(shared, shared->wantToggle.exchange(false));
             shared->busy = false;
             if (!shared->wantToggle || shared->busy.exchange(true)) break;
         }
-    }).detach();
+    });
 }
 
 }  // namespace

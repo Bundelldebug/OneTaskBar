@@ -105,6 +105,7 @@ private:
     void ApplyInputRegion();
     void ApplyGlassClip(ID2D1Geometry* pixels);
     void Paint(Layer& layer, const DrawFn& draw);
+    static void Failed(const char* step, HRESULT hr);
 
     HWND window = nullptr;
     float scale = 1.f, zoom = 1.f;

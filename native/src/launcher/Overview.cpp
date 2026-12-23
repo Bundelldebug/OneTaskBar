@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "gfx/FrameClock.h"
+#include "core/Background.h"
 #include "core/Com.h"
 #include "core/Log.h"
 #include "shell/Icons.h"
@@ -624,9 +625,9 @@ void Overview::Execute(int operation, HWND window) {
     if (probing) return;
     int wait = style::Animations() ? 200 : 30;
     // SystemPanels.DesktopCommand, off the UI thread: wait out held modifiers, step to the desktop, then the command.
-    std::thread([operation, window, target, single, wait] {
+    background::Run("Overview.Execute", [operation, window, target, single, wait] {
         ExecuteDesktopCommand(operation, window, target, single, wait);
-    }).detach();
+    });
 }
 
 int Overview::HitTest(float x, float y) const {

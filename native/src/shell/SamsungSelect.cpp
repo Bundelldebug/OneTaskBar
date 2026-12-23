@@ -1,4 +1,5 @@
 #include "shell/SamsungSelect.h"
+#include "core/Background.h"
 #include "core/Com.h"
 #include "core/ThreadLocal.h"
 #include "core/Log.h"
@@ -110,7 +111,7 @@ void Start(){
     // The owner may already have a sticky result; a fresh activation must open a selection again.
     State().armUntil=GetTickCount64()+4000;
     Schedule();
-    std::thread([]{
+    background::Run("SamsungSelect.Start", []{
         const HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
         HRESULT hr=init;
         if(SUCCEEDED(init)){
@@ -134,7 +135,7 @@ void Start(){
             se.lpVerb=L"open";se.lpFile=file.c_str();se.nShow=SW_SHOWNORMAL;
             if(!ShellExecuteExW(&se))Log("ai-select","could not activate installed Samsung selection: "+std::to_string(GetLastError()));
         }
-    }).detach();
+    });
 }
 void RefreshOrder(){
     auto& s=State();if(s.sweeping)return;

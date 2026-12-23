@@ -1,5 +1,6 @@
 #include "system/PowerMode.h"
 
+#include "core/Background.h"
 #include <windows.h>
 #include <powrprof.h>
 
@@ -56,10 +57,10 @@ bool powermode::Available() { return Load().get && Load().set; }
 bool powermode::Efficient() {
     if (!Available()) return false;
     if ((asked == 0 || GetTickCount64() - asked >= 2000) && !asking.exchange(true))
-        std::thread([] {
+        background::Run("PowerMode.Efficient", [] {
             Ask();
             asking = false;
-        }).detach();
+        });
     return efficient;
 }
 

@@ -17,6 +17,7 @@
 #include "shell/ExecutableIcon.h"
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Com.h"
 #include "core/Log.h"
 #include "shell/Takeover.h"
@@ -345,7 +346,7 @@ void ContextMenuKeys() {
 
 void ToggleWindowsTray() {
     AllowSetForegroundWindow(ASFW_ANY);
-    std::thread([] {
+    background::Run("TrayIcons.ToggleWindowsTray", [] {
         HRESULT ready = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         tray_detail::UnmaskOverflow();
         if (HWND open = tray_detail::Overflow()) {
@@ -358,7 +359,7 @@ void ToggleWindowsTray() {
             tray_detail::UnmaskOverflow();
         }
         if (SUCCEEDED(ready)) CoUninitialize();
-    }).detach();
+    });
 }
 
 struct TraySession::State {
@@ -574,7 +575,7 @@ TraySession::TraySession(HWND notify, UINT message, LPARAM id) : state(std::make
     state->notify = notify;
     state->message = message;
     state->id = id;
-    std::thread([shared = state] {
+    background::Run("TrayIcons.TraySession", [shared = state] {
         HRESULT ready = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (SUCCEEDED(ready))
             shared->automation = CreateAutomationClient();
@@ -589,7 +590,7 @@ TraySession::TraySession(HWND notify, UINT message, LPARAM id) : state(std::make
         shared->elements.clear();
         shared->automation.Reset();
         if (SUCCEEDED(ready)) CoUninitialize();
-    }).detach();
+    });
 }
 
 TraySession::~TraySession() { End(); }

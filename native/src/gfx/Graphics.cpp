@@ -20,15 +20,22 @@ Graphics& Graphics::Instance() {
     return graphics;
 }
 
-void Graphics::Create() {
+void Graphics::Create(bool patient) {
     composition.Reset();
     d2dDevice.Reset();
     dxgi.Reset();
     d3d.Reset();
     D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
     // BGRA support is what Direct2D needs on the device. WARP keeps the app working where the GPU device cannot start.
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels,
-                                   ARRAYSIZE(levels), D3D11_SDK_VERSION, d3d.Put(), nullptr, nullptr);
+    auto hardware = [&] {
+        return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, ARRAYSIZE(levels),
+                                 D3D11_SDK_VERSION, d3d.Put(), nullptr, nullptr);
+    };
+    HRESULT hr = hardware();
+    for (int waited = 0; patient && FAILED(hr) && waited < 15000; waited += 500) {
+        Sleep(500);
+        hr = hardware();
+    }
     if (FAILED(hr)) {
         Log("graphics", "hardware device failed, using WARP");
         Check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels,

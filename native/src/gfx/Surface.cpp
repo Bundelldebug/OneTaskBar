@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include "core/Log.h"
+#include "shell/Recovery.h"
 #include "ui/Shapes.h"
 
 namespace otb::anchor {
@@ -145,9 +146,10 @@ Surface::~Surface() {
 void Surface::MakeLayer(Layer& layer) {
     auto& comp = wc::Compositor::Instance();
     ABI::Windows::Foundation::Size size{1, 1};
-    Check(comp.Device()->CreateDrawingSurface(size, ABI::Windows::Graphics::DirectX::DirectXPixelFormat_B8G8R8A8UIntNormalized,
-                                              ABI::Windows::Graphics::DirectX::DirectXAlphaMode_Premultiplied, layer.surface.Put()),
-          "CreateDrawingSurface");
+    const HRESULT made = comp.Device()->CreateDrawingSurface(size, ABI::Windows::Graphics::DirectX::DirectXPixelFormat_B8G8R8A8UIntNormalized,
+                                                             ABI::Windows::Graphics::DirectX::DirectXAlphaMode_Premultiplied, layer.surface.Put());
+    if (FAILED(made)) Failed("CreateDrawingSurface", made);
+    Check(made, "CreateDrawingSurface");
     auto surface = layer.surface.As<wc::C::ICompositionSurface>();
     Com<wc::C::ICompositionSurfaceBrush> brush;
     Check(comp.Get()->CreateSurfaceBrushWithSurface(surface.Get(), brush.Put()), "CreateSurfaceBrush");
@@ -373,7 +375,7 @@ void Surface::Paint(Layer& layer, const DrawFn& draw) {
     POINT offset{};
     HRESULT hr = drawing->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.PutVoid(), &offset);
     if (FAILED(hr)) {
-        Log("surface", "BeginDraw failed " + std::to_string(long(hr)));
+        Failed("BeginDraw", hr);
         return;
     }
     // BeginDraw can return a reused atlas context: establish raster state before every owner paints.
@@ -386,7 +388,12 @@ void Surface::Paint(Layer& layer, const DrawFn& draw) {
     draw(context.Get());
     // A drawing error loses the whole picture: say so.
     hr = drawing->EndDraw();
-    if (FAILED(hr)) Log("surface", "EndDraw failed " + std::to_string(long(hr)));
+    if (FAILED(hr)) Failed("EndDraw", hr);
+}
+
+void Surface::Failed(const char* step, HRESULT hr) {
+    Log("surface", std::string(step) + " failed " + std::to_string(long(hr)));
+    if (recovery::DeviceGone(hr) || Graphics::Instance().Lost()) recovery::DeviceLost(hr);
 }
 
 void Surface::Draw(const DrawFn& draw) { Paint(content, draw); }

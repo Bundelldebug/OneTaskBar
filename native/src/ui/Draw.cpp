@@ -1,4 +1,5 @@
 #include "ui/Draw.h"
+#include "core/Background.h"
 #include "ui/Loc.h"
 
 #include <objbase.h>
@@ -138,11 +139,11 @@ void shell::Open(const std::wstring& file) {
     if (file.empty()) return;
     // on a thread of its own, as LaunchApp: opening a file, a page or a settings page held the panel
     // (and its close) for up to half a second.
-    std::thread([file] {
+    background::Run("Draw.Open", [file] {
         HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         ShellExecuteW(nullptr, L"open", file.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         if (SUCCEEDED(com)) CoUninitialize();
-    }).detach();
+    });
 }
 
 std::wstring shell::KnownFolder(REFKNOWNFOLDERID id) {

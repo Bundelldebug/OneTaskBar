@@ -11,6 +11,7 @@
 
 #include "custom/Power.h"
 #include <cmath>
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "search/SearchData.h"
@@ -302,11 +303,11 @@ void DetailPanel::Rescan() {
     status = current->bluetooth ? L"주변 블루투스 기기를 다시 검색하는 중…" : L"Wi-Fi 네트워크를 다시 검색하는 중…";
     HWND window = surface.Handle();
     if (!HasLoadingClock()) SetTimer(window, kSpinTimer, 16, nullptr);
-    std::thread([current, window] {
+    background::Run("DetailPanel.Rescan", [current, window] {
         if (current->bluetooth) current->peers = ScanBluetooth(current->cancel);
         else current->result = ScanWifi(current->cancel);
         PostMessageW(window, kScanMessage, 0, reinterpret_cast<LPARAM>(current.get()));
-    }).detach();
+    });
 }
 
 void DetailPanel::Select(int index) {
@@ -337,11 +338,11 @@ void DetailPanel::Connect(int index, const std::wstring& key) {
     Render();
     HWND window = surface.Handle();
     std::wstring secret = key;
-    std::thread([network, secret, window]() mutable {
+    background::Run("DetailPanel.Connect", [network, secret, window]() mutable {
         auto* error = new std::wstring(ConnectWifi(network, secret));
         SecureZeroMemory(secret.data(), secret.size() * sizeof(wchar_t));
         if (!PostMessageW(window, kConnectMessage, 0, reinterpret_cast<LPARAM>(error))) delete error;
-    }).detach();
+    });
 }
 
 void DetailPanel::ToggleRadio() {
@@ -1015,10 +1016,10 @@ void DetailPanel::WarmPower() {
     }
     static std::atomic<bool> warming{false};
     if (warming.exchange(true)) return;
-    std::thread([] {
+    background::Run("DetailPanel.WarmPower", [] {
         ReadPower();
         warming = false;
-    }).detach();
+    });
 }
 
 void DetailPanel::TakePower() {
@@ -1044,10 +1045,10 @@ void DetailPanel::LoadPower() {
     }
     powerReading = true;
     HWND window = surface.Handle();
-    std::thread([window] {
+    background::Run("DetailPanel.LoadPower", [window] {
         ReadPower();
         PostMessageW(window, kPowerMessage, 0, 0);
-    }).detach();
+    });
 }
 
 bool DetailPanel::PowerArrived() {
@@ -1062,10 +1063,10 @@ bool DetailPanel::PowerArrived() {
     if (std::exchange(askSamsung, false) && samsungState.available) {
         // Whether the Samsung service takes changes from here (CheckSamsungAccess).
         HWND window = surface.Handle();
-        std::thread([window] {
+        background::Run("DetailPanel.PowerArrived", [window] {
             samsung::Probe(false);
             PostMessageW(window, kSamsungMessage, 0, 0);
-        }).detach();
+        });
     }
     if (surface.Visible()) Render();
     return true;
@@ -1077,10 +1078,10 @@ void DetailPanel::ChangeSamsung(int mode) {
     status = L"삼성 성능 모드를 적용하는 중…";
     Render();
     HWND window = surface.Handle();
-    std::thread([mode, window] {
+    background::Run("DetailPanel.ChangeSamsung", [mode, window] {
         auto* error = new std::wstring(samsung::Set(mode));
         if (!PostMessageW(window, kSamsungMessage, 1, reinterpret_cast<LPARAM>(error))) delete error;
-    }).detach();
+    });
 }
 
 void DetailPanel::LoadOutputs() {
@@ -1096,12 +1097,12 @@ void DetailPanel::ChooseOutput(int index) {
     Render();
     std::wstring id = outputs[index].id;
     HWND window = surface.Handle();
-    std::thread([id, window] {
+    background::Run("DetailPanel.ChooseOutput", [id, window] {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         bool done = SetAudioOutput(id);
         CoUninitialize();
         PostMessageW(window, kOutputMessage, done ? 1 : 0, 0);
-    }).detach();
+    });
 }
 
 void DetailPanel::VolumeAt(float x) {
@@ -1273,10 +1274,10 @@ void DetailPanel::SelectPeer(int index, bool menu) {
     }
     ++peerActions;
     Render();
-    std::thread([peer, kind, window] {
+    background::Run("DetailPanel.SelectPeer", [peer, kind, window] {
         auto* text = new std::wstring(kind == 1 ? PairBluetooth(peer.address, peer.paired, window) : SetBluetoothLink(peer.address, !peer.connected));
         if (!PostMessageW(window, kLinkMessage, kind, reinterpret_cast<LPARAM>(text))) delete text;
-    }).detach();
+    });
 }
 
 void DetailPanel::ChoosePlan(size_t index) {

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Log.h"
 #include "shell/AppControl.h"
 #include "shell/LogonTask.h"
@@ -302,7 +303,7 @@ void OfferUpdate() {
         std::fclose(file);
     }
     if (declined >= kHelperVersion) return;
-    std::thread([note] {
+    background::Run("AdminSupport.OfferUpdate", [note] {
         const int answer = MessageBoxW(nullptr,
             loc::Say(L"관리자 권한 도우미가 이전 버전입니다.\n업데이트해야 관리자 권한 게임에서 Windows 키와 Alt+Tab이 제대로 동작합니다.\n\n지금 업데이트할까요? 다음에 나오는 Windows 확인 창에서 '예'를 눌러 주세요.",
                      L"The administrator helper is an earlier version.\nUpdate it so the Windows key and Alt+Tab work properly in games run as administrator.\n\nUpdate now? Choose Yes in the Windows prompt that follows.",
@@ -323,7 +324,7 @@ void OfferUpdate() {
                                   : loc::Say(L"도우미를 업데이트하지 못했습니다. 설정 > 일반 > 고급에서 다시 시도할 수 있습니다.", L"The helper was not updated. You can try again in Settings > General > Advanced.",
                                              L"ヘルパーを更新できませんでした。設定 > 一般 > 詳細からもう一度お試しください。", L"助手未更新。可在“设置 > 常规 > 高级”中重试。"),
                     L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
-    }).detach();
+    });
 }
 
 void EnsureRunning() {

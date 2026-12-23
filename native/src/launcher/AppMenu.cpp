@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Com.h"
 #include "core/Log.h"
 #include "shell/AppWindows.h"
@@ -287,7 +288,7 @@ std::wstring ResolveElevationTarget(const std::wstring& appId, const std::wstrin
 bool LaunchElevated(const std::wstring& appId, const std::wstring& target, const std::wstring& executable, HWND window) {
     std::wstring resolved = ResolveElevationTarget(appId, target, executable, window);
     if (resolved.empty()) return false;
-    std::thread([resolved] {
+    background::Run("AppMenu.LaunchElevated", [resolved] {
         HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         LaunchSpec spec{resolved, {}, {}};
         bool resolvedLink = false;
@@ -310,7 +311,7 @@ bool LaunchElevated(const std::wstring& appId, const std::wstring& target, const
             }
         }
         if (SUCCEEDED(hr)) CoUninitialize();
-    }).detach();
+    });
     return true;
 }
 

@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "activity/OrielActivities.h"
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
@@ -276,20 +277,20 @@ void BarWidgets::SampleInk() {
         if (samples->empty()) return;
         inkBusy = true;
         const HWND target = strip.Handle();
-        std::thread([target, samples = std::move(samples)]() mutable {
+        background::Run("BarWidgets.SampleInk", [target, samples = std::move(samples)]() mutable {
             for (auto& sample : *samples) sample.value = dock_look::SampleLuminance(sample.area);
             if (PostMessageW(target, kInkMessage, 1, reinterpret_cast<LPARAM>(samples.get())))
                 samples.release();
-        }).detach();
+        });
         return;
     }
     RECT area = placed;
     inkBusy = true;
     HWND target = strip.Handle();
-    std::thread([area, target] {
+    background::Run("BarWidgets.SampleInk", [area, target] {
         auto* value = new double(dock_look::SampleLuminance(area));
         if (!PostMessageW(target, kInkMessage, 0, reinterpret_cast<LPARAM>(value))) delete value;
-    }).detach();
+    });
 }
 
 void BarWidgets::UseInk(double sampled) {

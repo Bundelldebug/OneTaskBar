@@ -1,3 +1,4 @@
+#include "shell/Recovery.h"
 #include "shell/Takeover.h"
 
 #include <shellapi.h>
@@ -272,6 +273,7 @@ void takeover::StartGuard() {
     wchar_t self[MAX_PATH] = L"";
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::wstring command = L"\"" + std::wstring(self) + L"\" --guard " + std::to_wstring(GetCurrentProcessId());
+    if (wcsstr(GetCommandLineW(), L"--unpackaged")) command += L" --unpackaged";
     STARTUPINFOW start{sizeof(start)};
     PROCESS_INFORMATION process{};
     if (CreateProcessW(self, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) {
@@ -284,10 +286,12 @@ void takeover::StartGuard() {
 
 int takeover::Guard(DWORD process) {
     Log("guard", "watching " + std::to_string(process));
-    HANDLE watched = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, process);
-    if (!watched) watched = OpenProcess(SYNCHRONIZE, FALSE, process);
+    HANDLE watched = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    if (!watched) watched = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    DWORD ended = 0;
     if (watched) {
         WaitOrEmergency(watched);
+        GetExitCodeProcess(watched, &ended);
         CloseHandle(watched);
     } else
         Log("guard", "cannot watch " + std::to_string(GetLastError()));
@@ -297,8 +301,11 @@ int takeover::Guard(DWORD process) {
         CloseHandle(running);
         return 0;
     }
+    // Closing gives the taskbar back first: a crash after that is not worth a new start.
+    const bool again = Saved() >= 0 && recovery::Crashed(ended);
+    if (ended) Log("guard", "the app ended with " + std::to_string(ended) + (again ? ", starting it again" : ""));
     Restore();
-    return 0;
+    return again ? recovery::kRestart : 0;
 }
 
 }  // namespace otb

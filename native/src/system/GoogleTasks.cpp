@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/DataStore.h"
@@ -272,7 +273,7 @@ bool SaveAllLocked(const std::vector<Reminder>& items) {
 }
 
 void PushNewToGoogle(const Reminder& r) {
-    std::thread([r] {
+    background::Run("GoogleTasks.PushNewToGoogle", [r] {
         Tokens tok;
         if (!EnsureAccessToken(tok)) return;
         Json payload = Json::Object();
@@ -293,12 +294,12 @@ void PushNewToGoogle(const Reminder& r) {
                 SaveAllLocked(items);
             }
         }
-    }).detach();
+    });
 }
 
 void CompleteOnGoogle(const std::wstring& googleId) {
     if (googleId.empty()) return;
-    std::thread([googleId] {
+    background::Run("GoogleTasks.CompleteOnGoogle", [googleId] {
         Tokens tok;
         if (!EnsureAccessToken(tok)) return;
         Json payload = Json::Object();
@@ -308,7 +309,7 @@ void CompleteOnGoogle(const std::wstring& googleId) {
         DWORD code = 0;
         std::string resp;
         HttpRequest(L"PATCH", L"tasks.googleapis.com", path.c_str(), hdr, payload.Serialize(), code, resp);
-    }).detach();
+    });
 }
 
 static std::vector<Reminder> ReadRemoteItems(const Json& remote) {
@@ -533,7 +534,7 @@ void SyncAsync(std::function<void(std::wstring)> onDone) {
         if (onDone) onDone(loc::T(L"이미 동기화 중입니다"));
         return;
     }
-    std::thread([cb = std::move(onDone)] {
+    background::Run("GoogleTasks.SyncAsync", [cb = std::move(onDone)] {
         std::wstring result = PerformSync();
         {
             std::lock_guard lock(syncGate);
@@ -541,7 +542,7 @@ void SyncAsync(std::function<void(std::wstring)> onDone) {
         }
         syncing = false;
         if (cb) cb(result);
-    }).detach();
+    });
 }
 
 static void OpenConsentPage(const std::string& clientId, const std::string& redirectUri, const std::string& challenge) {
@@ -677,9 +678,9 @@ void BeginConnect(std::function<void(std::wstring)> onDone) {
         if (onDone) onDone(msg);
         return;
     }
-    std::thread([clientId, clientSecret, cb = std::move(onDone)] {
+    background::Run("GoogleTasks.BeginConnect", [clientId, clientSecret, cb = std::move(onDone)] {
         Connect(clientId, clientSecret, cb);
-    }).detach();
+    });
 }
 
 void Disconnect() {

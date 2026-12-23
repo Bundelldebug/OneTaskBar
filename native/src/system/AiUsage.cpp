@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/Background.h"
 #include "core/RustCore.h"
 #include "ui/Loc.h"
 #include "ui/MediaCard.h"
@@ -340,7 +341,7 @@ void TriggerRefreshIfStale() {
     }
     bool expected = false;
     if (!refreshing.compare_exchange_strong(expected, true)) return;
-    std::thread([] {
+    background::Run("AiUsage.TriggerRefreshIfStale", [] {
         auto fresh = ScanAll();
         {
             std::lock_guard lock(gate);
@@ -348,7 +349,7 @@ void TriggerRefreshIfStale() {
             lastRefresh = GetTickCount64();
         }
         refreshing = false;
-    }).detach();
+    });
 }
 
 }  // namespace

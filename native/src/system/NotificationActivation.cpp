@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/Background.h"
 #include "core/Com.h"
 #include "core/Log.h"
 #include "shell/AppWindows.h"
@@ -357,7 +358,7 @@ std::wstring StoredXml(const std::wstring& appId, UINT32 id) { return detail::St
 void Open(const NotificationFeed::Item& item) {
     if (item.appId.empty()) return;
     notification_center::Entry entry{item.app, item.title, item.body, item.created};
-    std::thread([appId = item.appId, id = item.id, entry] {
+    background::Run("NotificationActivation.Open", [appId = item.appId, id = item.id, entry] {
         HRESULT ready = RoInitialize(RO_INIT_MULTITHREADED);
         if (detail::Invoke(appId, id, entry.title + entry.body)) {
             Log("notification", "opened its own action");
@@ -366,13 +367,13 @@ void Open(const NotificationFeed::Item& item) {
             LaunchApp(appId, L"");
         }
         if (SUCCEEDED(ready)) RoUninitialize();
-    }).detach();
+    });
 }
 
 void OpenAction(const NotificationFeed::Item& item) {
     if (item.appId.empty()) return;
     notification_center::Entry entry{item.app, item.title, item.body, item.created};
-    std::thread([appId = item.appId, id = item.id, entry] {
+    background::Run("NotificationActivation.OpenAction", [appId = item.appId, id = item.id, entry] {
         HRESULT ready = RoInitialize(RO_INIT_MULTITHREADED);
         const std::wstring words = entry.title + entry.body;
         if (detail::InvokeAction(appId, id, words) || detail::Invoke(appId, id, words)) {
@@ -382,6 +383,6 @@ void OpenAction(const NotificationFeed::Item& item) {
             LaunchApp(appId, L"");
         }
         if (SUCCEEDED(ready)) RoUninitialize();
-    }).detach();
+    });
 }
 }  // namespace otb::activation

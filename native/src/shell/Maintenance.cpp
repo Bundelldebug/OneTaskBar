@@ -7,6 +7,7 @@
 #include <string>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Log.h"
 #include "shell/LogonTask.h"
 #include "system/SoftwareUpdate.h"
@@ -111,13 +112,13 @@ outside::Result RunInstallUpdate(const std::wstring& commandLine) {
 bool BeginLinkNotifications(HWND target, UINT message) {
     static std::atomic<bool> running{false};
     if (running.exchange(true)) return false;
-    std::thread([target, message] {
+    background::Run("Maintenance.BeginLinkNotifications", [target, message] {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         outside::Result result = outside::Run(L"--link-notifications", 180);
         CoUninitialize();
         running = false;
         PostMessageW(target, message, WPARAM(result), 0);
-    }).detach();
+    });
     return true;
 }
 

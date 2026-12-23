@@ -19,6 +19,7 @@
 #include <cwchar>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/RustCore.h"
 #include "core/ThreadLocal.h"
@@ -503,12 +504,12 @@ void TopBar::SampleInk() {
         if (!HomeInMotion()) glance->VisibleFootprint(areas[2]);
         compactInkBusy = true;
         const HWND target = right->Handle();
-        std::thread([areas, target] {
+        background::Run("TopBar.SampleInk", [areas, target] {
             for (size_t piece = 0; piece < areas.size(); ++piece) {
                 const double value = dock_look::SampleLuminance(areas[piece]);
                 PostMessageW(target, kInkMessage, WPARAM(piece + 2), value < 0 ? -1 : LPARAM(value * 10000));
             }
-        }).detach();
+        });
         return;
     }
     // The 2 px edge of each piece's band: the wallpaper, never an app window under the bar, never the bar's own text.
@@ -518,10 +519,10 @@ void TopBar::SampleInk() {
         RECT box{};
         GetWindowRect(pieces[side]->Handle(), &box);
         box.bottom = box.top + std::max(2, int(2 * pieces[side]->Scale() + .5f));
-        std::thread([box, target, side] {
+        background::Run("TopBar.SampleInk", [box, target, side] {
             double value = Luminance(box);
             PostMessageW(target, kInkMessage, WPARAM(side), value < 0 ? -1 : LPARAM(value * 10000));
-        }).detach();
+        });
     }
 }
 

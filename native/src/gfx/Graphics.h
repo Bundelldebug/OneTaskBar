@@ -19,7 +19,8 @@ class Graphics {
 public:
     static Graphics& Instance();
 
-    void Create();
+    // `patient` after a lost device: a driver being replaced takes some seconds before the hardware is back.
+    void Create(bool patient = false);
     // A few seconds after a window goes away (the last call counts), hands back the working memory the GPU driver and
     // the compositor built up while drawing it; both rebuild it as they need it.
     void RestSoon();

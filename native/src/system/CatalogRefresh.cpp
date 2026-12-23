@@ -7,6 +7,7 @@
 #include <map>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/DataStore.h"
@@ -46,12 +47,12 @@ void CatalogRefresh::Refresh() {
     if (!window || reading || (read && GetTickCount64() - read < 60000)) return;
     reading = true;
     HWND target = window;
-    std::thread([target] {
+    background::Run("CatalogRefresh.Refresh", [target] {
         HRESULT ready = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         auto* found = new std::vector<InstalledApp>(catalog::Read());
         if (SUCCEEDED(ready)) CoUninitialize();
         if (!PostMessageW(target, kRead, 0, reinterpret_cast<LPARAM>(found))) delete found;
-    }).detach();
+    });
 }
 
 bool CatalogRefresh::Group(bool windows, bool enabled) {

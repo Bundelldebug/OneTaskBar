@@ -22,6 +22,7 @@
 #include <thread>
 #include <cwctype>
 #include <map>
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "core/RustCore.h"
@@ -1179,11 +1180,11 @@ void Dock::SampleInk() {
         if (!IsWindowVisible(windows[i]) || !GetWindowRect(windows[i], &areas[i])) areas[i] = RECT{};
     inkBusy = true;
     HWND target = status.Handle();
-    std::thread([areas, target] {
+    background::Run("Dock.SampleInk", [areas, target] {
         auto* values = new std::array<double, 3>;
         for (int i = 0; i < 3; ++i) (*values)[i] = dock_look::SampleLuminance(areas[i]);
         if (!PostMessageW(target, kInkMessage, 0, reinterpret_cast<LPARAM>(values))) delete values;
-    }).detach();
+    });
 }
 
 void Dock::UseInk(const double* values) {

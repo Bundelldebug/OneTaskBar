@@ -9,6 +9,7 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 
+#include "core/Background.h"
 #include "core/Com.h"
 #include "core/Log.h"
 #include "search/RecentApps.h"
@@ -257,9 +258,9 @@ void LaunchApp(const std::wstring& appId, const std::wstring& target, std::funct
     // started on a thread of its own: the shell takes a few hundred milliseconds to start an app, and on
     // the dock's thread the press, its bounce and the launch picture all waited for it. The foreground right belongs
     // to the process, so the app still comes to the front.
-    std::thread([file, target, appId, completed = std::move(completed)] {
+    background::Run("AppWindows.LaunchApp", [file, target, appId, completed = std::move(completed)] {
         LaunchResolvedApp(appId, target, file, completed);
-    }).detach();
+    });
 }
 
 }  // namespace otb
