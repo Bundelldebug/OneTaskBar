@@ -416,7 +416,7 @@ void DesktopWidgets::Paint(Widget& widget) {
     return PaintWidgetLayers(widget, screen, scale, glass, opacity, blurRadius, wallpaper, w, h, context, tile, radius, card, now);
 }
 
-void DesktopWidgets::SetWidgetCorners(auto& widget, auto& face, auto& context, float& width, float& height, float& radius,
+void DesktopWidgets::ComposeWidget(auto& widget, auto& face, auto& context, float& width, float& height, float& radius,
     D2D1_RECT_F& card, D2D1_POINT_2F& centre, bool& fluid) {
     context->SetTransform(D2D1::Matrix3x2F::Scale(widget.press, widget.press, centre));
     if (widget.appear >= 1) {
@@ -479,7 +479,7 @@ void DesktopWidgets::Present(Widget& widget) {
     context->SetTransform(D2D1::Matrix3x2F::Identity());
     context->Clear(D2D1::ColorF(0, 0, 0, 0));
     if (widget.delay <= 0) {
-        SetWidgetCorners(widget, face, context, w, h, radius, card, centre, fluid);
+        ComposeWidget(widget, face, context, w, h, radius, card, centre, fluid);
     }
     if (FAILED(context->EndDraw())) {
         context.Reset();

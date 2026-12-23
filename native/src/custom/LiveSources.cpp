@@ -1122,7 +1122,7 @@ static void AddTransferProgress(auto& speeds, auto& downloads, auto& items) {
     items.push_back(item);
 }
 
-static void UpdateAssistantStatus(HRESULT& init, auto& automation, ULONGLONG& lastClaude, ULONGLONG& claudeSince,
+static void ReadClaude(HRESULT& init, auto& automation, ULONGLONG& lastClaude, ULONGLONG& claudeSince,
     bool& claudeAnswering, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now) {
     WorkSpan span("claude");
     lastClaude = now;
@@ -1315,7 +1315,7 @@ static void InspectTaskbar(HRESULT& init, auto& automation, ULONGLONG& now) {
     }
 }
 
-static void AddTransferDetails(ULONGLONG& claudeSince, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now,
+static void AddClaudeItem(ULONGLONG& claudeSince, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now,
     auto& items) {
     Item item;
     item.kind = Kind::Claude;
@@ -1366,10 +1366,10 @@ static void CollectClaudeActivity(HRESULT& init, auto& automation, ULONGLONG& la
     // Claude answering (the UI is read every 3 s).
     if (Wanted(settings, "LiveClaude")) {
         if (now - lastClaude >= 3000) {
-            UpdateAssistantStatus(init, automation, lastClaude, claudeSince, claudeAnswering, claudeTitle, claudeOwner, now);
+            ReadClaude(init, automation, lastClaude, claudeSince, claudeAnswering, claudeTitle, claudeOwner, now);
         }
         if (claudeAnswering) {
-            AddTransferDetails(claudeSince, claudeTitle, claudeOwner, now, items);
+            AddClaudeItem(claudeSince, claudeTitle, claudeOwner, now, items);
         }
     } else {
         claudeAnswering = false;
@@ -1399,7 +1399,7 @@ static void CollectLiveItems(bool& acKnown, bool& wasAc, ULONGLONG& chargeShown,
     PublishChanges(signature, items);
 }
 
-static void ClearInactiveTransfers(HRESULT& init, auto& automation, auto& lastSize, auto& speeds, bool& acKnown, bool& wasAc,
+static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& speeds, bool& acKnown, bool& wasAc,
     ULONGLONG& lastClaude, ULONGLONG& claudeSince, ULONGLONG& lastDownloads, ULONGLONG& chargeShown, bool& claudeAnswering) {
     std::wstring claudeTitle;
     AppWindow claudeOwner;
@@ -1448,7 +1448,7 @@ void Work() {
     bool wasAc = true, acKnown = false;
     ULONGLONG chargeShown = 0, claudeSince = 0, lastClaude = 0, lastDownloads = 0;
     bool claudeAnswering = false;
-    ClearInactiveTransfers(init, automation, lastSize, speeds, acKnown, wasAc, lastClaude, claudeSince, lastDownloads, chargeShown, claudeAnswering);
+    WatchSources(init, automation, lastSize, speeds, acKnown, wasAc, lastClaude, claudeSince, lastDownloads, chargeShown, claudeAnswering);
 }
 
 void Start() {

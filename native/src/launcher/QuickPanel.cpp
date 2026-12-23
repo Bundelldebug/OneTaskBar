@@ -336,7 +336,7 @@ void QuickPanel::DrawQuickTool(ID2D1DeviceContext*& context, float& kHeader, flo
     }
 }
 
-void QuickPanel::DrawConnectionLevel(ID2D1DeviceContext*& context, float& footer) {
+void QuickPanel::DrawFooterBattery(ID2D1DeviceContext*& context, float& footer) {
     bool connected = false;
     int level = BatteryLevel(connected);
     if (level >= 0 || desktopWatts > 0) {
@@ -389,7 +389,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
 
     // Footer: battery at the left and a wider notification action at the right.
     float footer = height - kBottom - kFooter;
-    DrawConnectionLevel(context, footer);
+    DrawFooterBattery(context, footer);
     return PlaceQuickFooter(context, kHeader, kHeaderGap, right, reference, headerTop, classic, footer);
 }
 

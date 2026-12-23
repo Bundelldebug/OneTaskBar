@@ -27,7 +27,6 @@ public:
     std::function<void()> openOutput;
     // Comes back in the place of a page that had taken its outline over, on the pin page or folder it was left at.
     void ReturnFrom(LauncherPanel& page);
-    static bool CheckOutputReturn();
     // "모든 앱  ›" and the search field hand over to these.
     void SetAllApps(std::function<void()> action) { allApps = std::move(action); }
     void SetSettings(std::function<void()> action) { settings = std::move(action); }

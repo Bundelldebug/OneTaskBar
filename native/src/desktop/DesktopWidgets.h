@@ -138,7 +138,7 @@ private:
     void CheckCreatedWidget(auto& step, auto& again, auto& area, auto& apart, auto& find, auto& row);
     void WriteDefaultSlot(int& screen, int& target, float& areaHeight, auto& layout, float& top, float& left,
         std::wstring& monitor, auto& rows);
-    void SetWidgetCorners(auto& widget, auto& face, auto& context, float& width, float& height, float& radius, D2D1_RECT_F& card,
+    void ComposeWidget(auto& widget, auto& face, auto& context, float& width, float& height, float& radius, D2D1_RECT_F& card,
         D2D1_POINT_2F& centre, bool& fluid);
     void ApplyWidgetEffect(auto& widget, auto& screen, auto& wallpaper, auto& context, float& blur);
     void DrawWidgetShadow(auto& context, auto& tile, SYSTEMTIME& now, auto& scheme);

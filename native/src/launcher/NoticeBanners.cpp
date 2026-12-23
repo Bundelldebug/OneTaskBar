@@ -324,7 +324,7 @@ void NoticeBanners::PaintBannerFace(auto& banner, float& height, float& width, D
         context->DrawRoundedRectangle(D2D1::RoundedRect(within, radius - .6f, radius - .6f), edge.Get(), 1.2f);
 }
 
-void NoticeBanners::PaintBannerIcon(float& width, float& height, D2D1_RECT_F& shape, bool& pill, D2D1_COLOR_F& muted,
+void NoticeBanners::PaintBannerContents(float& width, float& height, D2D1_RECT_F& shape, bool& pill, D2D1_COLOR_F& muted,
     D2D1_COLOR_F& title, D2D1_COLOR_F& words, auto& entry, size_t& count, ID2D1DeviceContext*& context, auto& picture) {
     bool icon = picture != nullptr;
     float left = 17 + (icon ? 45.f : 0.f), right = width - 33;
@@ -391,7 +391,7 @@ void NoticeBanners::Paint(Banner* banner) {
             PaintCompact(banner, context, picture);
             return;
         }
-        PaintBannerIcon(width, height, shape, pill, muted, title, words, entry, count, context, picture);
+        PaintBannerContents(width, height, shape, pill, muted, title, words, entry, count, context, picture);
         banner->closeKey = D2D1::RectF(width - 7 - 28, 7, width - 7, 35);
         glyphs::Draw(context, "close", muted, D2D1::Point2F(width - 7 - 14, 21), 13);
     });

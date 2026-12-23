@@ -220,8 +220,7 @@ std::wstring ResolvePackagedAppExecutable(const std::wstring& appId) {
         std::string block = close != std::string::npos ? xml.substr(pos, close - pos) : openTag;
         pos = (close != std::string::npos) ? close + 14 : tagEnd + 1;
 
-        std::wstring id = ExtractXmlAttr(openTag, "Id");
-        bool idMatches = Same(id, entryId);
+        const bool idMatches = Same(ExtractXmlAttr(openTag, "Id"), entryId);
         std::wstring entryPoint = ExtractXmlAttr(openTag, "EntryPoint");
         std::wstring trustLevel = ExtractXmlAttr(openTag, "uap10:TrustLevel");
         // Pure UWP AppContainer apps (non-FullTrust EntryPoint without mediumIL) cannot be elevated via ShellExecute "runas".
@@ -316,7 +315,7 @@ bool LaunchElevated(const std::wstring& appId, const std::wstring& target, const
 }
 
 static int ExecuteAppMenuChoice(auto& tile, bool*& changed, auto& ref, bool& onStart, bool& onDock, auto& windows,
-    std::wstring& program, const std::wstring& elevated, bool& elevatable, int& choice) {
+    std::wstring& program, bool& elevatable, int& choice) {
     switch (choice) {
     case 1:
         LaunchApp(AppsFolderId(tile.appId) ? tile.appId : L"", program);
@@ -406,7 +405,7 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
     POINT at;
     input::PointerPosition(&at);
     int choice = glass_menu::Run(entries, at);
-    return ExecuteAppMenuChoice(tile, changed, ref, onStart, onDock, windows, program, elevated, elevatable, choice);
+    return ExecuteAppMenuChoice(tile, changed, ref, onStart, onDock, windows, program, elevatable, choice);
 }
 
 }  // namespace otb

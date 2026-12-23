@@ -204,7 +204,7 @@ private:
         const D2D1_RECT_F& view, size_t& index, auto& output, const D2D1_RECT_F& row);
     void DrawOutputList(ID2D1DeviceContext*& context, auto& fill, auto& ink, auto& soft,
         const D2D1_RECT_F& card, const D2D1_RECT_F& view);
-    bool SelectVolumeApp(int& id);
+    bool PressChoice(int& id);
     void ChoosePlan(size_t index);
     bool SelectDevice(int& id);
     bool CompletePeerScan(LPARAM& lParam);

@@ -66,21 +66,6 @@ void material::Release() {
     stopsDevice = nullptr;
 }
 
-// Glass95.Edge(dark, lit = true): the Fluid rim, lilac in the middle with a warm light toward the far corner.
-void FluidEdge(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float thickness, float opacity) {
-    D2D1_GRADIENT_STOP stops[] = {
-        {0.f, Argb(140, 255, 255, 255)},
-        {.45f, Argb(30, 214, 200, 255)},
-        {.8f, fluid::Pale(58)},
-        {1.f, Argb(110, 255, 255, 255)},
-    };
-    float w = box.right - box.left;
-    auto rim = Gradient(context, stops, 4, D2D1::Point2F(box.left + w * .12f, box.top), D2D1::Point2F(box.left + w * .84f, box.bottom), opacity);
-    float half = thickness / 2;
-    auto inset = D2D1::RectF(box.left + half, box.top + half, box.right - half, box.bottom - half);
-    if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(inset, radius - half, radius - half), rim.Get(), thickness);
-}
-
 // A RadialGradientBrush in the box's own units (centre, radius as fractions of its sides).
 void Light(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float cx, float cy, float reach, D2D1_COLOR_F colour) {
     D2D1_COLOR_F clear = colour;

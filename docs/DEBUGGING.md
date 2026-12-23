@@ -384,3 +384,7 @@ Native animation stutters: `native/tools/Measure-Motions.ps1 -Report <fresh .qa-
 Native dock stays away with no fullscreen app: `[dock] away for fullscreen` / `back from fullscreen` in native.log name the class and place of the window in front. Decisions are in `Dock::RecheckFullscreen` and `DockDisplays::CoversComponent` / `Passing`; check with `-Mode display-parts`.
 
 After putting a source file back from a copy, touch it before building: an older file time leaves the previous object in the build.
+
+Native CPU spikes at rest: create an empty `loop-profile.flag` in the native data folder and restart the app. `[loop]` and `[work]` lines in native.log then give, every 30 s, the busiest messages and the cost of each background step (`core/WorkProfile.h`). Delete the flag and restart afterwards. The graphics card's power is read through nvml.dll in `custom/Power.cpp`, `nvidia-smi` only when that is missing. The taskbar clock renames itself every second: `PinnedTrayRead::ConcernsPin` keeps that from starting a scan.
+
+Native screen brightness behind the dock, top bar and panels: one sampler, `ui/ScreenLuminance`. The "restart pending" menu of the dock and top bar: `dock/UpdateMenu.h`.

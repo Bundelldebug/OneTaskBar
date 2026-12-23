@@ -250,7 +250,7 @@ private:
     void DrawQuickClock(ID2D1DeviceContext* context, float headerTop, float kHeader, float clockRight);
     void DrawQuickTool(ID2D1DeviceContext*& context, float& kHeader, float& headerRight, float& headerTop,
         auto& tools, bool& classic);
-    void DrawConnectionLevel(ID2D1DeviceContext*& context, float& footer);
+    void DrawFooterBattery(ID2D1DeviceContext*& context, float& footer);
     void DrawBoardSlot(ID2D1DeviceContext*& context, auto& shown);
     void DrawToggleFace(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect);
     bool ApplyToggleOpacity(ID2D1DeviceContext*& context, float& opacity, auto& draw);

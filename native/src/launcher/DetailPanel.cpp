@@ -1289,7 +1289,7 @@ void DetailPanel::ChoosePlan(size_t index) {
     }
 }
 
-bool DetailPanel::SelectVolumeApp(int& id) {
+bool DetailPanel::PressChoice(int& id) {
     if (id >= kAppMutes) {
         size_t index = id - kAppMutes;
         if (index < appVolumes.size()) {
@@ -1409,7 +1409,7 @@ bool DetailPanel::HandleDetailAction(int& id) {
 }
 
 void DetailPanel::Pressed(int id) {
-    if (SelectVolumeApp(id)) return;
+    if (PressChoice(id)) return;
     if (SelectDevice(id)) return;
     if (!HandleDetailNavigation(id) &&
         !HandleDetailAction(id)) {

@@ -68,7 +68,7 @@ private:
     bool PrepareBanner(auto& banner, UINT& message, WPARAM& wParam, LRESULT& result, float& x, float& y);
     void PaintBannerFace(auto& banner, float& height, float& width, D2D1_RECT_F& shape, int& legibility, bool& pill,
         ID2D1DeviceContext*& context);
-    void PaintBannerIcon(float& width, float& height, D2D1_RECT_F& shape, bool& pill, D2D1_COLOR_F& muted,
+    void PaintBannerContents(float& width, float& height, D2D1_RECT_F& shape, bool& pill, D2D1_COLOR_F& muted,
         D2D1_COLOR_F& title, D2D1_COLOR_F& words, auto& entry, size_t& count, ID2D1DeviceContext*& context,
         auto& picture);
     bool AnimateBannerSurface(auto& banner, double& seconds);

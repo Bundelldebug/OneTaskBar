@@ -85,7 +85,7 @@ private:
 
     void ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F& shape, float& corner, D2D1_POINT_2F& drop);
     void DrawArrivalSearchBar(ID2D1DeviceContext* context, double at);
-    fluid_look::Sheet Grooved(const D2D1_RECT_F& shape, float corner, D2D1_POINT_2F at2, double at) const;
+    fluid_look::Sheet Grooved(const D2D1_RECT_F& shape, float corner, D2D1_POINT_2F ringAt, double at) const;
     float UpdatePanelShape(double& at);
     void DrawPlainSearchBar(ID2D1DeviceContext* context, double at, float k);
 };

@@ -142,16 +142,16 @@ void FluidUnfold::DrawArrivalSearchBar(ID2D1DeviceContext* context, double at) {
 }
 
 // The groove is only where the ring is: in the edge it is near, as deep as it is near, and gone with it.
-fluid_look::Sheet FluidUnfold::Grooved(const D2D1_RECT_F& shape, float corner, D2D1_POINT_2F at2, double at) const {
+fluid_look::Sheet FluidUnfold::Grooved(const D2D1_RECT_F& shape, float corner, D2D1_POINT_2F ringAt, double at) const {
     fluid_look::Sheet sheet;
     sheet.box = shape;
     sheet.corner = corner;
-    float off[4] = {at2.y - shape.top, at2.x - shape.left, shape.right - at2.x, shape.bottom - at2.y};
+    float off[4] = {ringAt.y - shape.top, ringAt.x - shape.left, shape.right - ringAt.x, shape.bottom - ringAt.y};
     int nearest = int(std::min_element(off, off + 4) - off);
     float depth = std::clamp(34 - std::max(off[nearest], 11.f), 0.f, 23.f) * (ringTaken ? ringAmount : 1.f);
     sheet.edge = nearest;
     sheet.depth = depth * Smooth(80, 170, std::min(shape.right - shape.left, shape.bottom - shape.top)) * (1 - Smooth(.38, .46, at));
-    sheet.at = nearest == 0 || nearest == 3 ? at2.x : at2.y;
+    sheet.at = nearest == 0 || nearest == 3 ? ringAt.x : ringAt.y;
     return sheet;
 }
 
@@ -161,13 +161,13 @@ void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F
     corner = std::max(0.f, std::min(corner, std::min(w, h) / 2));
 
     // The ring: in the drop at first, then at its own place in the sheet, then wherever the panel has taken it.
-    D2D1_POINT_2F at2 = home;
-    if (ringTaken) at2 = D2D1::Point2F(panel.left + ring.x, panel.top + ring.y);
+    D2D1_POINT_2F ringAt = home;
+    if (ringTaken) ringAt = D2D1::Point2F(panel.left + ring.x, panel.top + ring.y);
     else if (!fromSheet && !ringHome) {
         float in = Smooth(.12, .22, at);
-        at2 = D2D1::Point2F(Mix(drop.x, home.x, in), Mix(drop.y, home.y, in));
+        ringAt = D2D1::Point2F(Mix(drop.x, home.x, in), Mix(drop.y, home.y, in));
     }
-    const fluid_look::Sheet sheet = Grooved(shape, corner, at2, at);
+    const fluid_look::Sheet sheet = Grooved(shape, corner, ringAt, at);
 
     drawnShape = D2D1::RectF(shape.left - panel.left, shape.top - panel.top, shape.right - panel.left, shape.bottom - panel.top);
     drawnCorner = corner;
@@ -189,7 +189,7 @@ void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F
         if (fromSheet && hasSearchBar) {
             DrawArrivalSearchBar(context, at);
         }
-        if (!ringTaken) fluid_look::Orb(context, at2, std::min(12.f, std::min(w, h) * .32f), float(at) * 2.4f, ringHome ? Smooth(.16, .26, at) : Smooth(.01, .06, at));
+        if (!ringTaken) fluid_look::Orb(context, ringAt, std::min(12.f, std::min(w, h) * .32f), float(at) * 2.4f, ringHome ? Smooth(.16, .26, at) : Smooth(.01, .06, at));
     });
 }
 

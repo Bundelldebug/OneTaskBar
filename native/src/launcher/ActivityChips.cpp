@@ -256,15 +256,6 @@ float ActivityChips::SideLength(bool media) const {
     return style::DockVertical() ? float(Arrange(1000, media, int(activity::List().size())).chips) * (kHigh + kSpace) : 0.f;
 }
 
-void ActivityChips::ReadItems() {
-    items = activity::List();
-    if (!preferredKey.empty()) {
-        const auto found = std::find_if(items.begin(), items.end(), [&](const auto& item) { return activity::Key(item) == preferredKey; });
-        if (found != items.end()) std::rotate(items.begin(), found, found + 1);
-        else preferredKey.clear();
-    }
-}
-
 bool ActivityChips::MediaYields() {
     if (!stack || !mediaPresent || !mediaPresent()) return false;
     int total = 1 + int(activity::List().size());
@@ -424,7 +415,7 @@ void ActivityChips::SaveOrder() {
     CloseHandle(handle);
 }
 
-void ActivityChips::CollectChipMedia(std::wstring& autoExpandBudsKey) {
+void ActivityChips::MarkNewItems(std::wstring& autoExpandBudsKey) {
     std::vector<activity::Item> all = Ordered();
     std::set<std::wstring> now, allKeys;
     bool media = mediaPresent && mediaPresent();
@@ -581,7 +572,7 @@ void ActivityChips::Refresh() {
     // A newly come item: in one bar it is turned to — or, while the media plays there, it peeks out from under it.
     std::wstring autoExpandBudsKey;
     {
-        CollectChipMedia(autoExpandBudsKey);
+        MarkNewItems(autoExpandBudsKey);
     }
     Layout();
     bool wanted = !chips.empty();
@@ -1206,8 +1197,7 @@ void ActivityChips::DrawRecordingCard(const D2D1_COLOR_F& light, ID2D1DeviceCont
 }
 
 void ActivityChips::PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
-    float& alpha, float& x, auto& key, auto& orb) {
-    D2D1_COLOR_F orange = Rgb(0xFF9F0A);
+    float& alpha) {
     if (item.kind == activity::Kind::LoginCode) {
         // Oriel's code card: the name and where it came from, a copy key, and the code in one box per digit.
         context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
@@ -1507,7 +1497,7 @@ void ActivityChips::PaintRevealedActions(const D2D1_COLOR_F& light, ID2D1DeviceC
         double t = atNow - orbStart, end = reachedAt(keyIndex - 1);
         return PaintKeyOrbit(context, atNow, kOrbSpeed, kOrb, kToFirst, icon, firstKey, middle, lastKey, t, end);
     };
-    return PaintCardActions(light, context, item, box, alpha, x, key, orb);
+    return PaintCardActions(light, context, item, box, alpha);
 }
 
 void ActivityChips::PaintExpandedChip(auto& local, auto& ground, auto& light, auto& fluid, auto& join, auto& context,

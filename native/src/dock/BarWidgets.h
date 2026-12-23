@@ -206,15 +206,15 @@ private:
     void DrawCpuHistory(ID2D1DeviceContext*& context);
     void DrawCardMedia(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& foot,
         auto& label);
-    void DrawCardLabel(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+    void DrawWeatherCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
         const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& text, auto& label);
-    void DrawActivityTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+    void DrawFocusCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
         const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& label);
-    void DrawTrackInk(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+    void DrawBatteryCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
         const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& text, auto& label);
-    void DrawEmptyCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line,
+    void DrawWorldCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line,
         const D2D1_RECT_F& foot, auto& text, auto& label);
-    void DrawStorageLabel(const std::string& kind, ID2D1DeviceContext*& context);
+    void DrawCardContents(const std::string& kind, ID2D1DeviceContext*& context);
     void DrawReminderCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& label);
     static void CheckWorldRate(auto& expect, auto& topBar, auto& captured, auto& stripSource, auto& weatherSource);
     static void CheckWorldColor(auto& expect, auto& topBar, auto& settleUpper, auto& choose);

@@ -135,7 +135,6 @@ private:
     void OpenKey(const std::wstring& key);
     void ShowList();
     void Layout();
-    void ReadItems();
     void LayoutChips();
     Box CardBox() const { return CardBox(open); }
     Box CardBox(int index) const;
@@ -268,7 +267,7 @@ private:
     void DispatchLiveAction(int& id);
     void ActivateOpenItem(int& id);
     void ReleasePressedChip(int& id, int& was);
-    void CollectChipMedia(std::wstring& autoExpandBudsKey);
+    void MarkNewItems(std::wstring& autoExpandBudsKey);
     void RetireRow();
     void ReadChipOrder();
     void ReconcileRunningItems(std::wstring& autoExpandBudsKey);
@@ -297,7 +296,7 @@ private:
     float ComputeKeyGrowth(const double& atNow, const bool& reveal, const float& kOrb, const int& lastIndex,
         auto& reachedAt, int& index, float& bloom);
     void PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
-        float& alpha, float& x, auto& key, auto& orb);
+        float& alpha);
     void DrawRecordingCard(const D2D1_COLOR_F& light, ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha);
     void PaintChipContents(ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box, float& fullRight, int& slot,
         auto& face, const bool& pill, D2D1_RECT_F& disc, float& words);

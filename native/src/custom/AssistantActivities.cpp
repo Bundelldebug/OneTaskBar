@@ -91,7 +91,7 @@ static bool HasActiveComposer(auto& automation, auto& desktop, auto& button, aut
     return false;
 }
 
-static bool HasDictationText(auto& automation, bool& agent, auto& desktop, auto& found) {
+static bool HasAnsweringButton(auto& automation, auto& desktop, auto& found) {
     int count = 0;
     found->get_Length(&count);
     for (int i = 0; i < count && i < 600; ++i) {
@@ -145,7 +145,7 @@ bool Answering(IUIAutomation* automation, HWND window, bool agent, Desktop deskt
         cache->AddProperty(UIA_ClassNamePropertyId);
     }
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return false;
-    return HasDictationText(automation, agent, desktop, found);
+    return HasAnsweringButton(automation, desktop, found);
 }
 std::wstring Caption(std::wstring title, const wchar_t* name) {
     for (const auto* separator : {L" - ", L" – ", L" | "}) {

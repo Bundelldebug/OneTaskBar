@@ -1258,7 +1258,7 @@ void BarWidgets::DrawCardMedia(ID2D1DeviceContext*& context, const D2D1_RECT_F& 
     }
 }
 
-void BarWidgets::DrawCardLabel(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+void BarWidgets::DrawWeatherCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
     const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& text, auto& label) {
     WeatherReport report;
     const bool known = Weather::Instance().Current(report);
@@ -1277,7 +1277,7 @@ void BarWidgets::DrawCardLabel(ID2D1DeviceContext*& context, const D2D1_RECT_F& 
     label(loc::T(L"날씨 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
 }
 
-void BarWidgets::DrawActivityTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+void BarWidgets::DrawFocusCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
     const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& label) {
     activity::Item item;
     const bool running = Focus(item);
@@ -1294,7 +1294,7 @@ void BarWidgets::DrawActivityTrack(ID2D1DeviceContext*& context, const D2D1_RECT
     label(running ? loc::T(L"눌러서 끝내기") : loc::T(L"눌러서 시작"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
 }
 
-void BarWidgets::DrawTrackInk(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+void BarWidgets::DrawBatteryCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
     const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& text, auto& label) {
     label(loc::T(L"배터리"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
     swprintf(text, 96, L"%d%%", std::max(battery, 0));
@@ -1312,7 +1312,7 @@ void BarWidgets::DrawTrackInk(ID2D1DeviceContext*& context, const D2D1_RECT_F& h
     label(loc::T(L"전원 설정 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
 }
 
-void BarWidgets::DrawEmptyCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line,
+void BarWidgets::DrawWorldCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line,
     const D2D1_RECT_F& foot, auto& text, auto& label) {
     SYSTEMTIME there{};
     double hours = 0;
@@ -1341,7 +1341,7 @@ void BarWidgets::DrawReminderCard(const D2D1_RECT_F& head, const D2D1_RECT_F& bi
     label(loc::T(L"눌러서 리마인더 추가"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
 }
 
-void BarWidgets::DrawStorageLabel(const std::string& kind, ID2D1DeviceContext*& context) {
+void BarWidgets::DrawCardContents(const std::string& kind, ID2D1DeviceContext*& context) {
     const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
     const D2D1_RECT_F big = D2D1::RectF(18, 34, kCardWidth - 18, 74);
     const D2D1_RECT_F line = D2D1::RectF(18, 78, kCardWidth - 18, 96);
@@ -1370,15 +1370,15 @@ void BarWidgets::DrawStorageLabel(const std::string& kind, ID2D1DeviceContext*& 
         DrawCpuHistory(context);
         label(loc::T(L"작업 관리자 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
     } else if (kind == "weather") {
-        DrawCardLabel(context, head, big, line, foot, text, label);
+        DrawWeatherCard(context, head, big, line, foot, text, label);
     } else if (kind == "battery") {
-        DrawTrackInk(context, head, big, line, foot, text, label);
+        DrawBatteryCard(context, head, big, line, foot, text, label);
     } else if (kind == "reminders") {
         DrawReminderCard(head, big, line, foot, label);
     } else if (kind == "world") {
-        DrawEmptyCard(head, big, line, foot, text, label);
+        DrawWorldCard(head, big, line, foot, text, label);
     } else {
-        DrawActivityTrack(context, head, big, line, foot, label);
+        DrawFocusCard(context, head, big, line, foot, label);
     }
 }
 
@@ -1389,7 +1389,7 @@ void BarWidgets::RenderCard() {
         if (studioCard) {
             return DrawStudioLayer(kind, context);
         }
-        DrawStorageLabel(kind, context);
+        DrawCardContents(kind, context);
     });
 }
 
