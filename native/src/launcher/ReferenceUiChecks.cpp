@@ -545,6 +545,8 @@ private:
         check(L"Arriving icons remain clipped inside the growing plate", outside == RGB(0x93, 0xBD, 0xC5));
         drawer.Animate();
         PumpReferenceUi(650);
+        drawer.Refit();  // it opened for the apps this PC has
+        PumpReferenceUi(500);
         check(L"Apps fit two dense rows without an empty lower page", drawer.width == 656 && drawer.height == 300);
     }
 
