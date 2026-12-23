@@ -4,6 +4,8 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"Google이 보낸 목록이 온전하지 않아 아무것도 바꾸지 않았습니다", L"Google's list arrived incomplete, so nothing was changed", L"Google からのリストが不完全だったため、何も変更しませんでした", L"Google 返回的列表不完整，未做任何更改"},
+    {L"할 일 파일을 읽거나 쓸 수 없어 아무것도 바꾸지 않았습니다", L"The reminder file could not be read or written, so nothing was changed", L"リマインダーのファイルを読み書きできないため、何も変更しませんでした", L"无法读写提醒文件，未做任何更改"},
     {L"One TaskBar가 짧은 시간에 여러 번 멈춰서 다시 켜지 않았습니다.\nWindows 작업 표시줄을 되돌려 놓았습니다. 시작 메뉴에서 One TaskBar를 다시 켤 수 있습니다.", L"One TaskBar stopped several times in a short while, so it was not started again.\nThe Windows taskbar is back. You can start One TaskBar again from the Start menu.", L"One TaskBar が短時間に何度も停止したため、再起動しませんでした。\nWindows のタスクバーに戻しました。スタートメニューから One TaskBar を再び起動できます。", L"One TaskBar 在短时间内多次停止，因此未再次启动。\n已恢复 Windows 任务栏。可从开始菜单重新启动 One TaskBar。"},
     {L"테두리 없는 전체화면에서 작업표시줄 숨기기", L"Hide the taskbar in borderless fullscreen", L"ボーダーレス全画面でタスクバーを隠す", L"无边框全屏时隐藏任务栏"},
     {L"게임이나 앱이 모니터 전체를 덮으면 해당 화면의 작업표시줄을 숨깁니다", L"Hide the taskbar on the display covered by a game or app.", L"ゲームやアプリが画面全体を覆うと、その画面のタスクバーを隠します", L"游戏或应用占满显示器时隐藏该屏幕的任务栏"},

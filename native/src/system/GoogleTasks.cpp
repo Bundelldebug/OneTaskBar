@@ -24,16 +24,14 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/DataStore.h"
+#include "system/ReminderSync.h"
 #include "ui/Loc.h"
 
 namespace otb::google_tasks {
 namespace {
 
-constexpr wchar_t kRemindersFile[] = L"reminders.json";
-constexpr wchar_t kLegacyTodoFile[] = L"fullscreen-todo.json";
 constexpr wchar_t kTokenFile[] = L"google-tasks-token.dat";
 
-std::mutex storeGate;
 std::mutex syncGate;
 std::atomic<bool> syncing{false};
 std::wstring lastStatus;
@@ -43,18 +41,6 @@ struct Tokens {
     std::string refresh;
     long long expiresAt = 0;  // unix seconds
 };
-
-std::wstring Trim(std::wstring s) {
-    size_t a = s.find_first_not_of(L" \t\r\n");
-    if (a == std::wstring::npos) return {};
-    size_t b = s.find_last_not_of(L" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
-std::wstring MakeId() {
-    static std::atomic<unsigned long long> seq{1};
-    return L"r" + std::to_wstring(GetTickCount64()) + L"_" + std::to_wstring(seq.fetch_add(1));
-}
 
 std::string Base64Url(const unsigned char* data, size_t len) {
     static constexpr char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -224,135 +210,19 @@ bool EnsureAccessToken(Tokens& t) {
     return true;
 }
 
-std::vector<Reminder> LoadAllLocked() {
-    std::vector<Reminder> out;
-    Json doc;
-    if (data::Load(kRemindersFile, doc)) {
-        for (const auto& item : doc.Items()) {
-            Reminder r;
-            r.id = item["id"].String();
-            r.googleId = item["googleId"].String();
-            r.title = Trim(item["title"].String());
-            r.dueIso = Trim(item["due"].String());
-            r.completed = item["completed"].Bool(false);
-            if (!r.title.empty() && !r.completed) {
-                if (r.id.empty()) r.id = MakeId();
-                out.push_back(std::move(r));
-            }
-        }
-    }
-    if (out.empty()) {
-        Json legacy;
-        if (data::Load(kLegacyTodoFile, legacy)) {
-            for (const auto& v : legacy.Items()) {
-                std::wstring t = Trim(v.String());
-                if (!t.empty()) out.push_back(Reminder{MakeId(), L"", t, L"", false});
-            }
-        }
-    }
-    return out;
+// One request to the Tasks API with this token.
+Send Signed(const Tokens& tokens) {
+    return [header = L"Authorization: Bearer " + Widen(tokens.access) + L"\r\nContent-Type: application/json\r\n"](
+               const wchar_t* method, const std::wstring& path, const std::string& body, DWORD& code, std::string& response) {
+        return HttpRequest(method, L"tasks.googleapis.com", path.c_str(), header, body, code, response);
+    };
 }
 
-bool SaveAllLocked(const std::vector<Reminder>& items) {
-    Json arr = Json::Array();
-    Json legacy = Json::Array();
-    for (const auto& r : items) {
-        if (r.completed || r.title.empty()) continue;
-        Json o = Json::Object();
-        o.Set("id", Json::Of(r.id));
-        if (!r.googleId.empty()) o.Set("googleId", Json::Of(r.googleId));
-        o.Set("title", Json::Of(r.title));
-        if (!r.dueIso.empty()) o.Set("due", Json::Of(r.dueIso));
-        o.Set("completed", Json::Of(false));
-        arr.Push(std::move(o));
-        legacy.Push(Json::Of(r.title));
-    }
-    bool ok = data::Save(kRemindersFile, arr);
-    data::Save(kLegacyTodoFile, legacy);
-    return ok;
-}
-
-void PushNewToGoogle(const Reminder& r) {
-    background::Run("GoogleTasks.PushNewToGoogle", [r] {
-        Tokens tok;
-        if (!EnsureAccessToken(tok)) return;
-        Json payload = Json::Object();
-        payload.Set("title", Json::Of(r.title));
-        if (r.dueIso.size() == 10) payload.Set("due", Json::Of(r.dueIso + L"T00:00:00.000Z"));
-        std::wstring hdr = L"Authorization: Bearer " + Widen(tok.access) + L"\r\nContent-Type: application/json\r\n";
-        DWORD code = 0;
-        std::string resp;
-        if (HttpRequest(L"POST", L"tasks.googleapis.com", L"/tasks/v1/lists/@default/tasks",
-                        hdr, payload.Serialize(), code, resp) && (code == 200 || code == 201)) {
-            std::wstring gid = Json::Parse(resp)["id"].String();
-            if (!gid.empty()) {
-                std::lock_guard lock(storeGate);
-                auto items = LoadAllLocked();
-                for (auto& item : items) {
-                    if (item.id == r.id) { item.googleId = gid; break; }
-                }
-                SaveAllLocked(items);
-            }
-        }
+void SendPendingSoon() {
+    background::Run("GoogleTasks.SendPending", [] {
+        Tokens tokens;
+        if (EnsureAccessToken(tokens)) SendPending(Signed(tokens));
     });
-}
-
-void CompleteOnGoogle(const std::wstring& googleId) {
-    if (googleId.empty()) return;
-    background::Run("GoogleTasks.CompleteOnGoogle", [googleId] {
-        Tokens tok;
-        if (!EnsureAccessToken(tok)) return;
-        Json payload = Json::Object();
-        payload.Set("status", Json::Of(std::wstring(L"completed")));
-        std::wstring path = L"/tasks/v1/lists/@default/tasks/" + googleId;
-        std::wstring hdr = L"Authorization: Bearer " + Widen(tok.access) + L"\r\nContent-Type: application/json\r\n";
-        DWORD code = 0;
-        std::string resp;
-        HttpRequest(L"PATCH", L"tasks.googleapis.com", path.c_str(), hdr, payload.Serialize(), code, resp);
-    });
-}
-
-static std::vector<Reminder> ReadRemoteItems(const Json& remote) {
-    std::vector<Reminder> remoteItems;
-    for (const auto& t : remote["items"].Items()) {
-        if (t["status"].String() == L"completed" || t["deleted"].Bool(false)) continue;
-        std::wstring title = Trim(t["title"].String());
-        if (title.empty()) continue;
-        std::wstring due = t["due"].String();
-        if (due.size() >= 10) due = due.substr(0, 10);
-        remoteItems.push_back(Reminder{MakeId(), t["id"].String(), title, due, false});
-    }
-    return remoteItems;
-}
-
-// Google's list becomes the local one; what exists only here is kept and given back to be sent.
-static std::vector<Reminder> MergeWithLocal(std::vector<Reminder>& remoteItems) {
-    std::vector<Reminder> toPush;
-    {
-        std::lock_guard lock(storeGate);
-        auto local = LoadAllLocked();
-        std::vector<Reminder> merged;
-        for (auto& r : remoteItems) {
-            auto found = std::find_if(local.begin(), local.end(), [&](const Reminder& l) {
-                return (!l.googleId.empty() && l.googleId == r.googleId) || _wcsicmp(l.title.c_str(), r.title.c_str()) == 0;
-            });
-            if (found != local.end()) r.id = found->id;
-            merged.push_back(std::move(r));
-        }
-        for (const auto& l : local) {
-            if (l.googleId.empty()) {
-                bool dup = std::any_of(merged.begin(), merged.end(), [&](const Reminder& m) {
-                    return _wcsicmp(m.title.c_str(), l.title.c_str()) == 0;
-                });
-                if (!dup) {
-                    merged.push_back(l);
-                    toPush.push_back(l);
-                }
-            }
-        }
-        SaveAllLocked(merged);
-    }
-    return toPush;
 }
 
 std::wstring PerformSync() {
@@ -360,19 +230,11 @@ std::wstring PerformSync() {
     if (!EnsureAccessToken(tok)) {
         return loc::T(L"Google Tasks에 연결되어 있지 않습니다");
     }
-    std::wstring hdr = L"Authorization: Bearer " + Widen(tok.access) + L"\r\n";
-    DWORD code = 0;
-    std::string resp;
-    if (!HttpRequest(L"GET", L"tasks.googleapis.com", L"/tasks/v1/lists/@default/tasks?showCompleted=false&maxResults=50",
-                     hdr, "", code, resp) || code != 200) {
-        return loc::T(L"Google Tasks 동기화 실패 (HTTP ") + std::to_wstring(code) + L")";
-    }
-    Json remote = Json::Parse(resp);
-    std::vector<Reminder> remoteItems = ReadRemoteItems(remote);
-
-    const std::vector<Reminder> toPush = MergeWithLocal(remoteItems);
-    for (const auto& item : toPush) PushNewToGoogle(item);
-    return loc::T(L"Google Tasks 동기화 완료 (") + std::to_wstring(remoteItems.size() + toPush.size()) + loc::T(L"개)");
+    const SyncOutcome outcome = Synchronize(Signed(tok));
+    if (outcome.done) return loc::T(L"Google Tasks 동기화 완료 (") + std::to_wstring(outcome.count) + loc::T(L"개)");
+    if (outcome.code != 200) return loc::T(L"Google Tasks 동기화 실패 (HTTP ") + std::to_wstring(outcome.code) + L")";
+    return outcome.damaged ? loc::T(L"Google이 보낸 목록이 온전하지 않아 아무것도 바꾸지 않았습니다")
+                           : loc::T(L"할 일 파일을 읽거나 쓸 수 없어 아무것도 바꾸지 않았습니다");
 }
 
 // Simple native Win32 input dialog for adding a reminder title & optional YYYY-MM-DD due date.
@@ -429,46 +291,37 @@ LRESULT CALLBACK PromptProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     case WM_CLOSE:
         DestroyWindow(hwnd);
         return 0;
-    case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
     }
     return DefWindowProcW(hwnd, msg, w, l);
 }
 
 }  // namespace
 
-std::vector<Reminder> List() {
-    std::lock_guard lock(storeGate);
-    return LoadAllLocked();
-}
+std::vector<Reminder> List() { return ReadLocal(); }
 
 bool Add(const std::wstring& title, const std::wstring& dueIso) {
     std::wstring clean = Trim(title);
     if (clean.empty()) return false;
-    Reminder r{MakeId(), L"", clean, Trim(dueIso), false};
-    {
-        std::lock_guard lock(storeGate);
-        auto items = LoadAllLocked();
-        items.insert(items.begin(), r);
-        if (!SaveAllLocked(items)) return false;
-    }
-    if (Connected()) PushNewToGoogle(r);
+    const Reminder added{MakeId(), L"", clean, Trim(dueIso), false};
+    if (!ChangeLocal([&added](std::vector<Reminder>& items) {
+            items.insert(items.begin(), added);
+            return true;
+        }))
+        return false;
+    if (Connected()) SendPendingSoon();
     return true;
 }
 
 bool Complete(const std::wstring& id) {
-    std::wstring gid;
-    {
-        std::lock_guard lock(storeGate);
-        auto items = LoadAllLocked();
-        auto it = std::find_if(items.begin(), items.end(), [&](const Reminder& r) { return r.id == id; });
-        if (it == items.end()) return false;
-        gid = it->googleId;
-        items.erase(it);
-        if (!SaveAllLocked(items)) return false;
-    }
-    if (!gid.empty()) CompleteOnGoogle(gid);
+    const auto items = ReadLocal();
+    const auto found = std::find_if(items.begin(), items.end(), [&id](const Reminder& r) { return r.id == id; });
+    if (found == items.end()) return false;
+    // Noted for Google first: should the app end in between, the reminder does not come back with the next sync.
+    const bool shared = !found->googleId.empty();
+    if (shared && !QueueCompletion(found->googleId)) return false;
+    if (!ChangeLocal([&id](std::vector<Reminder>& now) { return std::erase_if(now, [&id](const Reminder& r) { return r.id == id; }) > 0; }))
+        return false;
+    if (shared) SendPendingSoon();
     return true;
 }
 
@@ -502,7 +355,13 @@ bool PromptAdd(HWND owner) {
     ShowWindow(dlg, SW_SHOW);
     SetForegroundWindow(dlg);
     MSG msg{};
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    while (IsWindow(dlg)) {
+        if (GetMessageW(&msg, nullptr, 0, 0) <= 0) {
+            // The app is ending: the message loop outside has to hear it too.
+            PostQuitMessage(int(msg.wParam));
+            DestroyWindow(dlg);
+            return false;
+        }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
             DestroyWindow(dlg);
             continue;
@@ -535,12 +394,16 @@ void SyncAsync(std::function<void(std::wstring)> onDone) {
         return;
     }
     background::Run("GoogleTasks.SyncAsync", [cb = std::move(onDone)] {
-        std::wstring result = PerformSync();
+        struct Busy {
+            ~Busy() { syncing = false; }
+        };
+        std::wstring result;
         {
+            Busy busy;
+            result = PerformSync();
             std::lock_guard lock(syncGate);
             lastStatus = result;
         }
-        syncing = false;
         if (cb) cb(result);
     });
 }
@@ -685,6 +548,8 @@ void BeginConnect(std::function<void(std::wstring)> onDone) {
 
 void Disconnect() {
     DeleteFileW(TokenPath().c_str());
+    // Names from this account mean nothing to the next one: a sync with it would take the reminders for deleted.
+    Unlink();
     std::lock_guard lock(syncGate);
     lastStatus = loc::T(L"Google Tasks 연결이 해제되었습니다");
 }
