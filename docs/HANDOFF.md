@@ -1,12 +1,22 @@
 # Shared handoff
 
+## Native 10.0.0 A1A7 development: the five review problems fixed, 2026-12-23
+
+Owner: fix all five problems of the production review. Base fcd08e2, local only, no push or publication. Commits 4fb7361, 7dc746b, cc528fd. Installed SHA256 690FD5F885851856FFE7FF84E57A85A7F996F382CA5C9EABF877DF3A91B98D22, app, guard and updated helper running (`.qa-data/a19/applied-2`). What differs from the review's proposed fixes, and why, is in the table at the top of [REVIEW_2026-12-23.md](REVIEW_2026-12-23.md).
+- Lost graphics device and crash: `shell/Recovery` starts the app again, three times in ten minutes at most, then leaves the Windows taskbar and tells the user. Detached threads go through `core/Background`.
+- Administrator helper: version 2 acts only on what the registered app confirms (`shell/AdminTrust`). The owner accepted the update at 20:37.
+- Reminders: `system/ReminderSync` holds files, waiting completions and merge.
+- Window list: `shell/WindowTable` reads it on a worker. Data saves stay on the interface thread (about 1.4 ms each); this part of the review was not done.
+- During the first restart check the PC's saved taskbar state was left at auto-hide (1); it was put back to 0 and the check now restores the fixture's own state.
+- Next: no task pending. Not seen: a real device loss, a real crash of the installed app, a real Google account, the update helper over an administrator game.
+
 ## Native 10.0.0 A1A7 development: steadier CPU, refactor and production review, 2026-12-23
 
 Owner request: (1) no CPU spikes and less power, (2) refactor for readability with identical behaviour, (3) a production approval review. Base e06c81b, local only, no push or publication. Commits e557580, e52ff98, 5b94c2c. Installed SHA256 E21ABA540F55ECF26C92F18E1652F7EA7F17F228550A04A9A3B20C168B099A09 (`.qa-data/a18/cyc-after-2`).
 - CPU: the graphics card's power is read in-process instead of starting `nvidia-smi` every 3 s, the taskbar clock's per-second rename no longer starts a tray scan, the Claude stop button is looked at directly when known, and background readers start in different seconds (`custom/Power`, `system/PinnedTray*`, `custom/LiveSources`, `core/WorkProfile`).
 - Refactor: 93 functions over 40 lines split, 0 left; unused code listed before removal; public names and signatures kept. Tables in [NATIVE_REFACTOR_2026-12-23.md](NATIVE_REFACTOR_2026-12-23.md).
-- Review: [REVIEW_2026-12-23.md](REVIEW_2026-12-23.md). Five problems with their fixes, all older than this work. **None is fixed**: the owner asked for unchanged behaviour. Order: lost graphics device never rebuilt, administrator helper obeys any program, Google Tasks sync deletes local items, a crash is not followed by a restart, window listing on the UI thread.
-- Next: the owner chooses which review items to fix. Checks and measurements in VALIDATION.md.
+- Review: [REVIEW_2026-12-23.md](REVIEW_2026-12-23.md). Five problems with their fixes, all older than this work. Fixed later the same day, see above. Order: lost graphics device never rebuilt, administrator helper obeys any program, Google Tasks sync deletes local items, a crash is not followed by a restart, window listing on the UI thread.
+- Checks and measurements in VALIDATION.md.
 
 ## Native 10.0.0 A1A7 development: dock staying away after a game, 2026-12-23
 

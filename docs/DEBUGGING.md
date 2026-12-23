@@ -388,3 +388,11 @@ After putting a source file back from a copy, touch it before building: an older
 Native CPU spikes at rest: create an empty `loop-profile.flag` in the native data folder and restart the app. `[loop]` and `[work]` lines in native.log then give, every 30 s, the busiest messages and the cost of each background step (`core/WorkProfile.h`). Delete the flag and restart afterwards. The graphics card's power is read through nvml.dll in `custom/Power.cpp`, `nvidia-smi` only when that is missing. The taskbar clock renames itself every second: `PinnedTrayRead::ConcernsPin` keeps that from starting a scan.
 
 Native screen brightness behind the dock, top bar and panels: one sampler, `ui/ScreenLuminance`. The "restart pending" menu of the dock and top bar: `dock/UpdateMenu.h`.
+
+Native app gone, empty windows or restarted by itself: read `[recovery]`, `[guard]`, `[crash]` and `[background]` in native.log. `shell/Recovery.*` decides what counts as a crash and allows three starts in ten minutes (`native-restarts.txt`); a lost graphics device ends the message loop with `recovery::kRestart`. The guard (`shell/Takeover.cpp`) starts the app after a crash. Work nobody waits for goes through `core/Background.*`, never a bare detached thread. Checks: `Test-NativeProbe.ps1 -Mode recovery`, and `Test-Restart.ps1` (device, crash, error; stops the installed app for about a minute).
+
+Native administrator helper refuses the app: it acts only when the app's control window belongs to the program named in `Program Files\OneTaskBar Helper\app.txt` and confirms the request (`shell/AdminTrust.*`). Another install path needs the support turned on again. Check: `-Mode admin-trust`.
+
+Native reminders missing, doubled or back after completing: `system/ReminderSync.*` holds the files, the waiting completions (`reminders-outbox.json`) and the merge; `system/GoogleTasks.cpp` only the account, the requests and the dialog. Check: `-Mode reminder-sync`.
+
+Native dock misses or keeps a window: the list comes from the worker in `shell/WindowTable.*`, asked for by the shell hook in `Dock::UpdateWindowAttention`; `[dock-order]` shows the row. Check: `-Mode window-table`.

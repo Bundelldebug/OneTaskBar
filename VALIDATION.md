@@ -1,5 +1,15 @@
 # Validation
 
+## Native 10.0.0 A1A7 review fixes, 2026-12-23
+
+Installed 690FD5F885851856FFE7FF84E57A85A7F996F382CA5C9EABF877DF3A91B98D22 (source cc528fd). Private reports in `.qa-data/a19`.
+- The same 71 isolated probe runs: 69 pass; `reference-motion` fails at both UI versions with the known "Apps fit two dense rows without an empty lower page". 1,211 individually named checks have the same result as before the fixes, none missing.
+- New modes: `recovery`, `reminder-sync` (51 tasks over pages, damaged answers, offline completion, locked file, two of one name, disconnect), `admin-trust`, `window-table`, all exit 0.
+- `Test-Restart.ps1`, replacing the taskbar on a data copy: lost device (713FFB6B), crash and uncaught error (0744FF1D) each started again three times, then stopped, with the taskbar as before. A crash took about 4 s until the new start. The first run of crash and error failed because Windows swallows exceptions in timer callbacks; the fault is raised from the window procedure now. Not repeated on the final build.
+- Installed app: the dock added and removed a test window; the updated helper refused close, minimise, activate and quit from another program, and left at once when the app asked it to.
+- CPU cycles per 250 ms, app and guard, 30 s: mean 40.8, 95th percentile 79.2, highest 84.0 Mcycles (43, 84 to 87 and 114 to 116 before). One sample, other activity not controlled.
+- Not run: a real device loss, a Google account, an administrator window through the new helper, `activation`, full panel sessions, second monitor, battery.
+
 ## Native 10.0.0 A1A7 steadier CPU and refactor, 2026-12-23
 
 Before: A1D0C7AC8680ED3193EB0E4BBC837E46A26ACBF7402C575E07F0C6055BA82ED7 (e06c81b). After and installed: E21ABA540F55ECF26C92F18E1652F7EA7F17F228550A04A9A3B20C168B099A09 (source 5b94c2c). Private reports in `.qa-data/a18`.
