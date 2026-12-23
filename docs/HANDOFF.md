@@ -1,5 +1,13 @@
 # Shared handoff
 
+## Native 10.0.0 A1A7 development: dock staying away after a game, 2026-12-23
+
+Owner report on 3CED88A5: Windows' own Start still opened in a game, and the dock stayed away with the game in a window or closed. Base 9d6d054, local only. Installed SHA256 A1D0C7AC8680ED3193EB0E4BBC837E46A26ACBF7402C575E07F0C6055BA82ED7, app and guard running (`.qa-data/a17/applied2`).
+- Start: the log shows the helper was still the 2026-11-30 copy. The owner updated it at 19:01. Afterwards the log has the Windows key opening One TaskBar Start twice over an administrator Unreal game, windows brought forward and one closed by the helper, and the dock back 0.1 s after the game closed. An earlier helper is now offered for update by a notice (`admin::OfferUpdate`), once per helper version and not over a game; the notice itself was not seen, as the helper was already current.
+- Dock: the report was not reproduced. Closed in code: Windows' Start or an overlay over the game is no longer kept as the fullscreen app, and a captioned window as large as the screen counts only if its picture covers the screen (`DockComponentFullscreen.cpp`, `Dock::RecheckFullscreen`). A dock piece hidden or lowered from outside is put back within a second (`Dock::KeepShown`). The log now says what was in front each time the dock leaves or returns.
+- 3CED88A5 also carried timing code from an old object file and wrote about 100 `[cost]` lines a second to native.log. All objects were rebuilt; the source never had it committed.
+- Next: owner's remaining in-game checks (`PORT_FROM_VELORABAR.md`). If the dock stays away again, read the `away for fullscreen` lines first.
+
 ## Native 10.0.0 A1A7 development: start key and helper in games, smoother motion, 2026-12-23
 
 Owner: start the next version from `PORT_FROM_VELORABAR.md` (untracked, temporary): fix Start and the bottom bar over fullscreen games, the other items there, and overall animation smoothness. Base 88da770, local only, no push or publication. Installed SHA256 3CED88A5443E742E13A8A4130D31199B94EA0921A17B8A223E6E83FFE58E5001, app and guard running (`.qa-data/a17/ab-new`).

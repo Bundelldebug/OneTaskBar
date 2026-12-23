@@ -389,6 +389,7 @@ private:
     bool concealedFull = false, concealedTray = false;
     HWND fullscreenOwner = nullptr;
     void RecheckFullscreen(HWND foreground);
+    void KeepShown();
     int noticeCount = 0;
     bool hoverGrow = true, runningDots = true, seconds = true, noticeBadge = true;
     void ReadSettings();

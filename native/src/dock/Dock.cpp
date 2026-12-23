@@ -16,6 +16,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <array>
 #include <functional>
 #include <thread>
@@ -1473,6 +1474,35 @@ int Dock::HitStatus(int x) const {
     return kClock;
 }
 
+namespace {
+// What was in front when the dock went away or came back: class and place only.
+void LogCover(bool away, HWND window) {
+    wchar_t name[64] = L"none";
+    RECT box{};
+    if (window) {
+        GetClassNameW(window, name, ARRAYSIZE(name));
+        GetWindowRect(window, &box);
+    }
+    char text[240];
+    std::snprintf(text, sizeof(text), "%s: %s %ld,%ld,%ld,%ld style=%08lX", away ? "away for fullscreen" : "back from fullscreen", Narrow(name).c_str(),
+                  box.left, box.top, box.right, box.bottom, window ? static_cast<unsigned long>(GetWindowLongPtrW(window, GWL_STYLE)) : 0ul);
+    Log("dock", text);
+}
+}  // namespace
+
+// Another program, or Windows after a mode change, can hide the dock's windows or take them from the top.
+void Dock::KeepShown() {
+    if (concealedFull || concealedTray || away) return;
+    for (Surface* piece : {&start, &apps, &status}) {
+        HWND window = piece->Handle();
+        if (!piece->Visible() || !window) continue;
+        const bool hidden = !IsWindowVisible(window), lowered = !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST);
+        if (!hidden && !lowered) continue;
+        Log("dock", hidden ? "a piece was hidden from outside, shown again" : "a piece had lost its place on top, raised again");
+        SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
 // Explorer can miss ABN_FULLSCREENAPP(FALSE) on a resize or process exit.
 void Dock::RecheckFullscreen(HWND foreground) {
     if (!displayApps) return;
@@ -1485,7 +1515,8 @@ void Dock::RecheckFullscreen(HWND foreground) {
         return;
     }
     // Start and Search temporarily take focus over the still-fullscreen app.
-    if (!foreground) foreground = fullscreenOwner;
+    // Windows' own Start or an overlay over it is not the app either: the app may be gone behind it.
+    if (!foreground || DockDisplays::Passing(foreground)) foreground = fullscreenOwner;
     if (DockDisplays::CoversComponent(foreground, Monitor())) {
         fullscreenOwner = foreground;
         return;
@@ -1500,9 +1531,12 @@ void Dock::Conceal(bool fullscreen, bool tray) {
     if (fullscreen != concealedFull && apps.Handle()) {
         if (fullscreen && displayApps) {
             fullscreenOwner = DockDisplays::ExternalWindow(GetForegroundWindow());
+            LogCover(true, fullscreenOwner);
+            if (fullscreenOwner && DockDisplays::Passing(fullscreenOwner)) fullscreenOwner = nullptr;
             SetCoalescableTimer(apps.Handle(), kFullscreenCheck, 500, nullptr, 100);
         } else {
             KillTimer(apps.Handle(), kFullscreenCheck);
+            if (displayApps) LogCover(false, DockDisplays::ExternalWindow(GetForegroundWindow()));
             fullscreenOwner = nullptr;
         }
     }
@@ -2072,6 +2106,7 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
             // Reuse the existing badge tick for games that resize without an appbar event.
             if (hideBorderless && !concealedFull && displayApps)
                 RecheckFullscreen(DockDisplays::ExternalWindow(GetForegroundWindow()));
+            KeepShown();
             return RefreshFlashingApps();
         }
         if (wParam == 7) {

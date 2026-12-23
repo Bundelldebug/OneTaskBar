@@ -380,3 +380,7 @@ Native Fluid UI overhaul (`ui/FluidLook.*`, `ui/Fluid.cpp`, `ui/Material.cpp`, `
 Windows key, Alt+Tab or closing over an administrator game (native): `shell/StartKey.cpp` (`Take`, `TrackHeldKey`, `Mask`) and the helper protocol in `shell/AdminSupport.*`. The helper is a copy in Program Files: after changing its messages raise `kHelperVersion` and add new messages to its filter; the owner updates it from settings. Check with `Test-NativeProbe.ps1 -Mode start-key`.
 
 Native animation stutters: `native/tools/Measure-Motions.ps1 -Report <fresh .qa-data folder> -Parts 'start,launchers,player'` or `'quick,notices,settings'` lists late frames, call time and work per transition. Frame timing is in `gfx/FrameClock.cpp`; a panel asks for drawing during a frame with `LauncherPanel::RenderSoon`, not `Render`.
+
+Native dock stays away with no fullscreen app: `[dock] away for fullscreen` / `back from fullscreen` in native.log name the class and place of the window in front. Decisions are in `Dock::RecheckFullscreen` and `DockDisplays::CoversComponent` / `Passing`; check with `-Mode display-parts`.
+
+After putting a source file back from a copy, touch it before building: an older file time leaves the previous object in the build.

@@ -30,6 +30,8 @@ bool Registered();
 bool Outdated();
 // Turns the support on or off and returns what to tell the user. Blocks while Windows asks: use a worker.
 std::wstring Set(bool on);
+// Asks once whether to replace an earlier helper; a no is kept until the next helper version.
+void OfferUpdate();
 // Starts the helper if the support is on and it is not running (at most once in 30 s), and asks it to leave.
 void EnsureRunning();
 void Quit();

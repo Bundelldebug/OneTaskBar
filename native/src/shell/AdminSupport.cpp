@@ -4,11 +4,14 @@
 #include <shlobj.h>
 
 #include <atomic>
+#include <cstdio>
+#include <thread>
 
 #include "core/Log.h"
 #include "shell/AppControl.h"
 #include "shell/LogonTask.h"
 #include "shell/OutsideRun.h"
+#include "ui/Loc.h"
 
 namespace otb::admin {
 
@@ -24,6 +27,7 @@ constexpr ULONG_PTR kOwn = 0x4F54424B;  // the mark StartKey's own hook leaves a
 
 std::atomic<int> registered{-1};
 ULONGLONG started = 0;
+std::atomic<bool> changing{false};
 
 std::wstring HelperFolder() {
     PWSTR folder = nullptr;
@@ -259,7 +263,9 @@ bool Outdated() {
 std::wstring Set(bool on) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const bool before = Registered();
+    changing = true;  // the earlier helper must not start again while its file is replaced
     outside::Result result = outside::Run(on ? L"--admin-elevate on" : L"--admin-elevate off", 190);
+    changing = false;
     // What counts is what Windows now reports.
     registered = -1;
     bool now = Registered();
@@ -280,8 +286,43 @@ std::wstring Set(bool on) {
     return message;
 }
 
+void OfferUpdate() {
+    static bool offered = false;
+    if (offered || !Outdated()) return;
+    offered = true;
+    const std::wstring note = DataFolder() + L"\\helper-declined.txt";
+    int declined = 0;
+    if (FILE* file = _wfopen(note.c_str(), L"r")) {
+        if (std::fscanf(file, "%d", &declined) != 1) declined = 0;
+        std::fclose(file);
+    }
+    if (declined >= kHelperVersion) return;
+    std::thread([note] {
+        const int answer = MessageBoxW(nullptr,
+            loc::Say(L"관리자 권한 도우미가 이전 버전입니다.\n업데이트해야 관리자 권한 게임에서 Windows 키와 Alt+Tab이 제대로 동작합니다.\n\n지금 업데이트할까요? 다음에 나오는 Windows 확인 창에서 '예'를 눌러 주세요.",
+                     L"The administrator helper is an earlier version.\nUpdate it so the Windows key and Alt+Tab work properly in games run as administrator.\n\nUpdate now? Choose Yes in the Windows prompt that follows.",
+                     L"管理者権限ヘルパーが以前のバージョンです。\n更新すると、管理者権限のゲームで Windows キーと Alt+Tab が正しく動作します。\n\n今すぐ更新しますか? 次に表示される Windows の確認で「はい」を選んでください。",
+                     L"管理员权限助手是旧版本。\n更新后，Windows 键和 Alt+Tab 才能在以管理员身份运行的游戏中正常工作。\n\n现在更新吗？请在随后出现的 Windows 提示中选择“是”。"),
+            L"One TaskBar", MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND);
+        if (answer != IDYES) {
+            if (FILE* file = _wfopen(note.c_str(), L"w")) {
+                std::fprintf(file, "%d", kHelperVersion);
+                std::fclose(file);
+            }
+            return;
+        }
+        const std::wstring result = Set(true);
+        Log("admin", "helper update asked from the notice: " + Narrow(result));
+        const bool done = result == L"관리자 권한 창 지원을 켰습니다";
+        MessageBoxW(nullptr, done ? loc::Say(L"도우미를 업데이트했습니다.", L"The helper was updated.", L"ヘルパーを更新しました。", L"助手已更新。")
+                                  : loc::Say(L"도우미를 업데이트하지 못했습니다. 설정 > 일반 > 고급에서 다시 시도할 수 있습니다.", L"The helper was not updated. You can try again in Settings > General > Advanced.",
+                                             L"ヘルパーを更新できませんでした。設定 > 一般 > 詳細からもう一度お試しください。", L"助手未更新。可在“设置 > 常规 > 高级”中重试。"),
+                    L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
+    }).detach();
+}
+
 void EnsureRunning() {
-    if (!Registered() || Helper()) return;
+    if (changing || !Registered() || Helper()) return;
     ULONGLONG now = GetTickCount64();
     if (started && now - started < 30000) return;
     started = now;

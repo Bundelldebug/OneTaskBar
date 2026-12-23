@@ -192,6 +192,8 @@ void StartKey::SetStartKeys(bool start, bool search) {
     takeSearch = search;
 }
 
+bool StartKey::OverFullscreen() { return IsForegroundFullscreen(); }
+
 void StartKey::SetFullscreenActive(bool active) { fullscreenActive = active; }
 
 void StartKey::SystemStart() {

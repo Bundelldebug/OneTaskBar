@@ -56,6 +56,8 @@ private:
     void WatchComponents();
     static HWND ExternalWindow(HWND window);
     void RefreshComponentFullscreen(HWND foreground);
+    // A surface that only passes over what is in front (Windows' Start, an overlay): never the fullscreen app itself.
+    static bool Passing(HWND window);
     static bool CoversComponent(HWND window, HMONITOR monitor);
     static void CALLBACK ComponentForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     Dock& primary;

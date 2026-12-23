@@ -91,6 +91,8 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
             if (maintainWidgets) maintainWidgets();
             if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
                 admin::EnsureRunning();
+            // Not in the first seconds, and never over a game.
+            if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) && ++keepTicks >= 6 && !StartKey::OverFullscreen()) admin::OfferUpdate();
         } else if (wParam == kDesktopTimer) {
             KillTimer(window, kDesktopTimer);
             const bool force = refreshDesktop;

@@ -52,6 +52,7 @@ private:
     void EndTray();
 
     HWND window = nullptr;
+    int keepTicks = 0;
     bool replace = false, tray = false;
     ULONGLONG trayUsed = 0;
     UINT taskbarCreated = 0;

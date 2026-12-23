@@ -84,10 +84,34 @@ void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, aut
     SetWindowPos(cover, nullptr, 0, 0, screen.rcMonitor.right - screen.rcMonitor.left,
                  screen.rcMonitor.bottom - screen.rcMonitor.top, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
     enter();
+    // The game closed while Windows' own Start (or an overlay) still lies over the whole screen.
+    HWND overlay = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, coverType.lpszClassName, L"Owned overlay", WS_POPUP, screen.rcMonitor.left, screen.rcMonitor.top,
+                                   screen.rcMonitor.right - screen.rcMonitor.left, screen.rcMonitor.bottom - screen.rcMonitor.top, nullptr, nullptr, coverType.hInstance, nullptr);
+    ShowWindow(overlay, SW_SHOWNOACTIVATE);
+    dock.RecheckFullscreen(overlay);
+    check(L"An overlay over a game leaves the dock away", dock.concealedFull);
+    ShowWindow(cover, SW_HIDE);
+    dock.RecheckFullscreen(overlay);
+    check(L"An overlay left after the game does not hold the dock away", !dock.concealedFull && dock.apps.Visible() && exits == 2);
+    DestroyWindow(overlay);
+    enter();
+    // The game put into a window as large as the screen: the frame covers it, the picture does not.
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    SetWindowPos(cover, nullptr, screen.rcMonitor.left - 8, screen.rcMonitor.top - 8, screen.rcMonitor.right - screen.rcMonitor.left + 16,
+                 screen.rcMonitor.bottom - screen.rcMonitor.top + 16, SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    dock.RecheckFullscreen(cover);
+    check(L"A captioned window as large as the screen brings the dock back", !dock.concealedFull && dock.apps.Visible() && exits == 3);
+    ShowWindow(dock.apps.Handle(), SW_HIDE);
+    dock.KeepShown();
+    check(L"A dock hidden from outside is shown again", IsWindowVisible(dock.apps.Handle()));
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    SetWindowPos(cover, nullptr, screen.rcMonitor.left, screen.rcMonitor.top, screen.rcMonitor.right - screen.rcMonitor.left,
+                 screen.rcMonitor.bottom - screen.rcMonitor.top, SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    enter();
     DestroyWindow(cover);
     PumpDisplays(900);
     check(L"Watchdog restores dock after owner closes without shell exit", !dock.concealedFull &&
-          dock.apps.Visible() && dock.start.Visible() && dock.status.Visible() && exits == 2);
+          dock.apps.Visible() && dock.start.Visible() && dock.status.Visible() && exits == 4);
     dock.fullscreenChanged = previous;
     Surface drawn(L"One TaskBar check, only drawn", true, false);
     check(L"A surface that is only drawn lets the pointer through to the dock", SendMessageW(drawn.Handle(), WM_NCHITTEST, 0, 0) == HTTRANSPARENT);

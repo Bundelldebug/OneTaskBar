@@ -24,6 +24,7 @@ public:
     static void SetStartKeys(bool start, bool search);
     // Whether the dock/topbar is currently in fullscreen mode (so a second Start-key press closes our menu instead of opening Windows Start).
     static void SetFullscreenActive(bool active);
+    static bool OverFullscreen();
     // Windows' own screens for the dock buttons, marked so the hook leaves them alone: Start by Ctrl+Esc (past any
     // solo-Win remapping), and Win+<key> (S search, A quick settings, N notification centre).
     static void SystemStart();
