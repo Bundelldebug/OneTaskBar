@@ -1,8 +1,15 @@
 # Shared handoff
 
+## Native 10.0.0 A1A7 stable published and applied, 2026-12-23
+
+Owner: window previews in each window's own shape without margins, full debugging and optimization, then publication. Published https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A7 (latest, unsigned) from bf6161e; downloaded assets match the checksums. Same exe installed here, SHA256 5702478389A111FBB3C0135E58E29E337CACBBE3CB726D0179B8C6F020D578D5 (`.qa-data/a21/applied-release`). `main` was not updated.
+- Previews: `dock/WindowPreviewLayout.cpp` sizes every tile from DWM's client picture (also for minimised windows) and pairs tiles between apps; pictures are cut, never squeezed. The one plate, heading, title rows and corners stay as they were: the owner objected to a first version with a separate glass card per window, do not bring it back.
+- The old `reference-motion` failure ("two dense rows") was the check measuring the PC's own app count; fixed.
+- Next: no task pending. Memory at rest is about 20 MiB above A1A6, attributed to `nvml.dll` read in-process (`custom/Power.cpp`).
+
 ## Native 10.0.0 A1A7 development: dock gone when a maximized window is minimised, 2026-12-23
 
-Owner report. Explorer sends ABN_FULLSCREENAPP(TRUE) with no fullscreen app (desktop, its taskbar or tray overflow, or a captioned maximized window in front); the dock believed it and came back only at the next check, up to half a second later. `Dock::FullscreenAppChanged` and the plain top bar now leave only for a window that covers the screen; `Dock::LookForCover` looks for 1.5 s in case the app comes to the front later. Installed SHA256 F45AED54D24438421E5A3DC849CF349638D5756B56A2E7855A4BED778888C247 (`.qa-data/a20/applied`), local only. Next: the owner's confirmation.
+Owner report. Explorer sends ABN_FULLSCREENAPP(TRUE) with no fullscreen app (desktop, its taskbar or tray overflow, or a captioned maximized window in front); the dock believed it and came back only at the next check, up to half a second later. `Dock::FullscreenAppChanged` and the plain top bar now leave only for a window that covers the screen; `Dock::LookForCover` looks for 1.5 s in case the app comes to the front later. Installed SHA256 F45AED54D24438421E5A3DC849CF349638D5756B56A2E7855A4BED778888C247 (`.qa-data/a20/applied`), local only. **Owner confirmed it works, 2026-12-23.**
 
 ## Native 10.0.0 A1A7 development: the five review problems fixed, 2026-12-23
 

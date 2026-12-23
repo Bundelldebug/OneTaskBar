@@ -1,5 +1,14 @@
 # Validation
 
+## Native 10.0.0 A1A7 release, 2026-12-23
+
+Source bf6161e, SHA256 5702478389A111FBB3C0135E58E29E337CACBBE3CB726D0179B8C6F020D578D5. Private reports in `.qa-data/a21`.
+- 113 isolated runs (17 modes without windows, 48 modes at UI 95 and UI 100) on the preceding build CF8FCF57: 112 pass. `dock-row-motion` at UI 100 failed because the real pointer lay over the test popup and closed it when it narrowed; reproduced 8 of 8 with the pointer there. The check now ignores the pointer. The final build differs by that switch; on it `dock-row-motion` (UI 95 twice, UI 100), `display-parts`, `dock-edges` and `thread-lifetime` pass, the rest was not repeated. `activation` and `clock-inspect` were not run.
+- Normal sessions on the final build, UI 95, owner restored each time: Runtime Fresh and Used, Recovery, Panels Full (55 pictures, no stall line), Test-Restart device / crash / error. The first Used sample was discarded: the notification panel was opened from the dock during it.
+- CPU, share of 16 logical processors, main and guard, 30 s, one sample each. Fresh without media: A1A6 0.116 %, A1A7 0.074 %. Used with sample media at 60 frames/s: A1A6 0.537 %, A1A7 0.401 % (discarded sample 0.540 %). Working set / private bytes MiB: Fresh 161 / 167 and 183 / 187, Used 219 / 281 and 225 / 215. The added memory at rest is put down to the in-process graphics power reader (`nvml.dll` is loaded, 24 MiB image), not measured separately.
+- Package: 16 files match in setup and zip, NotSigned, Defender found no threats. Setup E1E324335D0509DBF0D52A843E5F8D864B624B0BAFCA2A71471B397271C732A1, zip D679F05A254A60656D39392A129926E2870EE73429E0D1BDC7DFD143BFE38690.
+- Not run: a real install, update or uninstall, a second monitor, battery power, a real game on this build, previews of a Snap Group.
+
 ## Native 10.0.0 A1A7 dock while minimising, 2026-12-23
 
 Installed F45AED54D24438421E5A3DC849CF349638D5756B56A2E7855A4BED778888C247. UI 95 `display-parts` (new: false report, late cover, end), `work-area`, `topbar-art`, `dock-edges` exit 0; also `flight`, `fullscreen`, `dock-row-motion`, `topbar-power`, `island-order` and UI 100 `display-parts` exit 0; the rest was not repeated. Of 45 recorded departures in the owner's log 39 had no fullscreen app in front, 21 of them a maximized captioned Chromium window; the other 6 were a game (5) and a test window. None is logged since this build started, over a few minutes. Minimising an own test window did not reproduce the loss on the earlier build. Not run: a real fullscreen game or video on this build, second monitor.
