@@ -9,6 +9,8 @@
 #include "gfx/BackdropEffect.h"
 #include "ui/BudsSymbol.h"
 #include "ui/BlurIn.h"
+#include "ui/Draw.h"
+#include "ui/Material.h"
 #include "ui/OutputIcons.h"
 
 namespace otb {
@@ -64,6 +66,7 @@ void Graphics::RestSoon() {
 void Graphics::Rest() {
     if (!d3d) return;
     Icons::ReleaseIdle();
+    draw::ForgetText();
     if (d2dDevice) d2dDevice->ClearResources(4000);
     wc::Compositor::Instance().Trim();
     Com<ID3D11DeviceContext> context;
@@ -80,6 +83,8 @@ void Graphics::Release() {
     ReleaseOutputBuds();
     output_icons::Release();
     blur_in::Release();
+    draw::ForgetText();
+    material::Release();
     wc::ClearBackdropFactories();
     composition.Reset();
     wic.Reset();

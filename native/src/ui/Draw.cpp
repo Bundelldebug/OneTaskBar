@@ -5,23 +5,83 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <thread>
+#include <unordered_map>
 
 namespace otb {
 
-static void PaintLabel(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align,
-                 const D2D1_RECT_F& box, D2D1_COLOR_F color, bool wrap, bool top) {
-    if (text.empty()) return;
-    auto* format = Text::Message(size, weight, align, top);
+namespace {
+// Laying a text out (font fallback for Hangul above all) costs far more than drawing it, and a moving panel shows the same
+// words every frame. Only the UI thread draws; any other one lays its text out for itself.
+struct TextKey {
+    std::wstring text;
+    int size, weight, align, width, height;
+    bool top, wrap, trim;
+    bool operator==(const TextKey&) const = default;
+};
+struct TextHash {
+    size_t operator()(const TextKey& key) const {
+        size_t hash = std::hash<std::wstring>()(key.text);
+        for (int part : {key.size, key.weight, key.align, key.width, key.height, int(key.top) | int(key.wrap) << 1 | int(key.trim) << 2})
+            hash = hash * 1000003u ^ size_t(part);
+        return hash;
+    }
+};
+struct KeptText {
     Com<IDWriteTextLayout> layout;
-    if (!format || FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, box.right - box.left,
-                                                                         box.bottom - box.top, layout.Put())))
-        return;
-    layout->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-    DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
-    Com<IDWriteInlineObject> ellipsis;
-    Graphics::Instance().Write()->CreateEllipsisTrimmingSign(format, ellipsis.Put());
-    layout->SetTrimming(&trimming, ellipsis.Get());
+    unsigned long long used = 0;
+};
+constexpr size_t kMostTexts = 512;
+std::unordered_map<TextKey, KeptText, TextHash> texts;
+unsigned long long textUses = 0;
+
+Com<IDWriteTextLayout> MakeLayout(const TextKey& key, float size, float width, float height) {
+    Com<IDWriteTextLayout> layout;
+    auto* format = Text::Message(size, DWRITE_FONT_WEIGHT(key.weight), Align(key.align), key.top);
+    auto* write = Graphics::Instance().Write();
+    if (!format || FAILED(write->CreateTextLayout(key.text.c_str(), UINT32(key.text.size()), format, width, height, layout.Put()))) return {};
+    layout->SetWordWrapping(key.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+    if (key.trim) {
+        DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        Com<IDWriteInlineObject> ellipsis;
+        write->CreateEllipsisTrimmingSign(format, ellipsis.Put());
+        layout->SetTrimming(&trimming, ellipsis.Get());
+    }
+    return layout;
+}
+
+Com<IDWriteTextLayout> LayoutOf(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align, float width, float height, bool top,
+                                bool wrap, bool trim, bool keep) {
+    // A box that moves is not quite the same width in every frame: 1/32 DIP steps, rounded up so that nothing is cut.
+    auto steps = [](float value) { return int(std::ceil(std::max(0.f, value) * 32 - .02f)); };
+    TextKey key{text, int(std::lround(size * 100)), int(weight), int(align), steps(width), steps(height), top, wrap, trim};
+    width = key.width / 32.f;
+    height = key.height / 32.f;
+    static const DWORD owner = GetCurrentThreadId();
+    if (!keep || owner != GetCurrentThreadId()) return MakeLayout(key, size, width, height);
+    auto found = texts.find(key);
+    if (found == texts.end()) {
+        auto layout = MakeLayout(key, size, width, height);
+        if (!layout) return {};
+        if (texts.size() >= kMostTexts)
+            std::erase_if(texts, [](const auto& each) { return each.second.used + kMostTexts / 2 < textUses; });
+        if (texts.size() >= kMostTexts) texts.clear();
+        found = texts.emplace(std::move(key), KeptText{std::move(layout)}).first;
+    }
+    found->second.used = ++textUses;
+    return found->second.layout;
+}
+}  // namespace
+
+void draw::ForgetText() { texts.clear(); }
+size_t draw::KeptTexts() { return texts.size(); }
+
+static void PaintLabel(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align,
+                 const D2D1_RECT_F& box, D2D1_COLOR_F color, bool wrap, bool top, bool keep) {
+    if (text.empty()) return;
+    auto layout = LayoutOf(text, size, weight, align, box.right - box.left, box.bottom - box.top, top, wrap, true, keep);
+    if (!layout) return;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(color, brush.Put());
     context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
@@ -31,20 +91,18 @@ static void PaintLabel(ID2D1DeviceContext* context, const std::wstring& text, fl
 
 void draw::Label(ID2D1DeviceContext* context,const std::wstring& source,float size,DWRITE_FONT_WEIGHT weight,Align align,
                  const D2D1_RECT_F& box,D2D1_COLOR_F color,bool wrap,bool top) {
-    PaintLabel(context,loc::T(source),size,weight,align,box,color,wrap,top);
+    PaintLabel(context,loc::T(source),size,weight,align,box,color,wrap,top,true);
 }
 void draw::VerbatimLabel(ID2D1DeviceContext* context,const std::wstring& text,float size,DWRITE_FONT_WEIGHT weight,Align align,
                          const D2D1_RECT_F& box,D2D1_COLOR_F color) {
-    PaintLabel(context,text,size,weight,align,box,color,false,false);
+    PaintLabel(context,text,size,weight,align,box,color,false,false,false);
 }
 
 float draw::TextWidth(const std::wstring& source, float size, DWRITE_FONT_WEIGHT weight) {
     const std::wstring& text = loc::T(source);
-    Com<IDWriteTextLayout> layout;
-    auto* format = Text::Message(size, weight, Align::Leading);
-    if (text.empty() || !format ||
-        FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, 4000, 200, layout.Put())))
-        return 0;
+    if (text.empty()) return 0;
+    auto layout = LayoutOf(text, size, weight, Align::Leading, 4000, 200, false, false, false, true);
+    if (!layout) return 0;
     DWRITE_TEXT_METRICS metrics{};
     layout->GetMetrics(&metrics);
     return metrics.widthIncludingTrailingWhitespace;
@@ -52,12 +110,9 @@ float draw::TextWidth(const std::wstring& source, float size, DWRITE_FONT_WEIGHT
 
 float draw::TextHeight(const std::wstring& source, float size, DWRITE_FONT_WEIGHT weight, float width, float maxHeight) {
     const std::wstring& text = loc::T(source);
-    Com<IDWriteTextLayout> layout;
-    auto* format = Text::Message(size, weight, Align::Center, true);
-    if (text.empty() || !format ||
-        FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, width, maxHeight, layout.Put())))
-        return 0;
-    layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    if (text.empty()) return 0;
+    auto layout = LayoutOf(text, size, weight, Align::Center, width, maxHeight, true, true, false, true);
+    if (!layout) return 0;
     DWRITE_TEXT_METRICS metrics{};
     layout->GetMetrics(&metrics);
     return std::min(maxHeight, metrics.height);

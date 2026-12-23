@@ -110,6 +110,7 @@ private:
     float scale = 1.f, zoom = 1.f;
     int pixelWidth = 0, pixelHeight = 0;
     bool shown = false, glass = false;
+    bool clickThrough = false;  // only drawn: what is under it (the dock, below a closing panel) gets the pointer
     bool nudged = false;  // the resample has moved the window aside
     void StepResample();
     void Rescale(float next);

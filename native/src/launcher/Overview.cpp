@@ -219,6 +219,7 @@ void Overview::Open() {
     surface.Show();
     SetWindowPos(surface.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     SetForegroundWindow(surface.Handle());
+    admin::Front(surface.Handle());
     SetTimer(surface.Handle(), kRefresh, 700, nullptr);
     Animate();
 }

@@ -224,6 +224,7 @@ private:
     dex::Row dexRow{};
     float dexLeft = 0, pitch = kAppPitch, groupGap = kAppGroupGap;
     static LRESULT CALLBACK EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM l);
+    bool Busy();   // a press, a drag, a menu, the previews or an open panel
     bool InUse();
     void CheckAutoHide();
     void Present(bool show);
@@ -233,6 +234,8 @@ private:
     HWND edge = nullptr;
     ULONG shellIconWatch = 0;
     ULONGLONG usedAt = 0, fullRevealAt = 0, iconStalePollAt = 0;
+    POINT restPoint{};
+    ULONGLONG pointerMovedAt = 0;
     float presence = 1;
     Tween presenceTween;
     char slideAway = 0;  // the frame clock key of the auto-hide motion

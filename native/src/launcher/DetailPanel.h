@@ -28,6 +28,8 @@ class AudioWatcher;
 
 class DetailPanel : public LauncherPanel {
 public:
+    // Reads what the power page shows ahead of its opening, on a worker.
+    static void WarmPower();
     DetailPanel();
     ~DetailPanel() override;
     // From quick settings the page takes its outline over (PanelMorph.Replace); `from` is that panel.
@@ -114,6 +116,8 @@ private:
     void ToggleRadio();
     void SelectPeer(int index, bool menu);
     void LoadPower();
+    void TakePower();
+    bool PowerArrived();
     void ChangeSamsung(int mode);
     void LoadOutputs();
     void ChooseOutput(int index);
@@ -149,9 +153,11 @@ private:
     int peerActions = 0;
     // The power page: the Windows performance modes and plans, Samsung'"'"'s performance mode.
     std::vector<powermode::Choice> modes, plans;
-    bool modeKnown = false, samsungInstalled = false, changingSamsung = false;
+    bool modeKnown = false, changingSamsung = false;
     GUID selectedMode{};
     samsung::State samsungState;
+    // The selections are read on a worker (the power service takes 45 to 100 ms); powerKnown is false until the first answer.
+    bool powerKnown = false, powerReading = false, powerAgain = false, askSamsung = false;
     std::wstring samsungStatus;
     int asking = -1;  // the network whose password card is open
     TextField password{64};

@@ -68,6 +68,7 @@
 #include "shell/AppWindows.h"
 #include "shell/SamsungSelect.h"
 #include "shell/LogonTask.h"
+#include "shell/StartKey.h"
 #include "launcher/QuickPanel.h"
 #include "launcher/SearchPanel.h"
 #include "launcher/StartMenu.h"
@@ -1090,6 +1091,14 @@ int ProbeStartupCheck() {
     return logon::Validate(true) ? 0 : 1;
 }
 
+// --start-key-test: the Windows key's sequences, played without sending or reading a key.
+int ProbeStartKeys() {
+    std::string report;
+    const bool passed = StartKey::Check(report);
+    std::ofstream((std::filesystem::path(DataFolder()) / L"native-start-key-test.txt"), std::ios::binary) << report;
+    return passed ? 0 : 1;
+}
+
 std::optional<int> ProbeWindowsAndServices(const std::wstring& arguments) {
     if (arguments.find(L"--fullscreen-test") != std::wstring::npos) return ProbeFullscreen();
     if (arguments.find(L"--flight-test") != std::wstring::npos) return ProbeFlight();
@@ -1106,6 +1115,7 @@ std::optional<int> ProbeWindowsAndServices(const std::wstring& arguments) {
     if (arguments.find(L"--island-order-test") != std::wstring::npos) return ProbeIslandOrder();
     if (arguments.find(L"--island-test") != std::wstring::npos) return ProbeIsland();
     if (arguments.find(L"--band-test") != std::wstring::npos) return ProbeBand();
+    if (arguments.find(L"--start-key-test") != std::wstring::npos) return ProbeStartKeys();
     if (arguments.find(L"--drop-test") != std::wstring::npos) return ProbeDrop();
     if (arguments.find(L"--widgets-test") != std::wstring::npos) return ProbeWidgets();
     if (arguments.find(L"--apps-test") != std::wstring::npos) return ProbeApps();

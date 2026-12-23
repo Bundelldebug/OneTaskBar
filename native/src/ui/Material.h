@@ -6,6 +6,8 @@ namespace otb {
 // The C# glass materials of the chosen UI version (style::Version), as this PC shows them (light system theme: the
 // panels keep the dark material). Before 9.5 they are the classic black glass, flat cards and no rims.
 namespace material {
+// Before the drawing device goes.
+void Release();
 
 // PanelMaterial.Surface(dark, modern): rgb(18,23,32) at 30 % over the live blur, with GlassLens's .85 DIP rim
 // (white 150 -> pale 53 -> clear -> shade 30, resting light (.32, .12)). The dock pieces and the launcher panels both

@@ -110,7 +110,7 @@ void Surface::CreateSurfaceWindow(bool& glass) {
     AddChild(root.Get(), AsVisual(content.visual).Get());
 }
 
-Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(glass) {
+Surface::Surface(const wchar_t* title, bool through, bool glass) : glass(glass), clickThrough(through) {
     RegisterOnce();
     // No redirection bitmap, a tool window that is never activated by a click and stays above normal windows.
     DWORD exStyle = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
@@ -166,7 +166,7 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
     if (self) {
         if(message==WM_WINDOWPOSCHANGING && l) ai_select::BeforePosition(window,*reinterpret_cast<WINDOWPOS*>(l));
         if (message == WM_NCHITTEST) {
-            if (!self->acceptsInput || !self->sceneInput) return HTTRANSPARENT;
+            if (self->clickThrough || !self->acceptsInput || !self->sceneInput) return HTTRANSPARENT;
             if (self->smoothViewport && (self->elasticActive || self->inputCorner || self->multiInputOutline)) {
                 const POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                 if (!self->ElasticContains(at)) return HTTRANSPARENT;

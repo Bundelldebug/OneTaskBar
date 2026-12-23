@@ -763,7 +763,7 @@ std::optional<bool> NoticePanel::HandleNotificationEvent(UINT& message, WPARAM& 
     switch (message) {
     case WM_TIMER:
         if (wParam == player.Timer()) {
-            if (player.Tick(surface.Handle(), surface.Visible(), media)) Render();
+            if (player.Tick(surface.Handle(), surface.Visible(), media)) RenderSoon();
             return true;
         }
         if (wParam != kClockTimer) return false;

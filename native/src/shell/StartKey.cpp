@@ -3,6 +3,10 @@
 #include <dwmapi.h>
 #include <shellapi.h>
 
+#include <initializer_list>
+#include <string>
+
+#include "core/Log.h"
 #include "shell/AdminSupport.h"
 
 namespace otb {
@@ -21,11 +25,26 @@ bool solo = false, searchHeld = false, taskView = false, tabHeld = false;
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
 
 bool Down(int key);
+// Over a fullscreen window the Windows key is kept from Windows until another key makes it a shortcut: with it down, a
+// game's mouse click would be Windows' own Win+click (Click to Do).
+bool withheld = false;
+ULONGLONG heldAt = 0;  // when the Windows key last reported itself down (it repeats while it is held)
+// What the helper is asked to send (admin::Answer bits). Windows drops anything this process sends while an
+// administrator window is in front, so only the helper can.
+int asked = 0;
+// StartKey::Check: nothing is sent or posted, only written down.
+std::string* probe = nullptr;
+bool probeFull = false;
+
 // The modifiers the helper reported with its key: this process cannot read them from under an administrator window.
 int remote = -1;
-void Post(StartKey::Command command, LPARAM value = 0) { PostMessageW(target, notice, command, value); }
+void Post(StartKey::Command command, LPARAM value = 0) {
+    if (probe) *probe += command == StartKey::kStart ? "start " : command == StartKey::kSearch ? "search " : "post ";
+    else PostMessageW(target, notice, command, value);
+}
 
 bool IsForegroundFullscreen() {
+    if (probe) return probeFull;
     QUERY_USER_NOTIFICATION_STATE qns{};
     if (SHQueryUserNotificationState(&qns) == S_OK && qns == QUNS_RUNNING_D3D_FULL_SCREEN) return true;
     HWND front = GetForegroundWindow();
@@ -136,6 +155,20 @@ INPUT Key(WORD key, bool up, bool extended = false) {
     input.ki.dwExtraInfo = kOwn;
     return input;
 }
+
+void Send(std::initializer_list<INPUT> inputs) {
+    if (!probe) {
+        SendInput(UINT(inputs.size()), const_cast<INPUT*>(inputs.begin()), sizeof(INPUT));
+        return;
+    }
+    for (const INPUT& input : inputs) *probe += std::to_string(input.ki.wVk) + (input.ki.dwFlags & KEYEVENTF_KEYUP ? "^ " : "v ");
+}
+
+// An unused key, so that Windows does not take the Windows key for one pressed alone.
+void Mask() {
+    if (remote >= 0) asked |= admin::kSendMask;
+    else Send({Key(kUnused, false), Key(kUnused, true)});
+}
 }  // namespace
 
 void StartKey::SetSwitcher(bool enabled) { switcher = enabled; }
@@ -143,53 +176,15 @@ void StartKey::SetSwitcher(bool enabled) { switcher = enabled; }
 void StartKey::SwitchEnded() { switching = false; }
 
 int StartKey::Remote(DWORD key, int bits) {
-    if (!hook) return 0;
+    if (!hook && !probe) return 0;
     remote = bits;
+    asked = 0;
     bool down = (bits & admin::kDown) != 0;
-    bool swallow = Switch(key, down);
-    int sendMask = 0;
-    if (!swallow) {
-        bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
-        bool fullscreen = IsForegroundFullscreen();
-        if (key == VK_LWIN || key == VK_RWIN) {
-            if (!down && held == key) {
-                held = 0;
-                if (solo && !modifiers && (takeStart || fullscreen)) {
-                    sendMask = 4;  // ask elevated helper to send kUnused tap + Win release (avoids UIPI)
-                    Post(kStart);
-                    swallow = true;
-                }
-            } else {
-                swallow = TrackHeldKey(down, key, modifiers);
-            }
-        } else if (key == VK_TAB && !down && tabHeld) {
-            tabHeld = false;
-            swallow = true;
-        } else if (key == VK_TAB && down && held && !modifiers && taskView) {
-            solo = false;
-            if (!tabHeld) {
-                tabHeld = true;
-                sendMask = 8;  // ask elevated helper to send kUnused tap
-                Post(kTaskView);
-            }
-            swallow = true;
-        } else if ((key == 'S' || key == 'Q') && !down && searchHeld) {
-            searchHeld = false;
-            swallow = true;
-        } else if (down) {
-            solo = false;
-            if ((key == 'S' || key == 'Q') && held && !modifiers && (takeSearch || fullscreen)) {
-                if (!searchHeld) {
-                    searchHeld = true;
-                    sendMask = 8;
-                    Post(kSearch);
-                }
-                swallow = true;
-            }
-        }
-    }
+    bool swallow = Switch(key, down) || Take(key, down, 0, false);
     remote = -1;
-    return (swallow ? 1 : 0) | (switching || altUsed ? 2 : 0) | sendMask;
+    if (!probe && !down && (key == VK_LWIN || key == VK_RWIN))
+        Log("start-key", std::string("over an administrator window: ") + (swallow ? "One TaskBar Start" : bits & admin::kCanSend ? "left to Windows" : "left to Windows (earlier helper)"));
+    return (swallow ? admin::kSwallow : 0) | (switching || altUsed ? admin::kSwitcherUp : 0) | (withheld ? admin::kWithheld : 0) | asked;
 }
 
 void StartKey::SetStartKeys(bool start, bool search) {
@@ -223,7 +218,7 @@ StartKey::StartKey(HWND window, UINT message) {
     target = window;
     notice = message;
     held = 0;
-    switching = altUsed = tabHeld = false;
+    switching = altUsed = tabHeld = withheld = false;
     for (bool& key : consumed) key = false;
     hook = SetWindowsHookExW(WH_KEYBOARD_LL, &StartKey::Hook, GetModuleHandleW(nullptr), 0);
 }
@@ -233,24 +228,37 @@ StartKey::~StartKey() {
     hook = nullptr;
 }
 
-bool StartKey::TrackHeldKey(bool& down, DWORD& key, bool& modifiers) {
+bool StartKey::TrackHeldKey(bool down, DWORD key, bool modifiers) {
+    // A helper of an earlier version cannot send keys: nothing may be kept from Windows on its word.
+    const bool sends = remote < 0 || (remote & admin::kCanSend);
     if (down) {
+        heldAt = GetTickCount64();
         if (!held) {
             held = key;
             solo = !modifiers;
+            withheld = solo && sends && IsForegroundFullscreen();
         } else if (held != key) {
             solo = false;
         }
-    } else if (held == key) {
-        held = 0;
-        if (solo && !modifiers && (takeStart || IsForegroundFullscreen())) {
-            INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true), Key(WORD(key), true, true)};
-            SendInput(3, inputs, sizeof(INPUT));
-            Post(kStart);
-            return true;
-        }
+        return withheld;
     }
-    return false;
+    if (held != key) return false;
+    held = 0;
+    const bool alone = solo && !modifiers;
+    if (withheld) {
+        // Windows never saw it go down.
+        withheld = false;
+        if (alone) {
+            Mask();
+            Post(kStart);
+        }
+        return true;
+    }
+    if (!alone || !sends || !(takeStart || IsForegroundFullscreen())) return false;
+    if (remote >= 0) asked |= admin::kSendWinUp;
+    else Send({Key(kUnused, false), Key(kUnused, true), Key(WORD(key), true, true)});
+    Post(kStart);
+    return true;
 }
 
 void StartKey::HandleTabChord() {
@@ -258,11 +266,63 @@ void StartKey::HandleTabChord() {
     solo = false;
     if (!tabHeld) {
         tabHeld = true;
-        INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};
-        SendInput(2, inputs, sizeof(INPUT));
+        Mask();
         Post(kTaskView);
     }
-    return;
+}
+
+// Every key but the switcher's; true when it must not reach Windows.
+bool StartKey::Take(DWORD key, bool down, DWORD scan, bool extended) {
+    const bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
+    if (key == VK_LWIN || key == VK_RWIN) return TrackHeldKey(down, key, modifiers);
+    // A release that never came (the lock screen, another program's hook) must not turn the keys after it into shortcuts.
+    if (held && (withheld ? GetTickCount64() - heldAt > 1500 : !Down(VK_LWIN) && !Down(VK_RWIN))) {
+        held = 0;
+        solo = withheld = false;
+    }
+    if (key == VK_TAB && !down && tabHeld) {
+        tabHeld = false;
+        return true;
+    }
+    if (key == VK_TAB && down && held && !modifiers && taskView) {
+        heldAt = GetTickCount64();
+        HandleTabChord();
+        return true;
+    }
+    if ((key == 'S' || key == 'Q') && !down && searchHeld) {
+        searchHeld = false;
+        return true;
+    }
+    if (!down) return false;
+    solo = false;
+    // Plain Win+S or Win+Q opens One TaskBar search (always in fullscreen; Win+Shift+S stays screen capture).
+    if ((key == 'S' || key == 'Q') && held && !modifiers && (takeSearch || IsForegroundFullscreen())) {
+        heldAt = GetTickCount64();  // S repeats now instead of the Windows key
+        if (!searchHeld) {
+            searchHeld = true;
+            Mask();
+            Post(kSearch);
+        }
+        return true;
+    }
+    if (!withheld) return false;
+    // A shortcut after all (Win+G, Win+Shift+S): the Windows key goes down first, then this key again.
+    withheld = false;
+    if (key == 'L' && !modifiers) {
+        // Windows takes this one only from the keyboard itself.
+        held = 0;
+        if (probe) *probe += "lock ";
+        else LockWorkStation();
+        return true;
+    }
+    if (remote >= 0) {
+        asked |= admin::kSendChord;
+    } else {
+        INPUT again = Key(WORD(key), false, extended);
+        again.ki.wScan = WORD(scan);
+        Send({Key(WORD(held), false, true), again});
+    }
+    return true;
 }
 
 LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
@@ -272,32 +332,82 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     DWORD key = data->vkCode;
     if (key == VK_VOLUME_UP || key == VK_VOLUME_DOWN || key == VK_VOLUME_MUTE) volumeKeyAt = GetTickCount64();
     if (!(data->flags & LLKHF_INJECTED) && Switch(key, down)) return 1;
-    bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
-    if (key == VK_LWIN || key == VK_RWIN) {
-        if (TrackHeldKey(down, key, modifiers)) return 1;
-    } else if (key == VK_TAB && !down && tabHeld) {
-        tabHeld = false;
-        return 1;
-    } else if (key == VK_TAB && down && held && !modifiers && taskView) {
-        HandleTabChord();
-        return 1;
-    } else if ((key == 'S' || key == 'Q') && !down && searchHeld) {
-        searchHeld = false;
-        return 1;
-    } else if (down) {
-        solo = false;
-        // Plain Win+S or Win+Q opens One TaskBar search (always in fullscreen; Win+Shift+S stays screen capture).
-        if ((key == 'S' || key == 'Q') && held && !modifiers && (takeSearch || IsForegroundFullscreen())) {
-            if (!searchHeld) {
-                searchHeld = true;
-                INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};
-                SendInput(2, inputs, sizeof(INPUT));
-                Post(kSearch);
-            }
-            return 1;
-        }
-    }
+    if (Take(key, down, data->scanCode, (data->flags & LLKHF_EXTENDED) != 0)) return 1;
     return CallNextHookEx(nullptr, code, w, l);
+}
+
+bool StartKey::Check(std::string& report) {
+    const bool start = takeStart, search = takeSearch, view = taskView, strip = switcher, full = probeFull;
+    std::string sent;
+    probe = &sent;
+    held = 0;
+    solo = withheld = searchHeld = tabHeld = false;
+    takeStart = takeSearch = taskView = switcher = false;
+    bool passed = true;
+    // One key at a time from the helper's side (no key of this PC is read): what is sent and what is answered.
+    struct Press {
+        DWORD key;
+        bool down;
+        int modifiers;
+    };
+    auto play = [&](const char* name, bool fullscreen, int abilities, std::initializer_list<Press> presses, std::initializer_list<int> answers,
+                    const char* posted) {
+        probeFull = fullscreen;
+        sent.clear();
+        bool ok = true;
+        auto answer = answers.begin();
+        for (const Press& press : presses) ok = Remote(press.key, abilities | press.modifiers | (press.down ? admin::kDown : 0)) == *answer++ && ok;
+        ok = ok && sent == posted && !held && !withheld;
+        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
+        passed = passed && ok;
+    };
+    using namespace admin;
+    constexpr int keep = kSwallow | kWithheld;
+    play("fullscreen Win alone never reaches Windows", true, kCanSend, {{VK_LWIN, true, 0}, {VK_LWIN, true, kWin}, {VK_LWIN, false, kWin}},
+         {keep, keep, kSwallow | kSendMask}, "start ");
+    play("fullscreen Win+G is handed to Windows whole", true, kCanSend, {{VK_LWIN, true, 0}, {'G', true, kWin}, {'G', false, kWin}, {VK_LWIN, false, kWin}},
+         {keep, kSwallow | kSendChord, 0, 0}, "");
+    play("fullscreen Win+Shift+S stays the screen capture", true, kCanSend,
+         {{VK_LWIN, true, 0}, {VK_LSHIFT, true, kWin}, {'S', true, kWin | kShift}, {'S', false, kWin | kShift}, {VK_LSHIFT, false, kWin}, {VK_LWIN, false, kWin}},
+         {keep, kSwallow | kSendChord, 0, 0, 0, 0}, "");
+    play("fullscreen Win+S opens the search only", true, kCanSend, {{VK_LWIN, true, 0}, {'S', true, kWin}, {'S', false, kWin}, {VK_LWIN, false, kWin}},
+         {keep, keep | kSendMask, keep, kSwallow}, "search ");
+    play("an earlier helper always lets the release through", true, 0, {{VK_LWIN, true, 0}, {VK_LWIN, false, kWin}}, {0, 0}, "");
+    play("a window that is not fullscreen keeps Windows' own key", false, kCanSend, {{VK_LWIN, true, 0}, {VK_LWIN, false, kWin}}, {0, 0}, "");
+    for (int abilities : {0, int(kCanSend)})
+        play(abilities ? "WASD after Win are plain keys" : "WASD after Win are plain keys with an earlier helper", true, abilities,
+             {{VK_LWIN, true, 0}, {VK_LWIN, false, kWin}, {'W', true, 0}, {'W', false, 0}, {'A', true, 0}, {'A', false, 0},
+              {'S', true, 0}, {'S', false, 0}, {'D', true, 0}, {'D', false, 0}},
+             {abilities ? keep : 0, abilities ? kSwallow | kSendMask : 0, 0, 0, 0, 0, 0, 0, 0, 0}, abilities ? "start " : "");
+    play("a lost Win release does not turn S into the search", true, 0, {{VK_LWIN, true, 0}, {'S', true, 0}, {'S', false, 0}}, {0, 0, 0}, "");
+    takeStart = true;
+    play("over a windowed administrator app the helper sends the release", false, kCanSend, {{VK_LWIN, true, 0}, {VK_LWIN, false, kWin}},
+         {0, kSwallow | kSendWinUp}, "start ");
+    // The hook's own way, without the helper.
+    auto own = [&](const char* name, std::initializer_list<Press> presses, const char* expected) {
+        probeFull = true;
+        sent.clear();
+        bool ok = true;
+        for (const Press& press : presses) {
+            // The modifiers come from the press, not from the keyboard in use.
+            remote = press.modifiers;
+            const bool plain = !Down(VK_SHIFT) && !Down(VK_CONTROL) && !Down(VK_MENU);
+            remote = -1;
+            if (press.key == VK_LWIN) ok = TrackHeldKey(press.down, press.key, !plain) && ok;
+            else Take(press.key, press.down, 0, false);
+        }
+        ok = ok && sent == expected && !held && !withheld;
+        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
+        passed = passed && ok;
+    };
+    own("without the helper the key is kept from Windows too", {{VK_LWIN, true, 0}, {VK_LWIN, false, 0}}, "232v 232^ start ");
+    probe = nullptr;
+    takeStart = start;
+    takeSearch = search;
+    taskView = view;
+    switcher = strip;
+    probeFull = full;
+    return passed;
 }
 
 }  // namespace otb

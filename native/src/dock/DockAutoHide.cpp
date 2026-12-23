@@ -119,10 +119,14 @@ void Dock::RevealFullscreen() {
     SetTimer(apps.Handle(), kAutoHideTimer, 80, nullptr);
 }
 
+bool Dock::Busy() {
+    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible() || (overflow && overflow->Visible())) return true;
+    return panelsOpen && panelsOpen();
+}
+
 bool Dock::InUse() {
     // C# InUse: a press, a drag, a menu, the previews, an open panel, or the pointer within 12 of the dock.
-    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible() || (overflow && overflow->Visible())) return true;
-    if (panelsOpen && panelsOpen()) return true;
+    if (Busy()) return true;
     if (away) return false;
     RECT left, right;
     if(style::companionBar) {
@@ -144,8 +148,14 @@ void Dock::CheckAutoHide() {
             return;
         }
         const ULONGLONG now = GetTickCount64();
-        const bool panelActive = (panelsOpen && panelsOpen()) || menuOpen || previews.Visible() || (overflow && overflow->Visible());
-        if (panelActive) {
+        // A press on an icon closes the panel first: the dock has to be there when the button is let go. A pointer left
+        // lying on it (a game hides its own) keeps it for two seconds only.
+        POINT pointer{};
+        if (GetCursorPos(&pointer) && (pointer.x != restPoint.x || pointer.y != restPoint.y)) {
+            restPoint = pointer;
+            pointerMovedAt = now;
+        }
+        if (Busy() || (now - pointerMovedAt < 2000 && InUse())) {
             usedAt = now;
             return;
         }

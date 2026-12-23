@@ -23,14 +23,25 @@ public:
             if (entry.key == key) return true;
         return false;
     }
-    bool Active() const { return !steps.empty(); }
+    bool Active() const { return !steps.empty() || !later.empty(); }
     size_t Count() const { return steps.size(); }
-    // One frame: advances every step by the real time since the last frame.
+    // One frame: advances every step by the real time since the last frame. The loop says when the display's frame began
+    // (Woke): counted from there the steps stay even, whatever the messages handled before the drawing took.
     void Tick();
+    void Woke();
     int Frames() const { return frames; }
+    // Checks only: every frame's time since the one before and the time its steps took, in milliseconds.
+    // `bounded`: only decoration was moving (the media wave), which is held near 60 a second on purpose.
+    struct Sample {
+        double interval, work;
+        bool bounded;
+    };
+    static inline std::vector<Sample>* trace = nullptr;
     // runs `work` once at the end of this frame, after every step (one key runs once however often it is
     // asked); outside a frame it runs now. Several springs of one window then draw it once a frame, not once each.
     void Later(const void* key, std::function<void()> work);
+    // The same for work asked for between frames: while something moves it waits for the coming frame's end.
+    void Soon(const void* key, std::function<void()> work);
     // On a faster display, animations step at about 60 per second.
     void LimitTo60(bool value) { limited = value; }
     // True while the next step is not due yet under the limit.
@@ -51,13 +62,14 @@ private:
         bool passive;
         bool started = false;
         double passiveTime = 0;
+        bool fresh = true;  // not run yet
     };
     struct Deferred { const void* key; std::function<void()> work; };
     std::vector<Deferred> later;
-    bool ticking = false;
+    bool ticking = false, bounded = false;
     unsigned serials = 0;
     std::vector<Entry> steps;
-    long long last = 0;
+    long long last = 0, woke = 0;
     int frames = 0;
     bool limited = false;
     double pace = 1;
@@ -72,5 +84,7 @@ inline unsigned modalLoops = 0;
 
 // The application's message loop. Exits when WM_QUIT arrives.
 int RunMessageLoop();
+// The same loop for a while (checks): frames are paced exactly as in the running app.
+void RunMessagesFor(unsigned milliseconds);
 
 }  // namespace otb

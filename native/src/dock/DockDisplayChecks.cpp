@@ -89,6 +89,22 @@ void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, aut
     check(L"Watchdog restores dock after owner closes without shell exit", !dock.concealedFull &&
           dock.apps.Visible() && dock.start.Visible() && dock.status.Visible() && exits == 2);
     dock.fullscreenChanged = previous;
+    Surface drawn(L"One TaskBar check, only drawn", true, false);
+    check(L"A surface that is only drawn lets the pointer through to the dock", SendMessageW(drawn.Handle(), WM_NCHITTEST, 0, 0) == HTTRANSPARENT);
+    // Start opened over the game, then an icon of the dock pressed: the press closes Start.
+    dock.Conceal(true, false);
+    dock.RevealFullscreen();
+    dock.fullRevealAt = dock.usedAt = 0;
+    GetCursorPos(&dock.restPoint);
+    dock.pointerMovedAt = 0;
+    dock.pressed = 0;
+    dock.CheckAutoHide();
+    check(L"Dock stays over a game until a pressed icon is let go", dock.fullRevealed && !dock.away);
+    dock.pressed = -1;
+    dock.usedAt = 0;
+    dock.CheckAutoHide();
+    check(L"Dock leaves the game again after the press", !dock.fullRevealed && dock.away);
+    dock.Conceal(false, false);
     bar.SetDisplayAllowed(true);
     PumpDisplays(100);
     check(L"Allowed media returns with shared media preserved", bar.shown && bar.media.active && bar.DockLine().shown);

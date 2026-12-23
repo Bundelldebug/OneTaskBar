@@ -42,7 +42,8 @@ void QuickPanel::ResizeReference() {
         if (!Visible())
             return false;
         heightMotion.Step(seconds);
-        Replace();
+        PlaceAgain();
+        RenderSoon();
         return heightMotion.Moving();
     });
 }

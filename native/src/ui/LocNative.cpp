@@ -633,6 +633,8 @@ extern const Word kNative[] = {
     {L"갤럭시 커넥트의 연결·전송 상태와 알림을 표시합니다", L"Shows Galaxy Connect connections, transfers and notifications", L"Galaxy Connectの接続・転送状況と通知を表示します", L"显示 Galaxy Connect 的连接、传输状态与通知"},
     {L"퀵 쉐어의 송수신 진행 상태와 알림을 표시합니다", L"Shows Quick Share transfers and notifications", L"Quick Shareの送受信状況と通知を表示します", L"显示 Quick Share 的收发进度与通知"},
     {L"삼성 브라우저 도우미의 로그인·동기화 상태와 알림을 표시합니다", L"Shows Samsung Browser Helper sign-in, sync status and notifications", L"Samsung Browser Helperのログイン・同期状況と通知を表示します", L"显示 Samsung Browser Helper 的登录、同步状态与通知"},
+    {L"관리자 권한 도우미가 이전 버전입니다. 업데이트해야 관리자 권한 게임에서 Windows 키와 Alt+Tab이 제대로 동작합니다.", L"The administrator helper is an earlier version. Update it so the Windows key and Alt+Tab work properly in games run as administrator.", L"管理者権限ヘルパーが以前のバージョンです。更新すると、管理者権限で動くゲームでも Windows キーと Alt+Tab が正しく動作します。", L"管理员助手是旧版本。更新后，在以管理员身份运行的游戏中 Windows 键和 Alt+Tab 才能正常使用。"},
+    {L"도우미 업데이트", L"Update helper", L"ヘルパーを更新", L"更新助手"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

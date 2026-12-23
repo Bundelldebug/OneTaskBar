@@ -1,5 +1,7 @@
 #include "MotionFilm.h"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 
@@ -14,15 +16,7 @@
 namespace otb {
 namespace {
 
-void Pump(DWORD milliseconds) {
-    const ULONGLONG until = GetTickCount64() + milliseconds;
-    while (GetTickCount64() < until) {
-        MSG message;
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
-        if (FrameClock::Instance().Active() && !FrameClock::Instance().Early()) FrameClock::Instance().Tick();
-        Sleep(1);
-    }
-}
+void Pump(DWORD milliseconds) { RunMessagesFor(milliseconds); }
 
 // A backdrop with soft colour and some hard edges, so blur, tint and shadows read as over a real desktop. The square in
 // its corner flips with every action: the recording is aligned with the scene list by it.
@@ -140,11 +134,15 @@ public:
         QueryPerformanceFrequency(&rate);
         const double at = double(GetTickCount64() - began);
         const int frames = FrameClock::Instance().Frames();
+        std::vector<FrameClock::Sample> samples;
+        FrameClock::trace = &samples;
         QueryPerformanceCounter(&a);
         run();
         QueryPerformanceCounter(&b);
         Pump(settle);
+        FrameClock::trace = nullptr;
         Json row = Json::Object();
+        Measure(row, samples);
         row.Set("scene", Json::Of(std::wstring(scene, scene + strlen(scene))));
         row.Set("atMs", Json::Of(at));
         row.Set("callMs", Json::Of(double(b.QuadPart - a.QuadPart) * 1000 / double(rate.QuadPart)));
@@ -176,6 +174,42 @@ public:
     void Settings();
 
 private:
+    // How evenly the frames came: `late` frames took over one and a half refreshes, `lostMs` is the time beyond one.
+    static void Measure(Json& row, const std::vector<FrameClock::Sample>& samples) {
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        const double refresh = EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1
+                                   ? 1000.0 / mode.dmDisplayFrequency : 1000.0 / 60;
+        double moving = 0, late = 0, lost = 0, longest = 0, work = 0, most = 0;
+        for (const auto& sample : samples) {
+            work += sample.work;
+            most = std::max(most, sample.work);
+            if (sample.bounded) continue;
+            ++moving;
+            longest = std::max(longest, sample.interval);
+            if (sample.interval <= refresh * 1.5) continue;
+            ++late;
+            lost += sample.interval - refresh;
+        }
+        row.Set("refreshMs", Json::Of(refresh));
+        // Written out for the worst scenes: when each late frame came and what it cost.
+        Json slow = Json::Array();
+        double at = 0;
+        for (const auto& sample : samples) {
+            at += sample.interval;
+            if (sample.bounded || sample.interval <= refresh * 1.5) continue;
+            Json one = Json::Array();
+            for (double value : {at, sample.interval, sample.work}) one.Push(Json::Of(std::round(value * 10) / 10));
+            slow.Push(std::move(one));
+        }
+        row.Set("slow", std::move(slow));
+        row.Set("moving", Json::Of(moving));
+        row.Set("late", Json::Of(late));
+        row.Set("lostMs", Json::Of(lost));
+        row.Set("longestMs", Json::Of(longest));
+        row.Set("workMeanMs", Json::Of(samples.empty() ? 0 : work / double(samples.size())));
+        row.Set("workMaxMs", Json::Of(most));
+    }
     static RECT Box(HWND window) {
         RECT box{};
         GetWindowRect(window, &box);

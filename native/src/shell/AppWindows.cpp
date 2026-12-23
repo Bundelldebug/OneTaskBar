@@ -178,6 +178,7 @@ void ActivateWindow(HWND window) {
         if (restoringWindow && restoringWindow(window)) return;
     }
     activation::Request(window);
+    admin::Front(window);
 }
 
 namespace {

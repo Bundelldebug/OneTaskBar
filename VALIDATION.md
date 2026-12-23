@@ -1,5 +1,15 @@
 # Validation
 
+## Native 10.0.0 A1A7 start key, helper and motion, 2026-12-23
+
+Base 88da770 plus this stage, final and installed SHA256 3CED88A5443E742E13A8A4130D31199B94EA0921A17B8A223E6E83FFE58E5001. Private reports in `.qa-data/a17`.
+- Final build, UI 95: `start-key`, `loc`, `rows`, `data`, `recent-apps`, `thread-lifetime`, `apps`, `display-parts` (with new held-press and pointer checks), `notice`, `activity-output`, `nowbar-reference`, `dock-row-motion`, `touch`, `reference-ui`, `oriel`, `render-quality`, `media-art`, `options`, `live-cards`, `nowbar-order`, `loading`, `start-phone` exit 0. UI 100: `reference-ui`, `options`, `nowbar-reference`, `activity-output` exit 0. `start-key` sends no real key.
+- `reference-motion` 152 of 153: only the known "Apps fit two dense rows without an empty lower page", which A1A6 fails as well.
+- `activation`: on an earlier build of this stage (before the motion changes) 26 of 27; "Actual switcher commit raises the selected owned window" fails on A1A6 too, cause unknown. On the final build it timed out without a result; A1A6 timed out the same way at the same time.
+- Late frames at 180 Hz, UI 95, one run each: Start / all apps / search / player 91 of 1649 before, 27 of 1742 after. Quick settings, its pages, notifications and popups 179 of 1540 before (that run included two settings scenes with 2 late), 35 of 1484 after. Unfolding quick settings drew 17 frames in 0.3 s before and 42 after. Opening the power page held the UI thread 101 ms before, 11 ms after. The Start / output checks in the film pass.
+- CPU with media playing, panels closed, share of 16 logical processors, 12 s each back to back: A1A6 1.04 %, this build 0.91 %. Single samples. Idle without media was not measured; working set about 181 MiB.
+- Not run: the updated helper, any real game, real keys, UI 100 frame timing, second monitor.
+
 ## Native 10.0.0 A1A6 release, 2026-12-22
 
 Source da21d3e, SHA256 6DF6948C1746429B9D8CB17150B3BEB29391C875AAB2ABCAB5F1EF41A6BBBEF4. Private reports in `.qa-data/a16`.

@@ -62,7 +62,7 @@ bool StartMenu::PlaybackMessage(UINT message, WPARAM timer) {
     if (message == WM_SHOWWINDOW && !timer) StopPlayback();
     if (message == WM_CAPTURECHANGED) player.CancelSeek();
     if (message == WM_TIMER && timer == player.Timer()) {
-        if (player.Tick(surface.Handle(), Visible() && track.active, track)) Render();
+        if (player.Tick(surface.Handle(), Visible() && track.active, track)) RenderSoon();
         return true;
     }
     if (message == AudioWatcher::kDeviceMessage && audio) {

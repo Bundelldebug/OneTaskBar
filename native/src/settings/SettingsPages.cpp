@@ -16,6 +16,7 @@
 #include "dock/WidgetPlacement.h"
 #include "system/GoogleTasks.h"
 #include "system/SoftwareUpdate.h"
+#include "shell/AdminSupport.h"
 #include "shell/Maintenance.h"
 #include "shell/DataStore.h"
 #include "shell/Takeover.h"
@@ -1223,6 +1224,12 @@ static Section AddPowerControls(auto& writer, auto& rows) {
                           L"관리자 권한으로 실행한 게임에서도 Alt+Tab 창 전환이 되고, 최소화된 관리자 권한 창을 독에서 눌러 다시 켤 수 있습니다. 켜거나 끌 때 Windows 확인이 한 번 나옵니다. One TaskBar 본체는 일반 권한으로 실행되므로 알림 연결도 그대로 쓸 수 있습니다",
                           [writer] { return writer.context.host->state && writer.context.host->state("admin") ? 1 : 0; },
                           [writer](int value) { writer.Act("admin", value); }));
+    // The helper is a copy in Program Files that only Windows' own prompt may replace.
+    auto outdated = [] { return admin::Outdated(); };
+    rows.push_back(Note(L"관리자 권한 도우미가 이전 버전입니다. 업데이트해야 관리자 권한 게임에서 Windows 키와 Alt+Tab이 제대로 동작합니다.", 15, 6, 15, 4));
+    rows.back().visible = outdated;
+    rows.push_back(Buttons({L"도우미 업데이트"}, [writer](int) { writer.Act("admin", 1); }, 12, 2, 12, 12));
+    rows.back().visible = outdated;
     rows.push_back(Heading(L"전력 표시"));
     Block power{Kind::Power};
     power.title = L"배터리 없는 PC 전력 표시";

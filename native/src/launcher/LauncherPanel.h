@@ -191,6 +191,12 @@ protected:
     bool inert = false;
     // Size and place again (the content's height changed).
     void Replace();
+    // Replace without the drawing, for a motion that draws once a frame itself.
+    void PlaceAgain();
+    // Several motions, a press and the media wave of one panel move together: while anything moves the panel is drawn once,
+    // at the frame's end, for all of them.
+    void RenderSoon();
+    char drawSoon = 0;  // its frame clock key
 
     Surface surface;
     float width = 0, height = 0, radius;

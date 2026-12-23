@@ -16,6 +16,9 @@
 namespace otb {
 namespace {
 constexpr double kPassiveInterval = 1.0 / 66.0;
+constexpr double kFirstFrame = 1.0 / 120;
+// After a hitch the motion goes on from about where it was instead of leaping to where it would have been.
+constexpr double kLongestStep = 1.0 / 20;
 struct ProfileRow { unsigned calls = 0; double totalMs = 0, maxMs = 0; };
 std::map<std::string, ProfileRow> frameProfile;
 bool ProfileFrames() {
@@ -60,6 +63,7 @@ void FrameClock::Register(const void* key, Step step, bool passive) {
     for (auto& entry : steps) {
         if (entry.key == key) {
             entry = {key, std::move(step), ++serials, passive};
+            entry.fresh = false;
             return;
         }
     }
@@ -118,9 +122,12 @@ void FrameClock::AdvanceActiveSteps(std::vector<Entry>& current, const auto& fre
     for (auto& entry : current) {
         auto active = registered(entry);
         if (active == steps.end()) continue;
-        double advance = seconds;
+        // A new animation starts from its first picture: the time its window took to open is not part of it, even when
+        // something else was already moving.
+        double advance = active->fresh ? std::min(seconds, kFirstFrame) : seconds;
+        active->fresh = false;
         if (active->passive) {
-            active->passiveTime += seconds;
+            active->passiveTime += advance;
             if (active->started && active->passiveTime < kPassiveInterval) continue;
             advance = active->passiveTime;
             active->passiveTime = 0;
@@ -146,29 +153,54 @@ void FrameClock::AdvanceActiveSteps(std::vector<Entry>& current, const auto& fre
     ticking = false;
 }
 
+void FrameClock::Woke() {
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    woke = now.QuadPart;
+}
+
 void FrameClock::Tick() {
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
+    const long long began = now.QuadPart;
+    if (woke > last) now.QuadPart = woke;
+    woke = 0;
     // The first frame of a fresh animation advances one nominal frame, not the time spent setting it up.
-    double seconds = last == 0 ? 1.0 / 120 : double(now.QuadPart - last) / double(frequency.QuadPart);
+    double seconds = last == 0 ? kFirstFrame : double(now.QuadPart - last) / double(frequency.QuadPart);
+    const double raw = last == 0 ? 0 : seconds;
     last = now.QuadPart;
-    seconds = std::min(seconds, 0.1);
+    seconds = std::min(seconds, kLongestStep);
     ++frames;
     // Steps may start or stop other steps, so run over a copy. One stopped or replaced meanwhile is not run, and only
     // the registration that finished is removed: a step started again from inside this frame stays.
     auto current = steps;
     AdvanceActiveSteps(current, frequency, seconds);
     // the drawing asked for during the frame, once per window.
-    while (!later.empty()) {
+    // Work that asks for more leaves it to the next frame.
+    for (size_t jobs = later.size(); jobs > 0 && !later.empty(); --jobs) {
         auto job = std::move(later.front());
         later.erase(later.begin());
         job.work();
+    }
+    if (trace) {
+        LARGE_INTEGER done;
+        QueryPerformanceCounter(&done);
+        trace->push_back({raw * 1000, double(done.QuadPart - began) * 1000 / double(frequency.QuadPart), bounded});
+        bounded = !steps.empty() && std::all_of(steps.begin(), steps.end(), [](const Entry& e) { return e.passive; });
     }
 }
 
 void FrameClock::Later(const void* key, std::function<void()> work) {
     if (!ticking) {
+        work();
+        return;
+    }
+    Soon(key, std::move(work));
+}
+
+void FrameClock::Soon(const void* key, std::function<void()> work) {
+    if (!ticking && steps.empty()) {
         work();
         return;
     }
@@ -248,6 +280,32 @@ static void DispatchTimedMessage(auto& clock) {
         FramePacer::Instance().Wait();
         while (clock.Early())
             FramePacer::Instance().Wait();
+        clock.Woke();
+    }
+}
+
+// The messages waiting now, for 4 ms at most, then one frame. False when WM_QUIT arrived.
+static bool FrameTurn(MSG& message) {
+    auto& clock = FrameClock::Instance();
+    // A busy producer can keep the queue nonempty indefinitely. Reserve time for a frame
+    // without dropping messages or polling while idle. The compositor still paces drawing.
+    const double deadline = RealSeconds() + .004;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        if (message.message == WM_QUIT) return false;
+        Dispatch(message);
+        if (!clock.Active() || RealSeconds() >= deadline) break;
+    }
+    if (clock.Active()) DispatchTimedMessage(clock);
+    return true;
+}
+
+void RunMessagesFor(unsigned milliseconds) {
+    MSG message;
+    const ULONGLONG until = GetTickCount64() + milliseconds;
+    for (ULONGLONG now = GetTickCount64(); now < until; now = GetTickCount64()) {
+        if (!FrameClock::Instance().Active())
+            MsgWaitForMultipleObjectsEx(0, nullptr, DWORD(until - now), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (!FrameTurn(message)) return PostQuitMessage(int(message.wParam));
     }
 }
 
@@ -274,19 +332,7 @@ int RunMessageLoop() {
             Dispatch(message);
             continue;
         }
-        // A busy producer can keep the queue nonempty indefinitely. Reserve time for a frame
-        // without dropping messages or polling while idle. The compositor still paces drawing.
-        const double deadline = RealSeconds() + .004;
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            if (message.message == WM_QUIT)
-                return int(message.wParam);
-            Dispatch(message);
-            if (!clock.Active() || RealSeconds() >= deadline)
-                break;
-        }
-        if (!clock.Active())
-            continue;
-        DispatchTimedMessage(clock);
+        if (!FrameTurn(message)) return int(message.wParam);
     }
 }
 

@@ -15,7 +15,7 @@ void QuickPanel::StartEditorMotion() {
     editorMotion.Start(1, .28, 1);
     FrameClock::Instance().Run(&editorMotion, [this](double seconds) {
         editorMotion.Step(seconds);
-        if (surface.Visible()) Render();
+        RenderSoon();
         return editorMotion.Moving() && surface.Visible();
     });
 }

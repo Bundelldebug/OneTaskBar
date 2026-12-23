@@ -2,12 +2,14 @@
 #include <windows.h>
 
 #include <functional>
+#include <string>
 
 namespace otb {
 
 // The Windows key (C# VolumeKeys / StartKeyGesture): pressed and released alone it opens the native Start, and Win+S the
 // native search. Every key still reaches Windows except that final Win release (and the S), which is sent again after
-// an unused key (0xE8) so the Windows Start menu does not open; nothing is ever held back, so no key can stick.
+// an unused key (0xE8) so the Windows Start menu does not open. Only over a fullscreen window is the Windows key kept
+// back, until another key makes it a shortcut and it is sent first.
 class StartKey {
 public:
     // What is posted to `window` as `message` (wParam), with lParam: the reverse flag, the commit flag or the key.
@@ -26,8 +28,8 @@ public:
     // solo-Win remapping), and Win+<key> (S search, A quick settings, N notification centre).
     static void SystemStart();
     static void SystemChord(WORD key);
-    // A key the administrator helper saw while an administrator window had the keyboard (admin::Key bits). Answers bit 0
-    // swallow it, bit 1 the switcher is up.
+    // A key the administrator helper saw while an administrator window had the keyboard (admin::Key bits). Answers
+    // admin::Answer bits.
     static int Remote(DWORD key, int bits);
     // Alt+Tab is taken only while this is on (the C# switcher, off with the "Windows Alt+Tab" setting).
     static void SetSwitcher(bool enabled);
@@ -38,13 +40,16 @@ public:
     // Everything is posted, the hook itself does no work.
     StartKey(HWND window, UINT message);
     ~StartKey();
+    // Plays keys through it without sending or posting anything.
+    static bool Check(std::string& report);
     StartKey(const StartKey&) = delete;
     StartKey& operator=(const StartKey&) = delete;
 
 private:
     static LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l);
 
-    static bool TrackHeldKey(bool& down, DWORD& key, bool& modifiers);
+    static bool TrackHeldKey(bool down, DWORD key, bool modifiers);
+    static bool Take(DWORD key, bool down, DWORD scan, bool extended);
     static void HandleTabChord();
 };
 

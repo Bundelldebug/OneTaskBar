@@ -20,6 +20,9 @@ void VerbatimLabel(ID2D1DeviceContext*, const std::wstring&, float, DWRITE_FONT_
 float TextWidth(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight);
 // The height of the text wrapped to `width`, at most `maxHeight`.
 float TextHeight(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width, float maxHeight);
+// The laid out texts are kept between frames, a limited number of them, until the app rests.
+void ForgetText();
+size_t KeptTexts();
 D2D1_RECT_F Inset(const D2D1_RECT_F& rect, float x, float y);
 // Draws `bitmap` to cover `box` (UniformToFill), clipped to its rounded corners.
 void Cover(ID2D1DeviceContext* context, ID2D1Bitmap* bitmap, const D2D1_RECT_F& box, float radius);

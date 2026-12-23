@@ -2,6 +2,8 @@
 #include "custom/Look.h"
 
 #include <algorithm>
+#include <cstring>
+#include <vector>
 
 #include "ui/Fluid.h"
 #include "ui/FluidLook.h"
@@ -13,11 +15,36 @@ namespace otb {
 
 namespace {
 
+// The stops of the rims and faces are the same in every frame, and making them costs more than drawing with them.
+struct KeptStops {
+    std::vector<D2D1_GRADIENT_STOP> stops;
+    Com<ID2D1GradientStopCollection> collection;
+};
+std::vector<KeptStops> keptStops;
+ID2D1Device* stopsDevice = nullptr;  // only compared: another device starts anew
+constexpr size_t kMostStops = 48;
+
+Com<ID2D1GradientStopCollection> StopsOf(ID2D1DeviceContext* context, const D2D1_GRADIENT_STOP* stops, UINT32 count) {
+    Com<ID2D1Device> device;
+    context->GetDevice(device.Put());
+    if (device.Get() != stopsDevice) {
+        keptStops.clear();
+        stopsDevice = device.Get();
+    }
+    for (const auto& kept : keptStops)
+        if (kept.stops.size() == count && std::memcmp(kept.stops.data(), stops, count * sizeof(*stops)) == 0) return kept.collection;
+    Com<ID2D1GradientStopCollection> collection;
+    if (FAILED(context->CreateGradientStopCollection(stops, count, collection.Put()))) return {};
+    if (keptStops.size() >= kMostStops) keptStops.erase(keptStops.begin());
+    keptStops.push_back({{stops, stops + count}, collection});
+    return collection;
+}
+
 Com<ID2D1LinearGradientBrush> Gradient(ID2D1DeviceContext* context, const D2D1_GRADIENT_STOP* stops, UINT32 count, D2D1_POINT_2F from,
                                        D2D1_POINT_2F to, float opacity = 1) {
-    Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> brush;
-    if (FAILED(context->CreateGradientStopCollection(stops, count, collection.Put()))) return brush;
+    auto collection = StopsOf(context, stops, count);
+    if (!collection) return brush;
     context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), D2D1::BrushProperties(opacity), collection.Get(),
                                        brush.Put());
     return brush;
@@ -33,6 +60,11 @@ void Flat(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D
 }
 
 }  // namespace
+
+void material::Release() {
+    keptStops.clear();
+    stopsDevice = nullptr;
+}
 
 // Glass95.Edge(dark, lit = true): the Fluid rim, lilac in the middle with a warm light toward the far corner.
 void FluidEdge(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float thickness, float opacity) {

@@ -388,7 +388,11 @@ int RunApplication(const std::wstring& arguments) {
     bool probe = arguments.find(L"--probe") != std::wstring::npos;
     bool glassDemo = arguments.find(L"--glass-demo") != std::wstring::npos;
     HANDLE single = CreateMutexW(nullptr, TRUE, kInstance);
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    const bool taken = GetLastError() == ERROR_ALREADY_EXISTS;
+    // The timing of the transitions runs beside the app in use: its own data copy, and it replaces nothing.
+    const bool beside = GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) && GetEnvironmentVariableW(L"ONETASKBAR_PROBE_MOTIONS", nullptr, 0) &&
+                        arguments.find(L"--panel-probe") != std::wstring::npos && arguments.find(L"--replace") == std::wstring::npos;
+    if (taken && !beside) {
         Log("app", "already running");
         return 0;
     }

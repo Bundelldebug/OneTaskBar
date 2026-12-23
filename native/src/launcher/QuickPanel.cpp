@@ -18,6 +18,7 @@
 
 #include "gfx/FrameClock.h"
 #include "launcher/QuickToggles.h"
+#include "launcher/DetailPanel.h"
 
 #include "core/Json.h"
 #include "core/Log.h"
@@ -98,7 +99,7 @@ void QuickPanel::ToggleExpanded() {
     Render();
     FrameClock::Instance().Run(&expandFrom, [this](double seconds) {
         expandMotion.Step(seconds * style::Pace());
-        if (surface.Visible()) Render();
+        RenderSoon();
         return expandMotion.Moving() && surface.Visible();
     });
     ResizeReference();
@@ -139,7 +140,7 @@ D2D1_RECT_F QuickPanel::FrameRect(const std::wstring& key, const D2D1_RECT_F& ta
                 item.t.Step(seconds * style::Pace());
                 moving = moving || item.t.Moving();
             }
-            if (surface.Visible()) Render();
+            RenderSoon();
             return moving && surface.Visible();
         });
     }
@@ -151,6 +152,7 @@ D2D1_RECT_F QuickPanel::FrameRect(const std::wstring& key, const D2D1_RECT_F& ta
 }
 
 void QuickPanel::Load() {
+    DetailPanel::WarmPower();  // its battery key opens the power page
     FrameClock::Instance().Stop(&heightMotion);
     heightMotion = Tween{};
     LoadLayout();
@@ -1246,7 +1248,7 @@ std::optional<bool> QuickPanel::HandleQuickEvents(UINT& message, WPARAM& wParam,
             return UpdateClockTimer();
         }
         if (wParam == player.Timer()) {
-            if (player.Tick(surface.Handle(), surface.Visible(), media)) Render();
+            if (player.Tick(surface.Handle(), surface.Visible(), media)) RenderSoon();
             return true;
         }
         return false;

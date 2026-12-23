@@ -1,6 +1,8 @@
 #include "launcher/DetailPanel.h"
 #include "gfx/FrameClock.h"
 
+#include <atomic>
+#include <mutex>
 #include <algorithm>
 #include <cmath>
 #include <thread>
@@ -36,7 +38,7 @@ using draw::TextHeight;
 namespace {
 
 constexpr float kWidth = 380, kHeight = 540, kRadius = 30, kMargin = 20, kHeader = 44, kHeaderGap = 12;
-constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76, kLinkMessage = WM_APP + 77, kSamsungMessage = WM_APP + 78;
+constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76, kLinkMessage = WM_APP + 77, kSamsungMessage = WM_APP + 78, kPowerMessage = WM_APP + 79;
 // AudioOutputView colours.
 D2D1_COLOR_F OutputInk() { return style::Day() ? material::Text() : D2D1::ColorF(0xF4 / 255.f, 0xF5 / 255.f, 0xF7 / 255.f); }
 D2D1_COLOR_F OutputMuted() { return style::Day() ? material::Muted() : D2D1::ColorF(0xAB / 255.f, 0xAD / 255.f, 0xB3 / 255.f); }
@@ -227,21 +229,13 @@ std::wstring DetailPanel::Title() const {
 }
 
 void DetailPanel::LoadSamsungApp(const HWND& window) {
-    samsungInstalled = false;
-    for (const auto& app : LoadCatalog())
-        if (app.appId.rfind(L"SAMSUNGELECTRONICSCO.LTD.SamsungSettings", 0) == 0) samsungInstalled = true;
     changingSamsung = false;
+    askSamsung = true;
+    TakePower();  // what was read last, until the worker answers
     LoadPower();
     status = L"Windows의 실제 전원 관리 옵션을 표시합니다.";
-    // The ticker re-reads the selections every second while the page shows; the Samsung service is asked whether
-    // it takes changes from here (CheckSamsungAccess).
+    // The ticker re-reads the selections every second while the page shows.
     SetTimer(window, kTickTimer, 1000, nullptr);
-    if (samsungState.available) {
-        std::thread([window] {
-            samsung::Probe(false);
-            PostMessageW(window, kSamsungMessage, 0, 0);
-        }).detach();
-    }
 }
 
 void DetailPanel::Load() {
@@ -384,6 +378,7 @@ void DetailPanel::AddLevelText(float& actionHeight, auto& add, auto& text) const
         text(samsungStatus, 11, 9, 5);
         add(Row::Action, L"삼성 설정에서 성능 모드 열기  ›", kSamsungOpen, actionHeight, 5, 5);
     }
+    if (!powerKnown) return;
     text(L"Windows 성능 모드", 12, 10, 10);
     if (modeKnown) {
         float choiceHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 22;
@@ -977,12 +972,103 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     });
 }
 
-void DetailPanel::LoadPower() {
-    modes = powermode::Modes();
-    modeKnown = powermode::ReadMode(selectedMode);
-    plans = powermode::Plans();
-    samsungState = samsung::Read(samsungInstalled);
+namespace {
+struct PowerRead {
+    std::vector<powermode::Choice> modes, plans;
+    bool modeKnown = false;
+    GUID selected{};
+    samsung::State samsung;
+};
+// Kept past exit: a worker may still be answering then.
+std::mutex& powerGate = *new std::mutex;
+std::shared_ptr<const PowerRead>& powerLast = *new std::shared_ptr<const PowerRead>;
+
+bool SamsungInstalled() {
+    // The app list is a file of its own; a new install shows within five minutes.
+    static std::atomic<ULONGLONG> looked{0};
+    static std::atomic<bool> installed{false};
+    if (looked == 0 || GetTickCount64() - looked > 300000) {
+        bool found = false;
+        for (const auto& app : LoadCatalog())
+            if (app.appId.rfind(L"SAMSUNGELECTRONICSCO.LTD.SamsungSettings", 0) == 0) found = true;
+        installed = found;
+        looked = GetTickCount64();
+    }
+    return installed;
+}
+
+void ReadPower() {
+    auto read = std::make_shared<PowerRead>();
+    read->modes = powermode::Modes();
+    read->modeKnown = powermode::ReadMode(read->selected);
+    read->plans = powermode::Plans();
+    read->samsung = samsung::Read(SamsungInstalled());
+    std::lock_guard<std::mutex> lock(powerGate);
+    powerLast = read;
+}
+}  // namespace
+
+void DetailPanel::WarmPower() {
+    {
+        std::lock_guard<std::mutex> lock(powerGate);
+        if (powerLast) return;
+    }
+    static std::atomic<bool> warming{false};
+    if (warming.exchange(true)) return;
+    std::thread([] {
+        ReadPower();
+        warming = false;
+    }).detach();
+}
+
+void DetailPanel::TakePower() {
+    std::shared_ptr<const PowerRead> read;
+    {
+        std::lock_guard<std::mutex> lock(powerGate);
+        read = powerLast;
+    }
+    if (!read) return;
+    powerKnown = true;
+    modes = read->modes;
+    modeKnown = read->modeKnown;
+    selectedMode = read->selected;
+    plans = read->plans;
+    samsungState = read->samsung;
     if (!changingSamsung) samsungStatus = samsungState.stale ? samsungState.error : samsung::AccessMessage();
+}
+
+void DetailPanel::LoadPower() {
+    if (powerReading) {
+        powerAgain = true;  // something changed after that reading began
+        return;
+    }
+    powerReading = true;
+    HWND window = surface.Handle();
+    std::thread([window] {
+        ReadPower();
+        PostMessageW(window, kPowerMessage, 0, 0);
+    }).detach();
+}
+
+bool DetailPanel::PowerArrived() {
+    powerReading = false;
+    if (powerAgain) {
+        powerAgain = false;
+        LoadPower();
+        return true;
+    }
+    if (page != L"power") return true;
+    TakePower();
+    if (std::exchange(askSamsung, false) && samsungState.available) {
+        // Whether the Samsung service takes changes from here (CheckSamsungAccess).
+        HWND window = surface.Handle();
+        std::thread([window] {
+            samsung::Probe(false);
+            PostMessageW(window, kSamsungMessage, 0, 0);
+        }).detach();
+    }
+    if (surface.Visible()) Render();
+    return true;
 }
 
 void DetailPanel::ChangeSamsung(int mode) {
@@ -1207,6 +1293,8 @@ bool DetailPanel::SelectVolumeApp(int& id) {
         size_t index = id - kPlans;
         if (index < plans.size()) {
             if (!powermode::SetPlan(plans[index].id)) status = L"전원 관리 옵션을 바꾸지 못했습니다.";
+            else
+                for (size_t i = 0; i < plans.size(); ++i) plans[i].current = i == index;
             LoadPower();
             Render();
         }
@@ -1216,8 +1304,10 @@ bool DetailPanel::SelectVolumeApp(int& id) {
         size_t index = id - kModes;
         if (index < modes.size()) {
             touchedPlanMode = true;
-            status = powermode::SetMode(modes[index].id) ? L"Windows 성능 모드를 적용했습니다."
-                                                         : L"성능 모드를 변경하지 못했습니다: Windows가 선택한 모드를 적용하지 못했습니다. 현재 전원 관리 옵션을 확인해 주세요.";
+            bool applied = powermode::SetMode(modes[index].id);
+            if (applied) selectedMode = modes[index].id;
+            status = applied ? L"Windows 성능 모드를 적용했습니다."
+                             : L"성능 모드를 변경하지 못했습니다: Windows가 선택한 모드를 적용하지 못했습니다. 현재 전원 관리 옵션을 확인해 주세요.";
             LoadPower();
             Render();
         }
@@ -1393,9 +1483,8 @@ bool DetailPanel::HandleConnectionError(LPARAM& lParam) {
 bool DetailPanel::RefreshPowerDetails() {
     if (!surface.Visible() || page != L"power") {
         KillTimer(surface.Handle(), kTickTimer);
-    } else if (!changingSamsung) {
-        LoadPower();
-        Render();
+    } else if (!changingSamsung && !powerReading) {
+        LoadPower();  // drawn when it arrives
     }
     return true;
 }
@@ -1483,6 +1572,9 @@ std::optional<bool> DetailPanel::HandleScanResult(UINT& message, WPARAM& wParam,
     }
     case kConnectMessage: {
         return HandleConnectionError(lParam);
+    }
+    case kPowerMessage: {
+        return PowerArrived();
     }
     case kSamsungMessage: {
         return HandlePowerError(wParam, lParam);

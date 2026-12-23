@@ -1,5 +1,14 @@
 # Shared handoff
 
+## Native 10.0.0 A1A7 development: start key and helper in games, smoother motion, 2026-12-23
+
+Owner: start the next version from `PORT_FROM_VELORABAR.md` (untracked, temporary): fix Start and the bottom bar over fullscreen games, the other items there, and overall animation smoothness. Base 88da770, local only, no push or publication. Installed SHA256 3CED88A5443E742E13A8A4130D31199B94EA0921A17B8A223E6E83FFE58E5001, app and guard running (`.qa-data/a17/ab-new`).
+- All six ported items are in: Windows key withheld until it is known to be a tap or a chord (`shell/StartKey`), helper generation check with an update button, bringing windows forward through the helper, dock kept while a press is under way and draw-only windows passing the pointer (`dock/DockAutoHide.cpp`, `gfx/Surface`), closing an administrator window through the helper before asking for consent, Alt+Tab reading Alt through the helper (`shell/AdminSupport`).
+- **Waiting on the owner:** the running helper in Program Files is still the 2026-11-30 copy. Settings > General > Advanced > administrator windows shows the update button, which raises one Windows consent. Until then the administrator-game fixes are not active. Then the seven in-game checks left in `PORT_FROM_VELORABAR.md`; delete that file once they pass. Nothing was tried in a real game.
+- Motion: frames take their time from the display wake, a new animation starts at its first picture and a hitch no longer skips ahead (`gfx/FrameClock`); a panel draws once per frame (`LauncherPanel::RenderSoon`); text layouts and gradients are kept (`ui/Draw`, `ui/Material`); the power page reads its modes and plans on a worker (`DetailPanel::LoadPower`).
+- Tool: `native/tools/Measure-Motions.ps1` counts late frames per transition on a copy of the data, beside the installed app.
+- Next: owner's helper update and game checks. Open: first frame of Start (about 70 ms) and Start to all apps (about 60 ms); `activation` needs the owner's click and could not be rerun on the final build.
+
 ## Native 10.0.0 A1A6 stable published and applied, 2026-12-22
 
 Owner asked to optimize, publish and apply, and to fix the new issue #40. Published https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A6 (latest, unsigned) from da21d3e; downloaded assets match the checksums. The same exe is installed here, SHA256 6DF6948C1746429B9D8CB17150B3BEB29391C875AAB2ABCAB5F1EF41A6BBBEF4, app and guard running (`.qa-data/a16/applied-release`). `main` was not updated, no issue was commented on or closed.

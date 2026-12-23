@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "core/Log.h"
+#include "shell/AdminSupport.h"
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
 #include "gfx/FrameClock.h"
@@ -65,6 +66,7 @@ LauncherPanel::~LauncherPanel() {
     KillTimer(surface.Handle(), kDrawingTimer);
     ReleaseActivity();
     FrameClock::Instance().Stop(this);
+    FrameClock::Instance().Stop(&drawSoon);
     FrameClock::Instance().Stop(unfold.get());
     if (outside) UnhookWindowsHookEx(outside);
     if (hooked == this) hooked = nullptr;
@@ -265,10 +267,20 @@ bool LauncherPanel::Read(bool fresh) {
 
 void LauncherPanel::Replace() {
     if (!surface.Visible()) return;
+    PlaceAgain();
+    Render();
+}
+
+void LauncherPanel::RenderSoon() {
+    FrameClock::Instance().Soon(&drawSoon, [this] {
+        if (surface.Visible()) Render();
+    });
+}
+
+void LauncherPanel::PlaceAgain() {
     Place();
     if (seamActive || statusActive) StepMotion(0);  // Keep the currently visible pose through content refits.
     else if (reference) DrawReferencePose();
-    Render();
 }
 
 void LauncherPanel::DrawGlassShape(float& corner, D2D1_RECT_F& shape, const float& borrowed,
@@ -743,7 +755,10 @@ void LauncherPanel::PlacePanelSurface(bool& reopening, const bool& noActivate, U
     }
     // The content stays over the unfolding outline.
     if (budded) SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    if(!noActivate)SetForegroundWindow(surface.Handle());
+    if(!noActivate){
+        SetForegroundWindow(surface.Handle());
+        admin::Front(surface.Handle());
+    }
     if(reopening && elastic)CompanionResumed();
     if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
     // which panel, and where a slow opening spent its time.
@@ -1127,7 +1142,7 @@ void LauncherPanel::Animate() {
             press.Step(seconds);
             pressing = pressing || press.Moving();
         }
-        if (pressing) Render();
+        if (pressing) RenderSoon();
         moving = moving || pressing;
         if (!moving && closing) {
             closing = false;

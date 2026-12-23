@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "search/SearchText.h"
+#include "shell/AdminSupport.h"
 #include "shell/Icons.h"
 #include "shell/WindowActivation.h"
 #include "ui/Draw.h"
@@ -465,7 +466,7 @@ int WindowSwitcher::HitTile(float x, float y) const {
 bool WindowSwitcher::SelectSwitcherItem(WPARAM& wParam) {
     if (wParam != kPulse || !Active()) return false;
     // The Alt release can be missed (an elevated window in front), so it is also looked for here.
-    if (!(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+    if (!admin::AltHeld()) {
         Finish(true);
         return true;
     }

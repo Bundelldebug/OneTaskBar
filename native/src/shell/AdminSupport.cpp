@@ -16,7 +16,11 @@ namespace {
 
 constexpr wchar_t kTask[] = L"OneTaskBar.Native.Admin";
 constexpr wchar_t kHelperClass[] = L"OneTaskBar.Native.AdminHelper";
-constexpr UINT kActivate = WM_APP + 1, kMinimize = WM_APP + 2, kQuit = WM_APP + 3;
+constexpr UINT kActivate = WM_APP + 1, kMinimize = WM_APP + 2, kQuit = WM_APP + 3, kVersion = WM_APP + 4, kAltHeld = WM_APP + 5, kCloseWindow = WM_APP + 6;
+// Raised whenever the helper learns something. Earlier helpers answer 0. 1: keeps the Windows key back, takes the
+// foreground, tells of Alt, closes windows.
+constexpr int kHelperVersion = 1;
+constexpr ULONG_PTR kOwn = 0x4F54424B;  // the mark StartKey's own hook leaves alone
 
 std::atomic<int> registered{-1};
 ULONGLONG started = 0;
@@ -70,43 +74,100 @@ bool ForegroundElevated() {
     return cachedElevated;
 }
 
-// Only Alt+Tab is handed to the app, and only while an administrator window has the keyboard; every other key goes to
-// that window untouched. While the app's switcher is up every key is sent, so Escape, the arrows and Alt reach it.
+// The Windows key and what goes with it, sent from here: Windows lets only an administrator's keys into such a window.
+DWORD heldWin = 0;  // the Windows key kept from Windows, 0 for none
+
+INPUT OwnKey(DWORD key, bool up, DWORD scan = 0, bool extended = false) {
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = WORD(key);
+    input.ki.wScan = WORD(scan);
+    input.ki.dwExtraInfo = kOwn;
+    input.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0);
+    return input;
+}
+
+void SendFor(DWORD_PTR answer, const KBDLLHOOKSTRUCT& data, DWORD win) {
+    INPUT inputs[4];
+    UINT count = 0;
+    if (answer & (kSendMask | kSendWinUp)) {
+        inputs[count++] = OwnKey(0xE8, false);
+        inputs[count++] = OwnKey(0xE8, true);
+    }
+    if (answer & kSendChord) {
+        inputs[count++] = OwnKey(win ? win : VK_LWIN, false, 0, true);
+        inputs[count++] = OwnKey(data.vkCode, false, data.scanCode, (data.flags & LLKHF_EXTENDED) != 0);
+    } else if (answer & kSendWinUp) {
+        inputs[count++] = OwnKey(data.vkCode, true, 0, true);
+    }
+    if (count) SendInput(count, inputs, sizeof(INPUT));
+}
+
+// Alt+Tab and the Windows key are handed to the app, and only while an administrator window has the keyboard; every
+// other key goes to that window untouched. While the app's switcher is up, or the Windows key is kept back, every key
+// is sent.
 LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION) {
         auto* data = reinterpret_cast<KBDLLHOOKSTRUCT*>(l);
         bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
         bool alt = (data->flags & LLKHF_ALTDOWN) || GetAsyncKeyState(VK_MENU) < 0;
-        bool win = GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
-        bool winShortcut = data->vkCode == VK_LWIN || data->vkCode == VK_RWIN ||
-                           (win && (data->vkCode == 'S' || data->vkCode == 'Q' || data->vkCode == VK_TAB));
-        bool owned = switching || (down && data->vkCode == VK_TAB && alt) || winShortcut;
-        if (owned && !(data->flags & LLKHF_INJECTED) && ForegroundElevated()) {
+        bool win = heldWin || GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
+        bool winKey = data->vkCode == VK_LWIN || data->vkCode == VK_RWIN;
+        bool winShortcut = winKey || (win && (data->vkCode == 'S' || data->vkCode == 'Q' || data->vkCode == VK_TAB));
+        bool owned = switching || heldWin || (down && data->vkCode == VK_TAB && alt) || winShortcut;
+        // A Windows key kept back over an administrator window is seen through even if another window came forward.
+        if (owned && !(data->flags & LLKHF_INJECTED) && (heldWin || ForegroundElevated())) {
             LPARAM bits = (down ? kDown : 0) | (alt ? kAlt : 0) | (GetAsyncKeyState(VK_SHIFT) < 0 ? kShift : 0) |
-                          (GetAsyncKeyState(VK_CONTROL) < 0 ? kControl : 0) | (win ? kWin : 0);
+                          (GetAsyncKeyState(VK_CONTROL) < 0 ? kControl : 0) | (win ? kWin : 0) | kCanSend;
             DWORD_PTR answer = 0;
+            const DWORD kept = heldWin;
             HWND app = FindWindowW(AppControl::kClass, nullptr);
             if (app && SendMessageTimeoutW(app, kRemoteKey, data->vkCode, bits, SMTO_ABORTIFHUNG, 80, &answer)) {
-                switching = (answer & 2) != 0;
-                if (answer & 4) {
-                    INPUT inputs[3]{};
-                    inputs[0].type = INPUT_KEYBOARD; inputs[0].ki.wVk = 0xE8; inputs[0].ki.dwExtraInfo = 0x4F54424B;
-                    inputs[1].type = INPUT_KEYBOARD; inputs[1].ki.wVk = 0xE8; inputs[1].ki.dwFlags = KEYEVENTF_KEYUP; inputs[1].ki.dwExtraInfo = 0x4F54424B;
-                    inputs[2].type = INPUT_KEYBOARD; inputs[2].ki.wVk = WORD(data->vkCode); inputs[2].ki.dwFlags = KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY; inputs[2].ki.dwExtraInfo = 0x4F54424B;
-                    SendInput(3, inputs, sizeof(INPUT));
-                } else if (answer & 8) {
-                    INPUT inputs[2]{};
-                    inputs[0].type = INPUT_KEYBOARD; inputs[0].ki.wVk = 0xE8; inputs[0].ki.dwExtraInfo = 0x4F54424B;
-                    inputs[1].type = INPUT_KEYBOARD; inputs[1].ki.wVk = 0xE8; inputs[1].ki.dwFlags = KEYEVENTF_KEYUP; inputs[1].ki.dwExtraInfo = 0x4F54424B;
-                    SendInput(2, inputs, sizeof(INPUT));
+                switching = (answer & kSwitcherUp) != 0;
+                // An earlier answer came too late and Windows was told of the Windows key after all: it has to hear of its
+                // release too, or the key stays down for it.
+                if (winKey && !kept && (down ? GetAsyncKeyState(int(data->vkCode)) < 0 : !(answer & kSendWinUp))) {
+                    SendFor(answer & kSendMask, *data, 0);
+                    return CallNextHookEx(nullptr, code, w, l);
                 }
-                if (answer & 1) return 1;
+                heldWin = answer & kWithheld ? (kept ? kept : data->vkCode) : 0;
+                SendFor(answer, *data, kept);
+                if (answer & kSwallow) return 1;
             } else {
                 switching = false;
+                // No answer: what was kept back is given to Windows now, unless it is only being let go.
+                if (kept) {
+                    if (winKey && !down) {
+                        heldWin = 0;
+                        return 1;
+                    }
+                    if (winKey) return 1;
+                    if (down) {
+                        heldWin = 0;
+                        SendFor(kSendChord, *data, kept);
+                        return 1;
+                    }
+                }
             }
         }
     }
     return CallNextHookEx(nullptr, code, w, l);
+}
+
+bool InFront(HWND window) {
+    HWND front = GetForegroundWindow();
+    return front && GetAncestor(front, GA_ROOT) == GetAncestor(window, GA_ROOT);
+}
+
+// Windows gives the foreground only to a program with the last input: an empty mouse move makes it this one.
+bool TakeFront(HWND target) {
+    SetForegroundWindow(target);
+    if (InFront(target)) return true;
+    INPUT nothing{};
+    nothing.type = INPUT_MOUSE;
+    SendInput(1, &nothing, sizeof(INPUT));
+    SetForegroundWindow(target);
+    return InFront(target);
 }
 
 LRESULT CALLBACK HelperProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
@@ -115,11 +176,18 @@ LRESULT CALLBACK HelperProcedure(HWND window, UINT message, WPARAM w, LPARAM l) 
     case kActivate:
         if (!IsWindow(target)) return 0;
         if (IsIconic(target)) ShowWindow(target, SW_RESTORE);
-        return SetForegroundWindow(target) ? 1 : 0;
+        return TakeFront(target) ? 1 : 0;
     case kMinimize:
         if (!IsWindow(target)) return 0;
         ShowWindow(target, SW_MINIMIZE);
         return 1;
+    case kCloseWindow:
+        // As its own close button: it may still ask about unsaved work.
+        return IsWindow(target) && PostMessageW(target, WM_CLOSE, 0, 0) ? 1 : 0;
+    case kAltHeld:
+        return GetAsyncKeyState(VK_MENU) < 0 ? 1 : 0;
+    case kVersion:
+        return kHelperVersion;
     case kQuit:
     case WM_CLOSE:
         PostQuitMessage(0);
@@ -173,14 +241,31 @@ bool Registered() {
     return value == 1;
 }
 
+bool Outdated() {
+    // Asked once for each helper window.
+    static HWND asked = nullptr;
+    static bool old = false;
+    HWND helper = Registered() ? Helper() : nullptr;
+    if (!helper) return false;
+    if (helper != asked) {
+        DWORD_PTR version = 0;
+        SendMessageTimeoutW(helper, kVersion, 0, 0, SMTO_ABORTIFHUNG, 240, &version);
+        old = int(version) < kHelperVersion;
+        asked = helper;
+    }
+    return old;
+}
+
 std::wstring Set(bool on) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool before = Registered();
     outside::Result result = outside::Run(on ? L"--admin-elevate on" : L"--admin-elevate off", 190);
     // What counts is what Windows now reports.
     registered = -1;
     bool now = Registered();
     std::wstring message;
-    if (now == on) {
+    // Turning it on again replaces an earlier helper: then only the result tells whether that happened.
+    if (now == on && (before != on || result == outside::Result::kDone)) {
         message = on ? L"관리자 권한 창 지원을 켰습니다" : L"관리자 권한 창 지원을 껐습니다";
         started = 0;
         if (on) EnsureRunning();
@@ -235,10 +320,31 @@ bool Activate(HWND window) {
     return false;
 }
 
+bool Front(HWND window) {
+    HWND front = GetForegroundWindow();
+    if (!window) return false;
+    if (front && GetAncestor(front, GA_ROOT) == GetAncestor(window, GA_ROOT)) return true;
+    // A check never moves the windows in use.
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) || !front || !Registered() || !Elevated(front)) return false;
+    const bool done = Ask(kActivate, window);
+    Log("activation", done ? "brought forward by the administrator helper" : "the administrator helper could not bring it forward");
+    return done;
+}
+
+bool AltHeld() {
+    if (GetAsyncKeyState(VK_MENU) < 0) return true;
+    HWND front = GetForegroundWindow();
+    return front && Registered() && Elevated(front) && Ask(kAltHeld, nullptr);
+}
+
 bool Minimize(HWND window) { return Registered() && Elevated(window) && Ask(kMinimize, window); }
 
 void Close(HWND window) {
     if (PostMessageW(window, WM_CLOSE, 0, 0) || GetLastError() != ERROR_ACCESS_DENIED) return;
+    if (Registered() && Ask(kCloseWindow, window)) {
+        Log("admin", "window closed by the administrator helper");
+        return;
+    }
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
     if (!process) return;
@@ -259,8 +365,8 @@ int RunHelper() {
     RegisterClassW(&type);
     HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, kHelperClass, L"One TaskBar · Administrator helper", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, nullptr);
     if (!window) return 1;
-    // The app runs without administrator rights; these three messages may come up to this window.
-    for (UINT message : {kActivate, kMinimize, kQuit}) ChangeWindowMessageFilterEx(window, message, MSGFLT_ALLOW, nullptr);
+    // The app runs without administrator rights; these messages may come up to this window.
+    for (UINT message : {kActivate, kMinimize, kQuit, kVersion, kAltHeld, kCloseWindow}) ChangeWindowMessageFilterEx(window, message, MSGFLT_ALLOW, nullptr);
     appSeen = GetTickCount64();
     SetTimer(window, 1, 3000, nullptr);
     hook = SetWindowsHookExW(WH_KEYBOARD_LL, &Hook, type.hInstance, 0);
