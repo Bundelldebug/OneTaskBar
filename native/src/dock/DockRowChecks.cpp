@@ -1,5 +1,6 @@
 #include "dock/Dock.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <cmath>
 #include <fstream>
@@ -28,6 +29,41 @@ void Dock::CheckPendingLaunch(auto& check, auto& dock) {
     } else check(L"Dock fixture has a loading indicator target", false);
 }
 
+// A wide, a tall and a small window beside each other: a tile each, of the window's own shape and without margins.
+void Dock::CheckPreviewShapes(auto& check, auto& pump, auto& previews, const RECT& button) {
+    const auto window = [](int w, int h) {
+        return CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"One TaskBar shape test", WS_POPUP | WS_CAPTION | WS_VISIBLE, 20, 20, w, h,
+                               nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    };
+    OutsideClick::ignored = true;
+    HWND wide = window(1200, 600), tall = window(420, 900), small = window(200, 150);
+    previews.ShowNow(L"shapes", L"Shapes", {wide, tall, small}, button);
+    pump(700);
+    const auto fits = [](const auto& tile) {
+        RECT client{};
+        GetClientRect(tile.source, &client);
+        const float w = tile.image.right - tile.image.left, h = tile.image.bottom - tile.image.top;
+        const RECT& crop = tile.lastCrop;
+        const float edge = 2 * client.right / w + 1;  // two pixels of the picture
+        return tile.sourceSize.cx == client.right && tile.sourceSize.cy == client.bottom && std::abs(w * client.bottom - h * client.right) <= 2.f * client.right &&
+               crop.left <= edge && crop.top <= edge && crop.right >= client.right - edge && crop.bottom >= client.bottom - edge && tile.lastOpacity == 255;
+    };
+    auto& tiles = previews.tiles;
+    check(L"Every window has a tile of its own shape without margins", tiles.size() == 3 && std::all_of(tiles.begin(), tiles.end(), fits));
+    check(L"Wide, tall and small windows differ in shape and size", tiles.size() == 3 && tiles[0].box.right - tiles[0].box.left > tiles[0].box.bottom - tiles[0].box.top &&
+          tiles[1].box.right - tiles[1].box.left < tiles[1].box.bottom - tiles[1].box.top && tiles[2].box.bottom - tiles[2].box.top < tiles[1].box.bottom - tiles[1].box.top);
+    check(L"The tiles stand apart inside the one plate", tiles.size() == 3 && tiles[2].box.right <= previews.plate.right && tiles[1].box.bottom <= previews.plate.bottom && tiles[1].box.left >= tiles[0].box.right + 7 && tiles[2].box.left >= tiles[1].box.right + 7);
+    SaveProbeWindow(previews.Handle(), DataFolder() + L"\\dock-preview-shapes.png");
+    SetWindowPos(wide, nullptr, 0, 0, 500, 900, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    pump(1300);
+    check(L"A window resized meanwhile gets its new shape", tiles.size() == 3 && tiles[0].box.right - tiles[0].box.left < tiles[0].box.bottom - tiles[0].box.top && fits(tiles[0]));
+    ShowWindow(tall, SW_SHOWMINNOACTIVE);
+    pump(900);
+    check(L"A minimised window keeps its shape", tiles.size() == 3 && tiles[1].box.right - tiles[1].box.left < tiles[1].box.bottom - tiles[1].box.top);
+    previews.Close();
+    for (HWND h : {wide, tall, small}) DestroyWindow(h);
+}
+
 void Dock::PrepareMotionTiles(auto& check, auto& pump, auto& rect, HWND& one, HWND& two, HWND& three, auto& previews,
     MONITORINFO& info, LONG& cx) {
     RECT a{cx-150,info.rcWork.bottom-50,cx-100,info.rcWork.bottom-10}, b=a;
@@ -36,7 +72,7 @@ void Dock::PrepareMotionTiles(auto& check, auto& pump, auto& rect, HWND& one, HW
     pump(650);
     RECT oldRect = rect(previews.Handle());
     previews.Enter(L"B",L"App B",{two,three},b);
-    check(L"Neighbour hover reuses the open popup without hover delay", previews.Visible() && previews.drawnName == L"App B" && previews.progress < 1 && !previews.ghosts.empty());
+    check(L"Neighbour hover reuses the open popup without hover delay", previews.Visible() && previews.shownKey == L"B" && previews.progress < 1 && !previews.ghosts.empty());
     pump(65);
     check(L"Incoming and outgoing apps overlap with intermediate opacity", previews.progress > 0 && previews.progress < 1 && !previews.tiles.empty() && previews.tiles[0].alpha > 0 && !previews.ghosts.empty() && previews.ghosts[0].alpha > 0);
     const auto clipped = [&](const auto& list) {
@@ -95,6 +131,7 @@ void Dock::CreateRowWindows(auto& check, auto& pump, auto& rect, auto& dock, REC
         MONITORINFO info{sizeof(info)};
         GetMonitorInfoW(MonitorFromWindow(dock.apps.Handle(),MONITOR_DEFAULTTONEAREST),&info);
         LONG cx = (info.rcWork.left + info.rcWork.right)/2;
+        CheckPreviewShapes(check, pump, p, RECT{cx - 25, info.rcWork.bottom - 50, cx + 25, info.rcWork.bottom - 10});
         PrepareMotionTiles(check, pump, rect, one, two, three, p, info, cx);
     }
     for(HWND h : {one,two,three}) if(IsWindow(h)) DestroyWindow(h);

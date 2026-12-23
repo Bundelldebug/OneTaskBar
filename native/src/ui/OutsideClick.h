@@ -31,6 +31,9 @@ public:
         }
     }
 
+    // Checks on own windows are not closed by the presses of whoever uses the PC meanwhile.
+    static inline bool ignored = false;
+
 private:
     static std::vector<OutsideClick*>& Armed() {
         static std::vector<OutsideClick*> armed;
@@ -41,7 +44,7 @@ private:
         return hook;
     }
     static LRESULT CALLBACK Pressed(int code, WPARAM w, LPARAM l) {
-        if (code == HC_ACTION && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_XBUTTONDOWN)) {
+        if (!ignored && code == HC_ACTION && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_XBUTTONDOWN)) {
             POINT at = reinterpret_cast<MSLLHOOKSTRUCT*>(l)->pt;
             for (OutsideClick* armed : Armed()) {
                 RECT box;

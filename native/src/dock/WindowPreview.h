@@ -15,10 +15,11 @@
 namespace otb {
 
 // The dock's window previews (C# WindowPreview / WindowPreviewManager): resting on an app with windows for 280 ms
-// shows a glass popup 12 above its button with the app's name and a live DWM thumbnail of each window (client area,
-// fitted into a 300-wide tile on #383D3A with radius 8) under the window's title and a close key; three to a page with
-// ‹ › keys. A press on a tile brings that window forward; leaving the button and the popup closes it after 180 ms.
-// Windows that go away leave the popup (checked every 700 ms while it shows).
+// shows a glass popup 12 above its button with the app's name and a live DWM thumbnail of each window (client area)
+// under the window's title and a close key. Every tile takes its own window's shape, wide, tall or small, so the
+// picture has no margins; too many for the screen come in pages with ‹ › keys. A press on a tile brings that window
+// forward; leaving the button and the popup closes it after 180 ms. Windows that go away leave the popup and a resized
+// one gets its new shape (checked every 700 ms while it shows).
 class WindowPreviews {
 public:
     WindowPreviews();
@@ -82,9 +83,9 @@ private:
     void Release();
     void Render();
     void UpdateThumbnails();
-    DWM_THUMBNAIL_PROPERTIES ThumbnailPlace(const SIZE& srcSize, const D2D1_RECT_F& destDip, float alpha) const;
+    DWM_THUMBNAIL_PROPERTIES ThumbnailPlace(const SIZE& srcSize, const D2D1_RECT_F& destDip, float alpha, bool clientOnly) const;
     void PlaceThumbnail(HTHUMBNAIL thumb, SIZE& srcSize, RECT& lastImg, RECT& lastCrop, BYTE& lastOp, bool& pub, float alpha,
-                        const D2D1_RECT_F& destDip);
+                        const D2D1_RECT_F& destDip, bool clientOnly);
     void PlaceTileThumbnails(Tile& tile);
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     int HitTile(float x, float y, bool& onClose) const;
@@ -95,7 +96,6 @@ private:
     std::vector<HWND> sources;
     std::vector<snap_groups::Group> snapGroups;
     std::vector<Tile> tiles, ghosts;
-    std::wstring drawnName, priorName;
     RECT origin{}, targetBox{}, currentBox{};
     float fromWidth = 0, toWidth = 0, progress = 1, closeFade = 1, leaveFade = 1;
     double elapsed = 0, closeElapsed = 0, leaveElapsed = 0;
@@ -105,21 +105,34 @@ private:
     int legibility = 0;
     char morphKey = 0, closeKey = 0, leaveKey = 0;
     RECT anchor{};
-    int page = 0, pageSize = 3, hoverTile = -1, hoverKey = 0;  // hoverKey: 1 close of hoverTile, 2 back, 3 next
+    int page = 0, pageSize = 1, hoverTile = -1, hoverKey = 0;  // hoverKey: 1 close of hoverTile, 2 back, 3 next
     bool hoverClose = false, tracking = false, overPopup = false;
-    float tileWidth = 300, width = 0;
+    float width = 0;
     D2D1_RECT_F back{}, next{};
     int pages = 1;
 
+    // The plate: the heading, the tiles (title row, picture, thin frame) and the foot. kHeight holds the tallest one.
+    static constexpr float kSide = 16, kHead = 38, kFoot = 12, kTitle = 30, kFrame = 4, kGap = 8, kRadius = 8, kHeight = 314;
+    D2D1_RECT_F plate{}, fromPlate{}, toPlate{};
+    std::wstring drawnName, priorName;
     void BuildPreviewPage();
-    std::vector<float> DesiredWidths(const RECT& workArea) const;
+    SIZE ClientPicture(HWND window) const;
+    static D2D1_SIZE_F PictureSize(SIZE source, const RECT& work, float scale);
+    static void ShrinkToFit(std::vector<D2D1_SIZE_F>& sizes, float available);
+    bool ShapesChanged() const;
+    D2D1_RECT_F PlateFor(float plateWidth, float tallest) const;
+    void DrawHeading(ID2D1DeviceContext* context) const;
     void FillGroupTile(Tile& tile, const snap_groups::Group& grp);
-    void PlaceTiles(const std::vector<float>& desiredWidths, size_t startIdx, size_t endIdx, float shrink);
-    void DrawPreviewTile(ID2D1DeviceContext*& context, auto& brush);
+    void PlaceTiles(const std::vector<D2D1_SIZE_F>& sizes, const std::vector<SIZE>& pictures, size_t first);
+    static bool SameWindows(const Tile& a, const Tile& b);
+    static bool TakePictures(Tile& tile, std::vector<Tile>& previous);
+    void PairTiles(std::vector<Tile>& previous);
+    void PairAround(std::vector<Tile>& previous, const std::vector<bool>& kept);
+    void MatchTiles(std::vector<Tile> previous, bool animate);
+    void DrawPageKeys(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) const;
+    void DrawPreviewTile(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, const Tile& tile, bool hot) const;
     bool TrackPreviewClose(float& x, float& y);
     bool SwitchPreviewPage(LRESULT& result, float& x, float& y);
-    void MatchMorphBounds(auto& previous, bool& animate, const float& direction);
-    void MatchGroupTile(Tile& t, auto& previous, float direction);
     std::optional<bool> HandlePreviewEvents(UINT& message, WPARAM& wParam, float& x, float& y);
 };
 

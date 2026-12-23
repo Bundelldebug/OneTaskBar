@@ -513,6 +513,7 @@ private:
     static void CheckDisconnectState(auto& record, bool& plugged, auto& dock, auto& broadcast);
     static bool CheckPowerChanges(auto& original, auto& fixture, bool& passed, auto& checks, auto& record);
     static void CheckPendingLaunch(auto& check, auto& dock);
+    static void CheckPreviewShapes(auto& check, auto& pump, auto& previews, const RECT& button);
     static void PrepareMotionTiles(auto& check, auto& pump, auto& rect, HWND& one, HWND& two, HWND& three, auto& previews,
         MONITORINFO& info, LONG& cx);
     static void CreateRowWindows(auto& check, auto& pump, auto& rect, auto& dock, RECT& newPlane,
