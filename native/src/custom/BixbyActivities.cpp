@@ -2,6 +2,7 @@
 
 #include <cwctype>
 #include "shell/AppWindows.h"
+#include "core/WorkProfile.h"
 #include "ui/Loc.h"
 
 namespace otb::custom {
@@ -34,6 +35,7 @@ static void FindBixbyWindow(ULONGLONG& checked, AppWindow& window, bool& visible
 }
 
 std::vector<activity::Item> BixbyItems(const Json& settings, bool listening) {
+    WorkSpan span("bixby");
     static ULONGLONG checked = 0, since = 0;
     static AppWindow window;
     static bool visible = false;

@@ -7,6 +7,7 @@
 #include "activity/NotificationActivityPolicy.h"
 #include "core/Com.h"
 #include "shell/AppWindows.h"
+#include "core/WorkProfile.h"
 #include "ui/Loc.h"
 
 namespace otb::custom {
@@ -155,6 +156,7 @@ static void UpdateSamsungSession(auto& automation, const Json& settings, auto& s
 }
 
 std::vector<activity::Item> SamsungItems(IUIAutomation* automation, const Json& settings) {
+    WorkSpan span("samsung");
     static std::map<HWND, SamsungSession> sessions;
     static ULONGLONG checked = 0;
     const bool enabled = settings["LiveGalaxyConnect"].Bool(true) || settings["LiveQuickShare"].Bool(true) || settings["LiveInternetHelper"].Bool(true);

@@ -18,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/WorkProfile.h"
 #include "shell/DataStore.h"
 
 namespace otb::custom {
@@ -153,7 +154,46 @@ static double ReadNvidiaProcess(HANDLE& readPipe, auto& process) {
     return any ? sum : -1;
 }
 
-double ReadNvidia() {
+// The driver's own library, which nvidia-smi itself reads through. It is asked in this process: starting nvidia-smi every
+// three seconds cost a new process, about 40 ms of processor time and a disk look-up each time.
+struct NvidiaLibrary {
+    using Init = int(__cdecl*)();
+    using GetCount = int(__cdecl*)(unsigned*);
+    using GetHandle = int(__cdecl*)(unsigned, void**);
+    using GetPower = int(__cdecl*)(void*, unsigned*);
+    GetCount count = nullptr;
+    GetHandle handle = nullptr;
+    GetPower power = nullptr;
+    bool ready = false;
+
+    NvidiaLibrary() {
+        HMODULE module = LoadLibraryExW(L"nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!module) return;
+        auto init = reinterpret_cast<Init>(GetProcAddress(module, "nvmlInit_v2"));
+        count = reinterpret_cast<GetCount>(GetProcAddress(module, "nvmlDeviceGetCount_v2"));
+        handle = reinterpret_cast<GetHandle>(GetProcAddress(module, "nvmlDeviceGetHandleByIndex_v2"));
+        power = reinterpret_cast<GetPower>(GetProcAddress(module, "nvmlDeviceGetPowerUsage"));
+        ready = init && count && handle && power && init() == 0;
+    }
+
+    // The sum over the cards that report one, in watts; -1 when none does.
+    double Read() const {
+        unsigned cards = 0;
+        if (!ready || count(&cards) != 0) return -1;
+        double sum = 0;
+        bool any = false;
+        for (unsigned index = 0; index < cards; ++index) {
+            void* card = nullptr;
+            unsigned milliwatts = 0;
+            if (handle(index, &card) != 0 || power(card, &milliwatts) != 0) continue;
+            sum += milliwatts / 1000.0;
+            any = true;
+        }
+        return any ? sum : -1;
+    }
+};
+
+double ReadNvidiaSmi() {
     if (noSmi) return -1;
     if (smi.empty()) {
         wchar_t path[MAX_PATH];
@@ -187,6 +227,13 @@ double ReadNvidia() {
         return -1;
     }
     return ReadNvidiaProcess(readPipe, process);
+}
+
+double ReadNvidia() {
+    static const NvidiaLibrary library;
+    const double watts = library.Read();
+    // An older driver without the library, or a driver that was just replaced: ask its program, as before.
+    return watts >= 0 ? watts : ReadNvidiaSmi();
 }
 }  // namespace
 
@@ -288,6 +335,7 @@ double SystemDraw(int maximum) {
             sensorsUntil = now + 3000;
             if (sensorWorker.joinable()) sensorWorker.join();
             sensorWorker = std::thread([] {
+                WorkSpan span("power sensors");
                 double meter = ReadMeter(), gpu = ReadNvidia();
                 {
                     std::lock_guard<std::mutex> inner(gate);

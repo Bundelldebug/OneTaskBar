@@ -12,8 +12,12 @@ struct Entry {
     uint64_t hash = 0;
 };
 bool Peer(const std::wstring& id, const std::wstring& type, bool classic);
+// False only for an element known to be one of Windows' own tray buttons (clock, network, volume), never a pin: it lies
+// where the last read of the taskbar found such a button.
+bool ConcernsPin(const std::vector<RECT>& systemButtons, HWND window, LONG object, LONG child);
 std::wstring Identity(IUIAutomationElement* element);
 std::wstring Label(IUIAutomationElement* element);
-std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, bool fixture);
+std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, bool fixture,
+                                       std::vector<RECT>* systemButtons = nullptr);
 bool Activate(IUIAutomation* automation, Entry& entry, HWND root, bool context, bool fixture);
 }

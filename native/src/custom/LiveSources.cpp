@@ -37,6 +37,7 @@
 #include "system/AutomationClient.h"
 #include "core/Json.h"
 #include "core/Log.h"
+#include "core/WorkProfile.h"
 #include "system/DeviceLevels.h"
 #include "system/DoNotDisturb.h"
 #include "system/Sqlite.h"
@@ -395,6 +396,7 @@ static void ParseDownloadName(auto& found, auto& sql, auto& pair, auto& statemen
 }
 
 std::vector<Download> BrowserDownloads() {
+    WorkSpan span("downloads");
     std::vector<Download> found;
     Sqlite& sql = Sqlite::Library();
     if (!sql.ready) return found;
@@ -481,6 +483,7 @@ static std::vector<SteamDownload> ParseSteamGame(auto& found, auto& libraries) {
 }
 
 std::vector<SteamDownload> SteamDownloads() {
+    WorkSpan span("steam");
     std::vector<SteamDownload> found;
     wchar_t root[MAX_PATH] = L"";
     DWORD size = sizeof(root);
@@ -612,6 +615,7 @@ static std::map<std::wstring, bool> InspectTaskbarButton(auto& lastWords, auto& 
 // Discord's mute and deafen switches in its window — on when checked, or when named for undoing it.
 // Windows' taskbar buttons (hidden under the dock, still there) and whether each carries a badge.
 std::map<std::wstring, bool> TaskbarAlerts(IUIAutomation* automation, std::map<std::wstring, std::wstring>& lastWords) {
+    WorkSpan span("taskbar badges");
     std::map<std::wstring, bool> alerts;
     HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
     if (!automation || !bar) return alerts;
@@ -751,8 +755,31 @@ HWND ClaudeWindow(std::wstring& title) {
     return look.found;
 }
 
+// The stop key of Claude's answer, kept between two looks: while that very button is still there under its name, the window
+// is answering, and its whole tree (thousands of elements in a long chat) need not be walked again to say so.
+struct ClaudeStopKey {
+    HWND window = nullptr;
+    Com<IUIAutomationElement> button;
+
+    bool StillThere(HWND asked) {
+        BSTR name = nullptr;
+        const bool there = button && window == asked && SUCCEEDED(button->get_CurrentName(&name)) && name && Names(Lower(name));
+        SysFreeString(name);
+        if (!there) *this = {};
+        return there;
+    }
+
+    static bool Names(const std::wstring& text) {
+        return (text.find(L"stop") != std::wstring::npos && text.find(L"dictation") == std::wstring::npos &&
+                text.find(L"record") == std::wstring::npos) ||
+               text.find(L"중지") != std::wstring::npos || text.find(L"停止") != std::wstring::npos;
+    }
+};
+ClaudeStopKey claudeStopKey;  // the worker's; let go before its COM apartment ends
+
 bool ClaudeAnswering(IUIAutomation* automation, HWND window) {
     if (!automation || !window) return false;
+    if (claudeStopKey.StillThere(window)) return true;
     Com<IUIAutomationElement> root;
     if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return false;
     VARIANT button;
@@ -775,10 +802,11 @@ bool ClaudeAnswering(IUIAutomation* automation, HWND window) {
         if (SUCCEEDED(element->get_CachedName(&name)) && name) {
             std::wstring text = Lower(name);
             SysFreeString(name);
-            bool stop = (text.find(L"stop") != std::wstring::npos && text.find(L"dictation") == std::wstring::npos &&
-                         text.find(L"record") == std::wstring::npos) ||
-                        text.find(L"중지") != std::wstring::npos || text.find(L"停止") != std::wstring::npos;
-            if (stop) return true;
+            if (ClaudeStopKey::Names(text)) {
+                claudeStopKey.window = window;
+                claudeStopKey.button = element;
+                return true;
+            }
         }
     }
     return false;
@@ -794,6 +822,21 @@ std::wstring ClaudeChat(std::wstring title) {
 }
 
 // --- the worker ---
+
+// When a reader is due. The readers all run on the worker's one-second turn: a `lead` makes a reader's second look come
+// that much earlier, so that from then on the heavy ones fall into different seconds instead of all into the same one.
+class Turn {
+public:
+    Turn(ULONGLONG period, ULONGLONG lead) : period(period), lead(lead) {}
+    bool Due(ULONGLONG now) {
+        if (last && now - last < period) return false;
+        last = last ? now : now - lead;
+        return true;
+    }
+
+private:
+    ULONGLONG period, lead, last = 0;
+};
 
 bool Wanted(const Json& settings, const char* key) { return settings[key].Bool(true); }
 
@@ -1009,10 +1052,9 @@ static void AddSampleActivities(ULONGLONG& now, Json& settings, auto& items) {
     }
 }
 
-static void AddSteamActivity(ULONGLONG& now, auto& items, ULONGLONG& steamRead, auto& steamNow, auto& steamLast) {
+static void AddSteamActivity(ULONGLONG& now, auto& items, Turn& steam, auto& steamNow, auto& steamLast) {
     static std::map<std::wstring, double> steamSpeed;
-    if (now - steamRead >= 3000) {
-        steamRead = now;
+    if (steam.Due(now)) {
         steamNow = SteamDownloads();
         for (const auto& game : steamNow) {
             auto& last = steamLast[game.id];
@@ -1049,6 +1091,7 @@ static void AddSteamActivity(ULONGLONG& now, auto& items, ULONGLONG& steamRead, 
 }
 
 static void ReadQuietMode(bool&, bool&, ULONGLONG&, ULONGLONG& now, Json& settings, auto& items) {
+    WorkSpan span("quiet mode");
     // Do not disturb, while it is on. Charging live activity has been removed by design.
     if (Wanted(settings, "LiveQuiet")) {
         AddQuietMode(now, items);
@@ -1081,6 +1124,7 @@ static void AddTransferProgress(auto& speeds, auto& downloads, auto& items) {
 
 static void UpdateAssistantStatus(HRESULT& init, auto& automation, ULONGLONG& lastClaude, ULONGLONG& claudeSince,
     bool& claudeAnswering, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now) {
+    WorkSpan span("claude");
     lastClaude = now;
     std::wstring title;
     HWND window = ClaudeWindow(title);
@@ -1260,10 +1304,9 @@ static void CollectAssistantActivity(HRESULT& init, auto& automation, auto& last
 }
 
 static void InspectTaskbar(HRESULT& init, auto& automation, ULONGLONG& now) {
-    static ULONGLONG taskbarRead = 0;
+    static Turn taskbar(3000, 1000);
     static std::map<std::wstring, std::wstring> lastWords;
-    if (now - taskbarRead >= 3000) {
-        taskbarRead = now;
+    if (taskbar.Due(now)) {
         if (!automation && SUCCEEDED(init))
             automation = CreateAutomationClient();
         std::map<std::wstring, bool> found = TaskbarAlerts(automation.Get(), lastWords);
@@ -1305,10 +1348,10 @@ static void RememberMicrophoneUse(auto& mic) {
 static void CollectGameActivity(HRESULT& init, auto& automation, ULONGLONG& now, Json& settings, auto& items) {
     // Steam downloading or updating a game (read every 3 s).
     if (Wanted(settings, "LiveSteam")) {
-        static ULONGLONG steamRead = 0;
+        static Turn steam(3000, 2000);
         static std::vector<SteamDownload> steamNow;
         static std::map<std::wstring, std::pair<long long, ULONGLONG>> steamLast;
-        AddSteamActivity(now, items, steamRead, steamNow, steamLast);
+        AddSteamActivity(now, items, steam, steamNow, steamLast);
     }
     // the badges apps put on their Windows taskbar buttons (Discord's red dot for unread messages is an
     // overlay icon, given only to Windows' own taskbar): its hidden buttons are read every 3 s through UI
@@ -1334,6 +1377,7 @@ static void CollectClaudeActivity(HRESULT& init, auto& automation, ULONGLONG& la
 }
 
 static void ReadCaptureDevices(Json& settings, auto& mic, auto& cam) {
+    WorkSpan span("microphone and camera");
     if (Wanted(settings, "LiveCall") || Wanted(settings, "LivePhone") || Wanted(settings, "LivePrivacy")) {
         InUse(L"microphone", mic);
         InUse(L"webcam", cam);
@@ -1391,6 +1435,7 @@ static void ClearInactiveTransfers(HRESULT& init, auto& automation, auto& lastSi
 
         CollectLiveItems(acKnown, wasAc, chargeShown, signature, now, settings, items);
     }
+    claudeStopKey = {};
     automation = {};
     if (SUCCEEDED(init)) CoUninitialize();
 }

@@ -11,6 +11,7 @@
 #include <string>
 
 #include "core/Log.h"
+#include "core/WorkProfile.h"
 #include "gfx/FramePacer.h"
 
 namespace otb {
@@ -216,18 +217,12 @@ namespace {
 // Anything that holds the UI thread long enough to be felt is written down with what it was.
 constexpr ULONGLONG kStall = 200;
 
-// ONETASKBAR_LOOP_PROFILE (any value): where the UI thread's time goes while the app is at rest. Only window class names,
-// message numbers and timer ids are kept; the 20 busiest are written to the log every 30 s.
+// LoopProfile(): where the UI thread's time goes while the app is at rest. Only window class names, message numbers and
+// timer ids are kept; the 20 busiest are written to the log every 30 s.
 struct LoopCost {
     double microseconds = 0;
     unsigned count = 0;
 };
-bool LoopProfile() {
-    // The installed app starts packaged and does not inherit the environment, so a flag file in the data folder does too.
-    static const bool on = GetEnvironmentVariableW(L"ONETASKBAR_LOOP_PROFILE", nullptr, 0) > 0 ||
-                           GetFileAttributesW((DataFolder() + L"\\loop-profile.flag").c_str()) != INVALID_FILE_ATTRIBUTES;
-    return on;
-}
 void Account(const MSG& message, double microseconds) {
     static std::map<std::string, LoopCost> costs;
     static ULONGLONG reported = GetTickCount64();

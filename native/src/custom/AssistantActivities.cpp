@@ -7,6 +7,7 @@
 #include <cwctype>
 #include "core/Com.h"
 #include "shell/AppWindows.h"
+#include "core/WorkProfile.h"
 #include "ui/Loc.h"
 
 namespace otb::custom {
@@ -260,6 +261,7 @@ static std::vector<activity::Item> AppendAssistantActivity(const Json& settings,
 }
 
 std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json& settings) {
+    WorkSpan span("assistants");
     static std::array<Session, clientCount> sessions;
     static ULONGLONG checked = 0;
     bool enabled = false;
@@ -272,7 +274,8 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
     }
     const auto now = GetTickCount64();
     if (!checked || now - checked >= 3000) {
-        checked = now;
+        // Its second look comes two seconds early: from then on it does not fall into the second Claude is read in.
+        checked = checked ? now : now - 2000;
         const auto windows = ListAppWindows(true);
         for (int i = 0; i < clientCount; ++i) {
             auto& session = sessions[i];

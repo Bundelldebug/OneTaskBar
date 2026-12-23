@@ -1,6 +1,8 @@
 #include <optional>
 #include "system/PinnedTrayRead.h"
 #include <algorithm>
+#include <cstdlib>
+#include <oleacc.h>
 #include <sstream>
 
 namespace otb::pinned_detail {
@@ -36,8 +38,25 @@ bool Peer(const std::wstring& id, const std::wstring& type, bool classic) {
         return type.find(L"NotifyIcon") != std::wstring::npos;
     return classic && type == L"ToolbarWindow32" && id.find(L"Chevron") == std::wstring::npos;
 }
+bool ConcernsPin(const std::vector<RECT>& systemButtons, HWND window, LONG object, LONG child) {
+    Com<IAccessible> accessible;
+    VARIANT self;
+    VariantInit(&self);
+    if (FAILED(AccessibleObjectFromEvent(window, object, child, accessible.Put(), &self)) || !accessible)
+        return true;
+    LONG left = 0, top = 0, width = 0, height = 0;
+    const HRESULT located = accessible->accLocation(&left, &top, &width, &height, self);
+    VariantClear(&self);
+    if (FAILED(located) || width <= 0 || height <= 0)
+        return true;
+    const auto sameEdge = [](LONG a, LONG b) { return std::abs(a - b) <= 1; };
+    return std::none_of(systemButtons.begin(), systemButtons.end(), [&](const RECT& button) {
+        return sameEdge(button.left, left) && sameEdge(button.top, top) && sameEdge(button.right, left + width) && sameEdge(button.bottom, top + height);
+    });
+}
+
 static bool ReadElementBounds(bool& fixture, auto& result, auto& all, BOOL& rootAway, RECT& rootBox, HWND& classic,
-    RECT& classicBox, int& index) {
+    RECT& classicBox, int& index, std::vector<RECT>* systemButtons) {
     Com<IUIAutomationElement> element;
     if (FAILED(all->GetElement(index, element.Put())) || !element)
         return true;
@@ -51,6 +70,8 @@ static bool ReadElementBounds(bool& fixture, auto& result, auto& all, BOOL& root
     RECT box{};
     element->get_CachedIsOffscreen(&away);
     element->get_CachedBoundingRectangle(&box);
+    if (systemButtons && id == L"SystemTrayIcon" && !name.empty() && !Peer(id, name, false))
+        systemButtons->push_back(box);
     RECT inside{};
     bool oldTray = classic && IntersectRect(&inside, &classicBox, &box) && EqualRect(&inside, &box);
     if ((!fixture && !Peer(id, name, oldTray)) || (!rootAway && away) ||
@@ -71,7 +92,7 @@ static bool ReadElementBounds(bool& fixture, auto& result, auto& all, BOOL& root
     return false;
 }
 
-std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, bool fixture) {
+std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, bool fixture, std::vector<RECT>* systemButtons) {
     std::vector<Entry> result;
     Com<IUIAutomationElement> root;
     Com<IUIAutomationCondition> condition;
@@ -103,7 +124,7 @@ std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, b
     if (FAILED(all->get_Length(&count)))
         return std::nullopt;
     for (int i = 0; i < std::min(count, 512); ++i) {
-        if (ReadElementBounds(fixture, result, all, rootAway, rootBox, classic, classicBox, i)) continue;
+        if (ReadElementBounds(fixture, result, all, rootAway, rootBox, classic, classicBox, i, systemButtons)) continue;
     }
     bool vertical = rootBox.bottom - rootBox.top > rootBox.right - rootBox.left;
     std::stable_sort(result.begin(), result.end(), [vertical](const Entry& a, const Entry& b) {

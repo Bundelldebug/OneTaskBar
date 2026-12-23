@@ -3,6 +3,7 @@
 #include "system/AutomationClient.h"
 #include "system/TrayPixels.h"
 #include "core/Log.h"
+#include "core/WorkProfile.h"
 #include "system/TrayChanges.h"
 #include <condition_variable>
 #include <deque>
@@ -47,10 +48,19 @@ struct PinnedTraySource::State {
     }
 
 private:
+    std::vector<RECT> systemButtons;  // Windows' own tray buttons as last read; the worker's
+
     void ReconcileTrayEntry(auto& automation, HWND& source, auto& entries, auto& changes, ULONGLONG& nextScan, bool& refresh) {
-        refresh |= changes.Poll();
+        refresh |= changes.Poll([&](HWND window, LONG object, LONG child) {
+            WorkSpan span("tray names");
+            return pinned_detail::ConcernsPin(systemButtons, window, object, child);
+        });
         if (refresh || GetTickCount64() >= nextScan) {
-            auto next = pinned_detail::Read(automation.Get(), source, fixture != nullptr);
+            WorkSpan span("tray pins");
+            std::vector<RECT> own;
+            auto next = pinned_detail::Read(automation.Get(), source, fixture != nullptr, &own);
+            if (next)
+                systemButtons = std::move(own);
             // Provider timeout is not an empty tray. Retain the last complete list until retry.
             if (next) {
                 for (auto& entry : *next) {
@@ -73,6 +83,7 @@ private:
     }
 
     void HashTrayEntry(auto& entries, auto& frame) {
+        WorkSpan span("tray pictures");
         for (auto& entry : entries) {
             const uint64_t hash = frame.Hash(entry.bounds);
             if (hash && hash != entry.hash) {
