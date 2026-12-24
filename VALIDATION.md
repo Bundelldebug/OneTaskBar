@@ -2,7 +2,7 @@
 
 ## Native 10.0.0 A1A8 release, 2026-12-24
 
-Final executable SHA256 `64550864158A1668C33E47D562FAD9698701FB52DC569E9380EC559ECDC30FC0` (base `73e79f4`, release commit recorded after push).
+Final executable SHA256 `64550864158A1668C33E47D562FAD9698701FB52DC569E9380EC559ECDC30FC0`, source commit `7e80d54` (`v10.0.0-A1A8`).
 - Isolated probes: 7/7 passed on initial A1A8 (`891724D6...`, `.qa-data/a1a8-verify-20261224-125249/`), 16/16 passed on first optimized build (`5AFB2519...`, `.qa-data/a1a8-opt-20261224-130131/`), and 8/8 affected probes passed on final build (`64550864...`, `.qa-data/a1a8-final-20261224-131245/`: `icons`, `apps`, `live-cards`, `thread-lifetime`, `dock-power`, `power-cadence`, `reference-ui` UI 95/100). `icons.json` passed 29/29 including updated `.ico` reload without `Clear()`, `icon_loader::Invalidate`, direct `.lnk` `.ico` decode, and immediate `InvalidateSource` backoff reset. `apps` filtered 1 real orphaned shortcut on this PC (`237 read, 238 in apps.json, 1 gone`).
 - Back-to-back A/B runtime (UI 95, 30 s, main + guard, `.qa-data/a1a8-final-ab-20261224-131315/` and `.qa-data/a1a8-used-prof-20261224-131915/`):
   - `Fresh` (0 fps): A1A7 `0.0837%` CPU, WS `182.69` / PWS `83.55` / Private `177.36 MiB`; final A1A8 `0.0547%` CPU (`-34.6%`), WS `178.07` / PWS `81.33` / Private `178.10 MiB`.
