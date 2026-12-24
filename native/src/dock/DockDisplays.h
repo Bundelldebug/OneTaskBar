@@ -26,6 +26,7 @@ public:
     ~DockDisplays();
     void Rebuild();
     void ApplySettings();
+    void RefreshIcons();
     std::function<void()> beforeRebuild;
     size_t Count() const { return others.size(); }
     std::vector<ActivityChips*> Chips() const {

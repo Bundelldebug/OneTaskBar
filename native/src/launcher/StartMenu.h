@@ -34,6 +34,8 @@ public:
     void SetSearch(std::function<void(const std::wstring&)> action) { search = std::move(action); }
     // Decodes the icons it will show on a background thread, so the first open does not wait for them.
     void Warm();
+    void AppsChanged();
+    void RedrawIfVisible() { if (surface.Visible()) Render(); }
     // --panel-probe: the first folder opened with its name being edited, then the tile menu of the shown tile `index`
     // (modal until the probe cancels it). False when there is no folder.
     bool ProbeFolder(bool edit);

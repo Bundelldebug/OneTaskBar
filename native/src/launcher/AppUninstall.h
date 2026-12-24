@@ -1,7 +1,11 @@
 #pragma once
+#include <functional>
 #include <string>
 
 namespace otb {
+
+// Called on a worker thread after a package removal or desktop uninstaller finishes.
+inline std::function<void(const std::wstring& appId, const std::wstring& target, const std::wstring& executable)> onUninstallFinished;
 
 // "앱 삭제" for the app menus (Start, all apps, search, dock): asks first, then removes a packaged app through
 // Remove-AppxPackage or runs a desktop app's own uninstaller from the Windows uninstall list; when neither is found

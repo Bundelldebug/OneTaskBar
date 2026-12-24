@@ -62,6 +62,7 @@ void LauncherPanel::PresentStatusFace(const RECT& box){
 LauncherPanel::~LauncherPanel() {
     icon_loader::Forget(surface.Handle());
     KillTimer(surface.Handle(), kArtworkTimer);
+    KillTimer(surface.Handle(), kIconRetryTimer);
     if(fixed.Live()||dockStatus.Live())PresentStatusFace({});
     KillTimer(surface.Handle(), kDrawingTimer);
     ReleaseActivity();
@@ -974,6 +975,8 @@ void LauncherPanel::HidePanelSurface(const bool& wasStatus) {
     }
     if (!closing) Leaving();
     KillTimer(surface.Handle(), kReadTimer);
+    KillTimer(surface.Handle(), kIconRetryTimer);
+    iconRetryPending = false;
     FrameClock::Instance().Stop(this);
     EndUnfold(true);
     ReleaseActivity();
@@ -1203,6 +1206,8 @@ void LauncherPanel::Render() {
         DrawOrb(context);
     });
     TrackFocus();
+    if (Visible() && Icons::HasPendingRetry() && !iconRetryPending)
+        iconRetryPending = SetTimer(surface.Handle(), kIconRetryTimer, 1200, nullptr) != 0;
 }
 
 // The frame follows its element as the list moves, and goes over to another one when the current one changes.
@@ -1771,6 +1776,12 @@ std::optional<bool> LauncherPanel::HandlePanelHover(UINT& message, WPARAM& wPara
     case WM_TIMER:
         if (wParam == kArtworkTimer) {
             return StopPanelTimers();
+        }
+        if (wParam == kIconRetryTimer) {
+            KillTimer(surface.Handle(), kIconRetryTimer);
+            iconRetryPending = false;
+            if (Visible() && (Icons::RefreshStale() || Icons::HasPendingRetry())) Render();
+            return true;
         }
         if (wParam == kDrawingTimer) {
             RetireDrawing();

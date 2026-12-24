@@ -266,28 +266,33 @@ bool BarWidgets::Glide(double seconds) {
 }
 
 void BarWidgets::SampleInk() {
+    if (!dock_look::AdaptiveInkEnabled()) {
+        KillTimer(strip.Handle(), kInk);
+        return;
+    }
     SYSTEM_POWER_STATUS power{};
     const bool batteryPower = GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
-    SetTimer(strip.Handle(), kInk, Studio() && batteryPower ? 2000 : 1000, nullptr);
-    if (inkBusy || !strip.Visible() || probe || !dock_look::AdaptiveInkEnabled()) return;
+    SetTimer(strip.Handle(), kInk, batteryPower ? 2000 : 1000, nullptr);
+    if (inkBusy || !strip.Visible() || probe) return;
     if (Studio()) {
-        auto samples = std::make_unique<std::vector<CompactInkSample>>();
-        samples->reserve(pills.size());
-        for (const auto& pill : pills) samples->push_back({pill.kind, CompactInkArea(pill), -1});
-        if (samples->empty()) return;
+        std::vector<CompactInkSample> samples;
+        samples.reserve(pills.size());
+        for (const auto& pill : pills) samples.push_back({pill.kind, CompactInkArea(pill), -1});
+        if (samples.empty()) return;
         inkBusy = true;
         const HWND target = strip.Handle();
-        background::Run("BarWidgets.SampleInk", [target, samples = std::move(samples)]() mutable {
-            for (auto& sample : *samples) sample.value = dock_look::SampleLuminance(sample.area);
-            if (PostMessageW(target, kInkMessage, 1, reinterpret_cast<LPARAM>(samples.get())))
-                samples.release();
+        dock_look::RunSample([target, samples = std::move(samples)]() mutable {
+            for (auto& sample : samples) sample.value = dock_look::SampleLuminance(sample.area);
+            auto* out = new std::vector<CompactInkSample>(std::move(samples));
+            if (!PostMessageW(target, kInkMessage, 1, reinterpret_cast<LPARAM>(out)))
+                delete out;
         });
         return;
     }
     RECT area = placed;
     inkBusy = true;
     HWND target = strip.Handle();
-    background::Run("BarWidgets.SampleInk", [area, target] {
+    dock_look::RunSample([area, target] {
         auto* value = new double(dock_look::SampleLuminance(area));
         if (!PostMessageW(target, kInkMessage, 0, reinterpret_cast<LPARAM>(value))) delete value;
     });

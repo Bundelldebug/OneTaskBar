@@ -1,15 +1,19 @@
 #include "system/AppCatalog.h"
 
 #include <windows.h>
+#include <appmodel.h>
 #include <shlguid.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <propsys.h>
+#include <propkey.h>
 
 #include <algorithm>
 #include <cwctype>
 #include <map>
 
 #include "core/Com.h"
+#include "shell/Icons.h"
 
 namespace otb {
 
@@ -107,7 +111,92 @@ const std::vector<std::vector<const wchar_t*>> kKinds = {
      L"지원"},
 };
 
+std::wstring ExpandEnv(const std::wstring& path) {
+    if (path.find(L'%') == std::wstring::npos) return path;
+    wchar_t expanded[MAX_PATH * 4]{};
+    DWORD len = ExpandEnvironmentStringsW(path.c_str(), expanded, ARRAYSIZE(expanded));
+    return (len > 0 && len < ARRAYSIZE(expanded)) ? std::wstring(expanded) : path;
+}
+
+bool IsLocalPath(const std::wstring& path) {
+    return path.size() > 3 && std::iswalpha(path[0]) && path[1] == L':' && (path[2] == L'\\' || path[2] == L'/');
+}
+
+bool PackagedId(const std::wstring& id) {
+    return id.find(L'!') != std::wstring::npos && id.find(L'\\') == std::wstring::npos && id.find(L'/') == std::wstring::npos;
+}
+
+// Returns false only when Windows explicitly reports zero installed packages for the family.
+bool PackageInstalled(const std::wstring& appId) {
+    size_t bang = appId.find(L'!');
+    if (bang == std::wstring::npos || bang == 0) return true;
+    std::wstring family = appId.substr(0, bang);
+    UINT32 count = 0, length = 0;
+    LONG rc = GetPackagesByPackageFamily(family.c_str(), &count, nullptr, &length, nullptr);
+    if (rc == ERROR_SUCCESS && count == 0) return false;
+    return true;
+}
+
+std::wstring ResolveKnownFolderPath(const std::wstring& id) {
+    if (id.size() < 40 || id[0] != L'{') return {};
+    size_t close = id.find(L'}');
+    if (close == std::wstring::npos || close + 1 >= id.size() || id[close + 1] != L'\\') return {};
+    GUID folderId{};
+    if (FAILED(CLSIDFromString(id.substr(0, close + 1).c_str(), &folderId))) return {};
+    PWSTR base = nullptr;
+    if (FAILED(SHGetKnownFolderPath(folderId, 0, nullptr, &base)) || !base) return {};
+    std::wstring resolved = std::wstring(base) + id.substr(close + 1);
+    CoTaskMemFree(base);
+    return resolved;
+}
+
+std::wstring ReadItemTarget(IShellItem* item) {
+    Com<IShellItem2> item2;
+    if (FAILED(item->QueryInterface(__uuidof(IShellItem2), item2.PutVoid())) || !item2) return {};
+    PWSTR raw = nullptr;
+    std::wstring result;
+    if (SUCCEEDED(item2->GetString(PKEY_Link_TargetParsingPath, &raw)) && raw) {
+        result = ExpandEnv(raw);
+        CoTaskMemFree(raw);
+    }
+    return result;
+}
+
+// Validates that an enumerated AppsFolder item still points to an installed app and populates app.target.
+bool ResolveLiveItem(IShellItem* item, InstalledApp& app) {
+    if (PackagedId(app.appId)) return PackageInstalled(app.appId);
+    std::wstring target = ReadItemTarget(item);
+    if (!target.empty()) {
+        if (!catalog::LiveTarget(target)) return false;
+        app.target = Icons::ResolveUpdatedPath(target);
+        return true;
+    }
+    if (IsLocalPath(app.appId)) {
+        if (!catalog::LiveTarget(app.appId)) return false;
+        app.target = Icons::ResolveUpdatedPath(app.appId);
+        return true;
+    }
+    if (app.appId.front() == L'{') {
+        std::wstring resolved = ResolveKnownFolderPath(app.appId);
+        if (!resolved.empty()) {
+            if (!catalog::LiveTarget(resolved)) return false;
+            app.target = Icons::ResolveUpdatedPath(resolved);
+        }
+    }
+    return true;
+}
+
 }  // namespace
+
+bool catalog::LiveTarget(const std::wstring& raw) {
+    std::wstring path = ExpandEnv(raw);
+    if (!IsLocalPath(path)) return true;
+    wchar_t root[4] = {path[0], L':', L'\\', L'\0'};
+    if (GetDriveTypeW(root) != DRIVE_FIXED) return true;
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+    std::wstring updated = Icons::ResolveUpdatedPath(path);
+    return updated != path && GetFileAttributesW(updated.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
 
 std::vector<InstalledApp> catalog::Read() {
     std::vector<InstalledApp> apps;
@@ -125,6 +214,7 @@ std::vector<InstalledApp> catalog::Read() {
         app.name = Name(item.Get(), SIGDN_NORMALDISPLAY);
         app.appId = Name(item.Get(), SIGDN_PARENTRELATIVEPARSING);
         if (app.name.empty() || app.appId.empty()) continue;
+        if (!ResolveLiveItem(item.Get(), app)) continue;
         auto found = folders.find(Lower(app.name));
         // Packaged apps have no shortcut of their own.
         if (found != folders.end() && app.appId.find(L'!') == std::wstring::npos) app.folder = found->second;

@@ -8,6 +8,8 @@ namespace otb::custom {
 float InputSlot();
 // "한"/"A" for Korean, "あ"/"A", "中"/"英", "A" for English beside Korean, otherwise the language's short name.
 std::wstring InputLabel();
+// Posts `message` to `target` only when the input label changes (pass nullptr to stop receiving).
+void WatchInputLabel(HWND target, UINT message);
 void StopInputIndicator();
 // Win+Space: Windows' input switcher, what clicking the native indicator does.
 void OpenInputSwitcher();

@@ -164,6 +164,7 @@ void UninstallApp(const std::wstring& name, const std::wstring& appId, const std
             std::wstring family = FamilyName(appId);
             if (!family.empty() && RemovePackage(family)) {
                 Log("uninstall", "removed package " + Narrow(family));
+                if (onUninstallFinished) onUninstallFinished(appId, target, executable);
                 return;
             }
             Log("uninstall", "package removal failed; opened Installed apps");
@@ -178,9 +179,25 @@ void UninstallApp(const std::wstring& name, const std::wstring& appId, const std
         }
         std::wstring program, arguments;
         SplitCommand(command, program, arguments);
-        HINSTANCE result = ShellExecuteW(nullptr, L"open", program.c_str(), arguments.empty() ? nullptr : arguments.c_str(), nullptr, SW_SHOWNORMAL);
+        SHELLEXECUTEINFOW sei{sizeof(sei)};
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+        sei.lpVerb = L"open";
+        sei.lpFile = program.c_str();
+        sei.lpParameters = arguments.empty() ? nullptr : arguments.c_str();
+        sei.nShow = SW_SHOWNORMAL;
+        if (!ShellExecuteExW(&sei)) {
+            OpenInstalledApps();
+            return;
+        }
         Log("uninstall", "started the uninstaller of " + Narrow(shown));
-        if (reinterpret_cast<INT_PTR>(result) <= 32) OpenInstalledApps();
+        if (sei.hProcess) {
+            for (int step = 0; step < 600; ++step) {
+                if (WaitForSingleObject(sei.hProcess, 0) != WAIT_TIMEOUT) break;
+                if (!background::Pause(500)) break;
+            }
+            CloseHandle(sei.hProcess);
+        }
+        if (onUninstallFinished) onUninstallFinished(appId, target, executable);
     });
 }
 

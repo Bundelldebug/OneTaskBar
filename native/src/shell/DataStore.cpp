@@ -391,17 +391,50 @@ bool data::SaveCatalog(const std::vector<std::pair<std::wstring, std::wstring>>&
 }
 
 namespace data {
-static bool ReconcileFolderChildren(auto& stays, Json& next, const Json& node) {
+static bool DeadFixedPath(const std::wstring& path) {
+    if (path.size() <= 3 || !iswalpha(path[0]) || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/')) return false;
+    wchar_t root[4] = {path[0], L':', L'\\', L'\0'};
+    if (GetDriveTypeW(root) != DRIVE_FIXED) return false;
+    return GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES;
+}
+
+static bool RefreshLeaf(Json& node, const AppRef& ref) {
+    bool updated = false;
+    if (!ref.name.empty() && node["Name"].String() != ref.name) {
+        node.Set("Name", Text(ref.name));
+        updated = true;
+    }
+    if (!ref.appId.empty() && node["AppID"].String() != ref.appId) {
+        node.Set("AppID", Text(ref.appId));
+        updated = true;
+    }
+    std::wstring curTarget = node["Target"].String();
+    if ((!ref.target.empty() && curTarget != ref.target) || (ref.target.empty() && DeadFixedPath(curTarget))) {
+        node.Set("Target", Text(ref.target));
+        updated = true;
+    }
+    std::wstring curExe = node["Executable"].String();
+    if ((!ref.executable.empty() && curExe != ref.executable) || (ref.executable.empty() && DeadFixedPath(curExe))) {
+        node.Set("Executable", Text(ref.executable));
+        updated = true;
+    }
+    return updated;
+}
+
+static bool ReconcileFolderChildren(auto& keepLeaf, Json& next, const Json& node) {
     if (IsFolder(node)) {
         Json children = Json::Array();
-        for (const auto& child : node["Children"].Items())
-            if (stays(child)) children.Push(child);
+        for (const auto& child : node["Children"].Items()) {
+            Json copy = child;
+            if (keepLeaf(copy)) children.Push(std::move(copy));
+        }
         if (children.Items().empty()) return true;
         Json folder = node;
         folder.Set("Children", children);
-        next.Push(folder);
-    } else if (stays(node)) {
-        next.Push(node);
+        next.Push(std::move(folder));
+    } else {
+        Json copy = node;
+        if (keepLeaf(copy)) next.Push(std::move(copy));
     }
     return false;
 }
@@ -411,25 +444,35 @@ bool data::ReconcileAppScreen(const std::vector<AppRef>& installed) {
     if (installed.empty() || !Writable()) return false;
     Json list;
     if (!Load(L"apps-layout.json", list)) return false;
+    std::map<std::wstring, const AppRef*> byKey;
     std::set<std::wstring> known, present;
-    for (const auto& app : installed) known.insert(Lowered(app.key));
+    for (const auto& app : installed) {
+        std::wstring key = Lowered(app.key);
+        known.insert(key);
+        byKey.emplace(std::move(key), &app);
+    }
     int leaves = 0;
     for (const auto& node : list.Items()) leaves += IsFolder(node) ? int(node["Children"].Items().size()) : 1;
     bool prune = int(known.size()) * 2 >= leaves;
     if (!prune) Log("data", "app list too short, nothing removed");
     bool changed = false;
-    auto stays = [&](const Json& node) {
+    auto keepLeaf = [&](Json& node) {
         std::wstring key = Lowered(node["Key"].String());
         if (prune && !known.count(key)) {
             changed = true;
             return false;
         }
-        present.insert(key);
+        if (!present.insert(key).second) {
+            changed = true;
+            return false;
+        }
+        auto found = byKey.find(key);
+        if (found != byKey.end() && RefreshLeaf(node, *found->second)) changed = true;
         return true;
     };
     Json next = Json::Array();
     for (const auto& node : list.Items()) {
-        if (ReconcileFolderChildren(stays, next, node)) continue;
+        if (ReconcileFolderChildren(keepLeaf, next, node)) continue;
     }
     for (const auto& app : installed) {
         if (!present.insert(Lowered(app.key)).second) continue;

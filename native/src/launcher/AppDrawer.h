@@ -27,6 +27,7 @@ public:
     // The screen opened (the installed apps are read again), and apps-layout.json changed under it.
     std::function<void()> opened;
     void AppsChanged();
+    void RedrawIfVisible() { if (surface.Visible()) Render(); }
     // --panel-probe: the first folder opened with its name being edited, then the tile menu of the shown tile `index`
     // (modal until the probe cancels it). False when there is no folder.
     bool ProbeFolder(bool edit);

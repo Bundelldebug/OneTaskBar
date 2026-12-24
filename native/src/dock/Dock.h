@@ -133,6 +133,8 @@ public:
     std::function<void(bool shown)> shownChanged;
     // Replace mode: the shell reports a fullscreen window coming or going.
     std::function<void(bool fullscreen)> fullscreenChanged;
+    // Cached app icons were marked stale after shell/update changes.
+    std::function<void()> iconsChanged;
     // Hover, RunningDots, Seconds and NotificationBadge of settings.json, read again.
     void ApplySettings();
     // Whether the dock reserves its band (MaximizedBehindDock lets windows go behind it).

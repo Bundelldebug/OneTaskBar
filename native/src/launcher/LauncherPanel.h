@@ -208,7 +208,9 @@ protected:
 
 private:
     static constexpr UINT_PTR kArtworkTimer = 0x4F544249;
+    static constexpr UINT_PTR kIconRetryTimer = 0x4F54424A;
     bool artworkPending = false;
+    bool iconRetryPending = false;
     static constexpr UINT_PTR kDrawingTimer = 0x4F544252;
     void DeferDrawingRetirement();
     void RetireDrawing();

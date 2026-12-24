@@ -13,6 +13,10 @@
 #include "core/Log.h"
 #include "PanelProbe.h"
 
+#include <shlobj.h>
+#include <shobjidl.h>
+
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -222,6 +226,155 @@ static void CheckUnthemed(Json& fixture, auto& record, auto& context, const wcha
     Icons::Clear();
 }
 
+static bool WriteSolidIco(const std::wstring& path, BYTE b, BYTE g, BYTE r, ULONGLONG bumpSeconds = 0) {
+    const DWORD size = 32;
+    const DWORD xorBytes = size * size * 4;
+    const DWORD andBytes = (size / 8) * size;
+    const DWORD imgSize = 40 + xorBytes + andBytes;
+    std::vector<BYTE> data(22 + imgSize, 0);
+    // ICONDIR
+    data[2] = 1;
+    data[4] = 1;
+    // ICONDIRENTRY
+    data[6] = BYTE(size);
+    data[7] = BYTE(size);
+    WORD planes = 1, bpp = 32;
+    std::memcpy(data.data() + 10, &planes, 2);
+    std::memcpy(data.data() + 12, &bpp, 2);
+    std::memcpy(data.data() + 14, &imgSize, 4);
+    DWORD offset = 22;
+    std::memcpy(data.data() + 18, &offset, 4);
+    // BITMAPINFOHEADER
+    DWORD headerSize = 40, height = size * 2;
+    std::memcpy(data.data() + 22, &headerSize, 4);
+    std::memcpy(data.data() + 26, &size, 4);
+    std::memcpy(data.data() + 30, &height, 4);
+    std::memcpy(data.data() + 34, &planes, 2);
+    std::memcpy(data.data() + 36, &bpp, 2);
+    BYTE* px = data.data() + 62;
+    for (DWORD i = 0; i < size * size; ++i) {
+        px[i * 4 + 0] = b;
+        px[i * 4 + 1] = g;
+        px[i * 4 + 2] = r;
+        px[i * 4 + 3] = 255;
+    }
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    BOOL ok = WriteFile(file, data.data(), DWORD(data.size()), &written, nullptr) && written == data.size();
+    if (ok && bumpSeconds > 0) {
+        FILETIME ft{};
+        GetSystemTimeAsFileTime(&ft);
+        ULARGE_INTEGER uli{};
+        uli.LowPart = ft.dwLowDateTime;
+        uli.HighPart = ft.dwHighDateTime;
+        uli.QuadPart += bumpSeconds * 10000000ULL;
+        ft.dwLowDateTime = uli.LowPart;
+        ft.dwHighDateTime = uli.HighPart;
+        SetFileTime(file, nullptr, nullptr, &ft);
+    }
+    CloseHandle(file);
+    return ok != FALSE;
+}
+
+static bool CreateShortcutWithIcon(const std::wstring& lnkPath, const std::wstring& targetExe, const std::wstring& icoPath) {
+    Com<IShellLinkW> link;
+    Com<IPersistFile> persist;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IShellLinkW), link.PutVoid())) ||
+        FAILED(link->SetPath(targetExe.c_str())) ||
+        FAILED(link->SetIconLocation(icoPath.c_str(), 0)) ||
+        FAILED(link->QueryInterface(__uuidof(IPersistFile), persist.PutVoid())) ||
+        FAILED(persist->Save(lnkPath.c_str(), TRUE)))
+        return false;
+    return true;
+}
+
+static bool IsRedCenter(ID2D1Bitmap* bitmap) {
+    auto px = Pixels(bitmap, 48);
+    size_t mid = (24 * 48 + 24) * 4;
+    return px.size() > mid + 3 && px[mid + 2] > px[mid] + 80;
+}
+
+static bool IsBlueCenter(ID2D1Bitmap* bitmap) {
+    auto px = Pixels(bitmap, 48);
+    size_t mid = (24 * 48 + 24) * 4;
+    return px.size() > mid + 3 && px[mid] > px[mid + 2] + 80;
+}
+
+static void CheckUpdatedIconsAndShortcuts(auto& record, auto& context, const wchar_t* executable) {
+    const std::wstring icoPath = LegacyDataFolder() + L"\\native-update-icon-fixture.ico";
+    const std::wstring lnkPath = LegacyDataFolder() + L"\\native-shortcut-icon-fixture.lnk";
+    const std::wstring fastLatePath = LegacyDataFolder() + L"\\native-fast-late-fixture.exe";
+    HWND target = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    auto waitReady = [&] {
+        MSG message{};
+        const auto until = GetTickCount64() + 4000;
+        while (GetTickCount64() < until) {
+            if (PeekMessageW(&message, target, Icons::kReady, Icons::kReady, PM_REMOVE)) return true;
+            Sleep(5);
+        }
+        return false;
+    };
+    bool wroteRed = WriteSolidIco(icoPath, 20, 20, 235);
+    auto initial = Hold(wroteRed ? Icons::Get(context.Get(), icoPath, 48, L"fixture:ico-update", false) : nullptr);
+    bool wasRed = initial && IsRedCenter(initial.Get());
+    bool wroteBlue = WriteSolidIco(icoPath, 235, 40, 20, 2);
+    bool marked = Icons::MarkAppIconsStale();
+    auto duringReload = Hold(target ? Icons::Get(context.Get(), icoPath, 48, L"fixture:ico-update", false, target) : nullptr);
+    bool keptOld = duringReload && IsRedCenter(duringReload.Get());
+    bool readyArrived = target && waitReady();
+    auto updated = Hold(readyArrived ? Icons::Get(context.Get(), icoPath, 48, L"fixture:ico-update", false, target) : nullptr);
+    record(L"Updated .ico keeps old pixels during async reload and switches without Clear()",
+           wroteRed && wasRed && wroteBlue && marked && keptOld && readyArrived && updated && IsBlueCenter(updated.Get()));
+
+    // Verify icon_loader::Invalidate drops a stale prefetched bitmap in ready.
+    bool wroteGreen = WriteSolidIco(icoPath, 30, 220, 30, 4);
+    icon_loader::Prefetch(icoPath, 64);
+    Pump(400);
+    bool wroteBlueAgain = WriteSolidIco(icoPath, 235, 40, 20, 6);
+    icon_loader::Invalidate(icoPath);
+    icon_loader::DecodedIcon reloadedPrefetch;
+    bool prefetchedAfterInvalidate = icon_loader::Take(icoPath, 64, false, target, reloadedPrefetch);
+    if (!prefetchedAfterInvalidate && waitReady())
+        prefetchedAfterInvalidate = icon_loader::Take(icoPath, 64, false, target, reloadedPrefetch);
+    bool invalidDropOk = wroteGreen && wroteBlueAgain && prefetchedAfterInvalidate && reloadedPrefetch.bitmap;
+    if (invalidDropOk) {
+        auto px = std::vector<BYTE>(4);
+        BYTE bgr[4]{};
+        WICRect one{16, 16, 1, 1};
+        Com<IWICFormatConverter> conv;
+        if (SUCCEEDED(Graphics::Instance().Wic()->CreateFormatConverter(conv.Put())) &&
+            SUCCEEDED(conv->Initialize(reloadedPrefetch.bitmap.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) &&
+            SUCCEEDED(conv->CopyPixels(&one, 4, 4, bgr)))
+            invalidDropOk = bgr[0] > bgr[2] + 80;
+        else
+            invalidDropOk = false;
+    }
+    record(L"icon_loader::Invalidate drops stale prefetched bitmap", invalidDropOk);
+
+    // Shortcut icon resolution must decode the .ico directly, not the target .exe's icon.
+    bool shortcutCreated = CreateShortcutWithIcon(lnkPath, executable, icoPath);
+    auto shortcutIcon = Hold(shortcutCreated ? Icons::Get(context.Get(), lnkPath, 48, L"fixture:lnk-direct", false) : nullptr);
+    record(L"Shortcut loads its .ico icon directly instead of target executable icon",
+           shortcutCreated && shortcutIcon && IsBlueCenter(shortcutIcon.Get()));
+
+    // InvalidateSource clears miss backoff immediately so a newly created icon loads right away.
+    DeleteFileW(fastLatePath.c_str());
+    bool missFirst = Icons::Get(context.Get(), fastLatePath, 48) == nullptr;
+    bool copiedLate = CopyFileW(executable, fastLatePath.c_str(), FALSE);
+    Icons::InvalidateSource(fastLatePath);
+    bool loadedImmediately = copiedLate && Icons::Get(context.Get(), fastLatePath, 48) != nullptr;
+    record(L"InvalidateSource resets miss backoff immediately", missFirst && loadedImmediately);
+
+    if (target) {
+        icon_loader::Forget(target);
+        DestroyWindow(target);
+    }
+    DeleteFileW(icoPath.c_str());
+    DeleteFileW(lnkPath.c_str());
+    DeleteFileW(fastLatePath.c_str());
+}
+
 static void CheckAppIdentity(Json& fixture, auto& record, auto& context) {
     Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, context.Put());
     std::wstring latePath = LegacyDataFolder() + L"\\native-late-icon-fixture.exe";
@@ -240,6 +393,7 @@ static void CheckAppIdentity(Json& fixture, auto& record, auto& context) {
         CheckUnthemed(fixture, record, context, executable, red);
         CheckIconCorners(record, context);
         CheckMissingIcon(record, context, latePath, executable, red, blue);
+        CheckUpdatedIconsAndShortcuts(record, context, executable);
         Icons::Clear();
         auto oldest = Hold(Icons::Get(context.Get(), executable, 48, L"fixture:cold"));
         Sleep(20);

@@ -313,6 +313,11 @@ void DockDisplays::ApplySettings() {
         entry.media->Reload();
     }
 }
+void DockDisplays::RefreshIcons() {
+    for (auto& entry : others) {
+        if (entry.dock) entry.dock->Refresh();
+    }
+}
 void DockDisplays::RefreshWindows() {
     if (others.empty() && !primary.localWindowsOnly)
         return;

@@ -122,7 +122,17 @@ bool SearchPanel::Back() {
     return false;
 }
 
+void SearchPanel::AppsChanged() {
+    if (!surface.Visible()) return;
+    catalog = LoadCatalog();
+    recent::Prepare(catalog, ListAppWindows());
+    Rebuild();
+    Render();
+    ResizeToResults();
+}
+
 void SearchPanel::Load() {
+    if (opened) opened();
     catalog = LoadCatalog();
     recent::Prepare(catalog, ListAppWindows());
     field.Clear();

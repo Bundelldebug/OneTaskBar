@@ -33,7 +33,7 @@ inline Com<IWICBitmap> DecodeIconResource(IWICImagingFactory* wic, const BYTE* d
     return bitmap;
 }
 
-inline Com<IWICBitmap> ExecutableIcon(IWICImagingFactory* wic, const std::wstring& path, int pixels) {
+inline Com<IWICBitmap> ExecutableIcon(IWICImagingFactory* wic, const std::wstring& path, int pixels, int iconIndex = 0) {
     if (!wic || path.size() < 3 || path[1] != L':' || path[2] != L'\\') return {};
     struct Mapping {
         HMODULE module;
@@ -41,10 +41,24 @@ inline Com<IWICBitmap> ExecutableIcon(IWICImagingFactory* wic, const std::wstrin
     } file{LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE)};
     if (!file.module) return {};
     HRSRC group = nullptr;
-    EnumResourceNamesW(file.module, RT_GROUP_ICON, [](HMODULE module, LPCWSTR type, LPWSTR name, LONG_PTR data) -> BOOL {
-        *reinterpret_cast<HRSRC*>(data) = FindResourceW(module, name, type);
-        return FALSE;
-    }, reinterpret_cast<LONG_PTR>(&group));
+    if (iconIndex < 0) {
+        group = FindResourceW(file.module, MAKEINTRESOURCEW(-iconIndex), RT_GROUP_ICON);
+    } else {
+        struct Pick {
+            int wanted;
+            int seen;
+            HRSRC group;
+        } pick{iconIndex, 0, nullptr};
+        EnumResourceNamesW(file.module, RT_GROUP_ICON, [](HMODULE module, LPCWSTR type, LPWSTR name, LONG_PTR data) -> BOOL {
+            auto* into = reinterpret_cast<Pick*>(data);
+            if (into->seen++ == into->wanted) {
+                into->group = FindResourceW(module, name, type);
+                return FALSE;
+            }
+            return TRUE;
+        }, reinterpret_cast<LONG_PTR>(&pick));
+        group = pick.group;
+    }
     if (!group) return {};
     auto bytes = [&](HRSRC res) {
         return static_cast<const BYTE*>(LockResource(LoadResource(file.module, res)));

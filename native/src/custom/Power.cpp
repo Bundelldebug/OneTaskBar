@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <string>
@@ -26,8 +27,10 @@ namespace {
 DEFINE_GUID(kBatteryClass, 0x72631e54, 0x78a4, 0x11d0, 0xbc, 0xf7, 0x00, 0xaa, 0x00, 0xb7, 0xb3, 0x2a);
 
 std::mutex gate;
-std::thread flowWorker, sensorWorker;
+std::condition_variable powerWake;
+std::thread powerWorker;
 bool stopping = false;
+bool flowPending = false, sensorsPending = false;
 std::wstring batteryPath;
 double flowCached = NAN;
 ULONGLONG flowUntil = 0;
@@ -302,48 +305,69 @@ void ReloadPower(const Json& s) {
     power.transitionMs = std::clamp(int(s["ChargeTransitionMs"].Number(1000)), 200, 2000);
 }
 
-std::atomic<bool> flowBusy{false};
-double BatteryFlow() {
-    // The device is opened and read on a worker every 3 s; the caller (the dock's thread) only takes the last value.
-    std::lock_guard<std::mutex> lock(gate);
-    ULONGLONG now = GetTickCount64();
-    if (!stopping && now >= flowUntil && !flowBusy.exchange(true)) {
-        flowUntil = now + 3000;
-        if (flowWorker.joinable()) flowWorker.join();
-        flowWorker = std::thread([] {
+void RunPowerWorker() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    for (;;) {
+        bool doFlow = false, doSensors = false;
+        {
+            std::unique_lock<std::mutex> lock(gate);
+            powerWake.wait(lock, [] { return stopping || flowPending || sensorsPending; });
+            if (stopping) break;
+            doFlow = flowPending;
+            doSensors = sensorsPending;
+            flowPending = sensorsPending = false;
+        }
+        if (doFlow) {
             double value = QueryFlow();
-            {
-                std::lock_guard<std::mutex> inner(gate);
-                flowCached = value;
-            }
-            flowBusy = false;
-        });
+            std::lock_guard<std::mutex> inner(gate);
+            flowCached = value;
+        }
+        if (doSensors) {
+            WorkSpan span("power sensors");
+            double meter = ReadMeter(), gpu = ReadNvidia();
+            std::lock_guard<std::mutex> inner(gate);
+            meterWatts = meter;
+            gpuWatts = gpu;
+        }
     }
+}
+
+void EnsurePowerWorkerLocked() {
+    if (!powerWorker.joinable()) powerWorker = std::thread(RunPowerWorker);
+}
+
+double BatteryFlow() {
+    // The device is opened and read on a persistent worker every 3 s; the caller (the dock's thread) only takes the last value.
+    bool wake = false;
+    {
+        std::lock_guard<std::mutex> lock(gate);
+        ULONGLONG now = GetTickCount64();
+        if (!stopping && now >= flowUntil) {
+            flowUntil = now + 3000;
+            flowPending = true;
+            EnsurePowerWorkerLocked();
+            wake = true;
+        }
+    }
+    if (wake) powerWake.notify_one();
     return flowAverage.Read(flowCached);
 }
 
 namespace {
 // What the whole PC draws now: the Energy Meter sensor when there is one, else CPU load and the NVIDIA card's reading scaled
-// by `maximum` (sensors read on a worker every 3 s).
+// by `maximum` (sensors read on a persistent worker every 3 s).
 double SystemDraw(int maximum) {
     double composed;
+    bool wake = false;
     {
         std::lock_guard<std::mutex> lock(gate);
         UpdateLoad();
         ULONGLONG now = GetTickCount64();
-        if (!stopping && now >= sensorsUntil && !busy.exchange(true)) {
+        if (!stopping && now >= sensorsUntil) {
             sensorsUntil = now + 3000;
-            if (sensorWorker.joinable()) sensorWorker.join();
-            sensorWorker = std::thread([] {
-                WorkSpan span("power sensors");
-                double meter = ReadMeter(), gpu = ReadNvidia();
-                {
-                    std::lock_guard<std::mutex> inner(gate);
-                    meterWatts = meter;
-                    gpuWatts = gpu;
-                }
-                busy = false;
-            });
+            sensorsPending = true;
+            EnsurePowerWorkerLocked();
+            wake = true;
         }
         if (meterWatts > 0) composed = meterWatts;
         else {
@@ -352,6 +376,7 @@ double SystemDraw(int maximum) {
             composed = cpu + gpu;
         }
     }
+    if (wake) powerWake.notify_one();
     return drawAverage.Read(composed, maximum);
 }
 }  // namespace
@@ -399,8 +424,11 @@ void StopPower() {
         std::lock_guard<std::mutex> lock(gate);
         stopping = true;
     }
-    if (flowWorker.joinable()) flowWorker.join();
-    if (sensorWorker.joinable()) sensorWorker.join();
+    powerWake.notify_all();
+    if (powerWorker.joinable()) powerWorker.join();
+    std::lock_guard<std::mutex> lock(gate);
+    stopping = false;
+    flowPending = sensorsPending = false;
 }
 
 std::wstring PowerText(double watts) {

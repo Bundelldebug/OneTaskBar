@@ -1068,7 +1068,57 @@ int ProbeApps() {
     CopyFileW((LegacyDataFolder() + L"\\apps-layout.json").c_str(), (LegacyDataFolder() + L"\\apps-layout.grouped.json").c_str(), FALSE);
     step("auto off", data::ApplyGroups(L"folder:auto:", kind, false, 3));
     step("windows off", data::ApplyGroups(L"folder:windows:", windows, false, 1));
-    return 0;
+
+    // Verify LiveTarget and ReconcileAppScreen pruning/dedup/field-refresh on isolated data.
+    wchar_t selfExe[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, selfExe, MAX_PATH);
+    bool ok = true;
+    auto check = [&](const char* label, bool value) {
+        Log("apps-test", std::string(label) + (value ? ": pass" : ": FAIL"));
+        if (!value) ok = false;
+    };
+    const std::wstring deadExe = LegacyDataFolder() + L"\\definitely-missing-app-1a8.exe";
+    check("LiveTarget existing", catalog::LiveTarget(selfExe));
+    check("LiveTarget missing fixed", !catalog::LiveTarget(deadExe));
+    check("LiveTarget non-local", catalog::LiveTarget(L"shell:AppsFolder\\Some.App!App"));
+
+    Json fixture = Json::Array();
+    auto makeRow = [](const std::wstring& k, const std::wstring& n, const std::wstring& t) {
+        Json r = Json::Object();
+        r.Set("Key", Json::Of(k));
+        r.Set("Name", Json::Of(n));
+        r.Set("AppID", Json::Of(k));
+        r.Set("Target", t.empty() ? Json() : Json::Of(t));
+        r.Set("Executable", t.empty() ? Json() : Json::Of(t));
+        return r;
+    };
+    Json folder = Json::Object();
+    folder.Set("Key", Json::Of(L"folder:dead-only"));
+    folder.Set("Name", Json::Of(L"DeadFolder"));
+    Json children = Json::Array();
+    children.Push(makeRow(L"deleted.app", L"Deleted", deadExe));
+    folder.Set("Children", std::move(children));
+    fixture.Push(std::move(folder));
+    fixture.Push(makeRow(L"kept.app", L"OldName", deadExe));
+    fixture.Push(makeRow(L"KEPT.APP", L"Duplicate", deadExe));
+    fixture.Push(makeRow(L"other.app", L"Other", selfExe));
+    check("fixture layout saved", data::Save(L"apps-layout.json", fixture));
+    std::vector<data::AppRef> live{
+        {L"kept.app", L"NewName", L"kept.app", selfExe, selfExe},
+        {L"other.app", L"Other", L"other.app", selfExe, selfExe},
+    };
+    check("reconcile prunes and refreshes", data::ReconcileAppScreen(live));
+    Json after = Json::ReadFile(LegacyDataFolder() + L"\\apps-layout.json");
+    const auto& items = after.Items();
+    bool shapeOk = items.size() == 2 &&
+                   items[0]["Key"].String() == L"kept.app" &&
+                   items[0]["Name"].String() == L"NewName" &&
+                   items[0]["Target"].String() == selfExe &&
+                   items[0]["Executable"].String() == selfExe &&
+                   items[1]["Key"].String() == L"other.app";
+    check("reconcile removed dead folder, deduped, refreshed fields", shapeOk);
+    check("reconcile idempotent", !data::ReconcileAppScreen(live));
+    return ok ? 0 : 1;
 }
 
 // --update-check: asks GitHub for the newest release, stable and beta, and logs the lines the window would show.

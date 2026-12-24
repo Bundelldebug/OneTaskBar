@@ -33,6 +33,7 @@
 #include "shell/OutsideRun.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
+#include "ui/DockLook.h"
 #include "ui/Draw.h"
 #include "system/NotificationActivation.h"
 #include "system/NotificationCenterRoute.h"
@@ -445,6 +446,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             custom::StopLive();
             custom::StopInputIndicator();
             custom::StopPower();
+            dock_look::StopSampler();
         }
     } liveShutdown;
     std::wstring arguments = commandLine ? commandLine : L"";

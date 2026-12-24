@@ -28,6 +28,9 @@ public:
     std::function<void(const RECT&)> finderFootprint;
     std::function<void(ID2D1DeviceContext*,D2D1_RECT_F,float)> paintFinder;
     void SetAppScreen(std::function<void()> action) { appScreen = std::move(action); }
+    std::function<void()> opened;
+    void AppsChanged();
+    void RedrawIfVisible() { if (surface.Visible()) Render(); }
     std::function<RECT()> sourceBounds;
     // Actual compact slot in screen pixels. Empty when the optional companion band is hidden.
     std::function<RECT()> companionBounds;

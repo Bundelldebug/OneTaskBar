@@ -84,23 +84,55 @@ std::wstring ReadLabel() {
 namespace {
 std::mutex labelGate;
 std::wstring shared = L"A";
+HWND notifyTarget = nullptr;
+UINT notifyMessage = 0;
 std::atomic<bool> started{false};
 std::thread labelWorker;
 std::condition_variable labelWake;
 bool stopping = false;
 }  // namespace
 
-// The IME is asked from a worker every 250 ms (SendMessageTimeout can wait on a busy app), so the dock's thread only
-// reads the last answer and never waits.
+void WatchInputLabel(HWND target, UINT message) {
+    std::lock_guard<std::mutex> lock(labelGate);
+    notifyTarget = target;
+    notifyMessage = message;
+}
+
+// The IME is asked from a worker (250 ms active, 500 ms idle; gated by foreground window/last input time),
+// so the dock's thread never polls or waits on a busy app.
 std::wstring InputLabel() {
     if (!started.exchange(true)) {
         stopping = false;
         labelWorker = std::thread([] {
+            HWND lastWindow = nullptr;
+            DWORD lastInputTime = 0;
+            ULONGLONG lastReadAt = 0;
             for (;;) {
-                std::wstring next = ReadLabel();
+                HWND window = GetForegroundWindow();
+                LASTINPUTINFO lii{sizeof(lii)};
+                const bool haveInput = GetLastInputInfo(&lii) != FALSE;
+                const ULONGLONG now = GetTickCount64();
+                const bool activeInput = haveInput && (GetTickCount() - lii.dwTime < 3000);
+                const bool needRead = !lastReadAt || window != lastWindow ||
+                                      (haveInput && lii.dwTime != lastInputTime) ||
+                                      now - lastReadAt >= 2000;
+                HWND postTarget = nullptr;
+                UINT postMessage = 0;
+                if (needRead) {
+                    lastWindow = window;
+                    if (haveInput) lastInputTime = lii.dwTime;
+                    lastReadAt = now;
+                    std::wstring next = ReadLabel();
+                    std::lock_guard<std::mutex> lock(labelGate);
+                    if (next != shared) {
+                        shared = std::move(next);
+                        postTarget = notifyTarget;
+                        postMessage = notifyMessage;
+                    }
+                }
+                if (postTarget && postMessage) PostMessageW(postTarget, postMessage, 0, 0);
                 std::unique_lock<std::mutex> lock(labelGate);
-                shared = std::move(next);
-                if (labelWake.wait_for(lock, std::chrono::milliseconds(250), [] { return stopping; })) break;
+                if (labelWake.wait_for(lock, std::chrono::milliseconds(activeInput ? 250 : 500), [] { return stopping; })) break;
             }
         });
     }
@@ -112,6 +144,8 @@ void StopInputIndicator() {
     {
         std::lock_guard<std::mutex> lock(labelGate);
         stopping = true;
+        notifyTarget = nullptr;
+        notifyMessage = 0;
     }
     labelWake.notify_all();
     if (labelWorker.joinable()) labelWorker.join();

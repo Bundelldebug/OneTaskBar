@@ -1,5 +1,17 @@
 # Validation
 
+## Native 10.0.0 A1A8 release, 2026-12-24
+
+Final executable SHA256 `64550864158A1668C33E47D562FAD9698701FB52DC569E9380EC559ECDC30FC0` (base `73e79f4`, release commit recorded after push).
+- Isolated probes: 7/7 passed on initial A1A8 (`891724D6...`, `.qa-data/a1a8-verify-20261224-125249/`), 16/16 passed on first optimized build (`5AFB2519...`, `.qa-data/a1a8-opt-20261224-130131/`), and 8/8 affected probes passed on final build (`64550864...`, `.qa-data/a1a8-final-20261224-131245/`: `icons`, `apps`, `live-cards`, `thread-lifetime`, `dock-power`, `power-cadence`, `reference-ui` UI 95/100). `icons.json` passed 29/29 including updated `.ico` reload without `Clear()`, `icon_loader::Invalidate`, direct `.lnk` `.ico` decode, and immediate `InvalidateSource` backoff reset. `apps` filtered 1 real orphaned shortcut on this PC (`237 read, 238 in apps.json, 1 gone`).
+- Back-to-back A/B runtime (UI 95, 30 s, main + guard, `.qa-data/a1a8-final-ab-20261224-131315/` and `.qa-data/a1a8-used-prof-20261224-131915/`):
+  - `Fresh` (0 fps): A1A7 `0.0837%` CPU, WS `182.69` / PWS `83.55` / Private `177.36 MiB`; final A1A8 `0.0547%` CPU (`-34.6%`), WS `178.07` / PWS `81.33` / Private `178.10 MiB`.
+  - `Used` (60.1 fps, unprofiled single samples): A1A7 `0.3350%` CPU, WS `221.72` / PWS `97.57` / Private `205.99 MiB`; final A1A8 `0.5926%` CPU (outlier retained), WS `220.99` / PWS `96.65` / Private `205.54 MiB`.
+  - `Used` (60.1 fps, `ONETASKBAR_LOOP_PROFILE` back-to-back): A1A7 `0.2056%` CPU (`mic & camera` `116` Mcycles / 29x, `assistants` `340`, `claude` `276`, `Dock::SampleInk` `1 ms`); final A1A8 `0.1874%` CPU (`-8.9%`, `mic & camera` `50` Mcycles / 15x `-56.9%`, `assistants` `311`, `claude` `249`, `Dock::SampleInk` `0 ms`).
+- Installed 20 s sample (`.qa-data/runtime-9b17f852fee6485f990b3875d8aafc05.json`, PIDs `38720, 42748`, `.qa-data/a1a8-apply-final-20261224-132328/`): `0.0867%` CPU, WS `185.44` / PWS `80.72` / Private `174.06 MiB` (pre-optimization A1A8 `0.5808%`, `4.45 fps`, WS `210.89` / Private `207.01 MiB`, `.qa-data/runtime-537c61be71694dab85cbcf8f3e7c9b1c.json`).
+- Package (`.qa-data/release-10.0.0-A1A8-20261224-132328/`, `verification.json` passed, 16 files, `NotSigned`): Setup `35BC40C8A01B77636C4977C4CCE568F7EB3538E3E15947BDE1223224F9669922`, ZIP `2E459BE02EBA51435DF1450B17ED035B8BA8D8CEAEA4487D6F991DDAA5C42880`.
+- Not run: physical battery power, multiple displays, real Store/Electron/desktop install/uninstall/update cycles, full `Test-NativeSession` panel capture matrix, `activation`, `clock-inspect`.
+
 ## Native 10.0.0 A1A7 release, 2026-12-23
 
 Source bf6161e, SHA256 5702478389A111FBB3C0135E58E29E337CACBBE3CB726D0179B8C6F020D578D5. Private reports in `.qa-data/a21`.

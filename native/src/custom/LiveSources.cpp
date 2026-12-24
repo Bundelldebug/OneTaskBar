@@ -212,6 +212,9 @@ bool IsSystemNoiseProcess(const std::wstring& app) {
 }
 
 void InUse(const wchar_t* capability, std::vector<Use>& found) {
+    FILETIME nowFt{};
+    GetSystemTimeAsFileTime(&nowFt);
+    const ULONGLONG nowTicks = (ULONGLONG(nowFt.dwHighDateTime) << 32) | nowFt.dwLowDateTime;
     std::wstring root = std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\") + capability;
     auto look = [&](HKEY parent, const std::wstring& path, bool exePaths) {
         HKEY key = nullptr;
@@ -221,22 +224,20 @@ void InUse(const wchar_t* capability, std::vector<Use>& found) {
             DWORD length = 512;
             if (RegEnumKeyExW(key, index, name, &length, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
             if (!exePaths && _wcsicmp(name, L"NonPackaged") == 0) continue;
-            ULONGLONG start = 0, stop = 0;
-            DWORD size = sizeof(start);
+            // Check Stop first: almost every subkey is already stopped, avoiding the second registry lookup.
+            ULONGLONG stop = 0, start = 0;
+            DWORD size = sizeof(stop);
+            if (RegGetValueW(key, name, L"LastUsedTimeStop", RRF_RT_REG_QWORD, nullptr, &stop, &size) != ERROR_SUCCESS || stop != 0)
+                continue;
+            size = sizeof(start);
             RegGetValueW(key, name, L"LastUsedTimeStart", RRF_RT_REG_QWORD, nullptr, &start, &size);
-            size = sizeof(stop);
-            LSTATUS has = RegGetValueW(key, name, L"LastUsedTimeStop", RRF_RT_REG_QWORD, nullptr, &stop, &size);
-            if (start && has == ERROR_SUCCESS && stop == 0) {
-                std::wstring app = name;
-                if (exePaths) std::replace(app.begin(), app.end(), L'#', L'\\');
-                // Filter out background system processes and stale (>12h) orphaned Windows consent records.
-                if (IsSystemNoiseProcess(app)) continue;
-                FILETIME nowFt{};
-                GetSystemTimeAsFileTime(&nowFt);
-                ULONGLONG nowTicks = (ULONGLONG(nowFt.dwHighDateTime) << 32) | nowFt.dwLowDateTime;
-                if (nowTicks > start && double(nowTicks - start) / 1e7 > 12.0 * 3600.0) continue;
-                found.push_back(Use{app, start});
-            }
+            if (!start) continue;
+            std::wstring app = name;
+            if (exePaths) std::replace(app.begin(), app.end(), L'#', L'\\');
+            // Filter out background system processes and stale (>12h) orphaned Windows consent records.
+            if (IsSystemNoiseProcess(app)) continue;
+            if (nowTicks > start && double(nowTicks - start) / 1e7 > 12.0 * 3600.0) continue;
+            found.push_back(Use{app, start});
         }
         RegCloseKey(key);
     };
@@ -300,14 +301,17 @@ static void InspectCaptureSession(auto& found, auto& firstSeen, auto& now, auto&
 // the programs recording sound right now, from the audio devices themselves (an active capture session
 // on any recording device) — the consent record above is not always written (Discord's voice was not, here). A
 // program first seen recording is given the time it was first seen.
-void Capturing(std::vector<Use>& found) {
+void Capturing(std::vector<Use>& found, Com<IMMDeviceEnumerator>& devices) {
     static std::map<std::wstring, ULONGLONG> firstSeen;
     std::set<std::wstring> now;
-    Com<IMMDeviceEnumerator> devices;
-    Com<IMMDeviceCollection> collection;
-    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IMMDeviceEnumerator), devices.PutVoid())) ||
-        FAILED(devices->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, collection.Put())))
+    if (!devices &&
+        FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IMMDeviceEnumerator), devices.PutVoid())))
         return;
+    Com<IMMDeviceCollection> collection;
+    if (FAILED(devices->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, collection.Put()))) {
+        devices.Reset();
+        return;
+    }
     UINT count = 0;
     collection->GetCount(&count);
     for (UINT i = 0; i < count && i < 16; ++i) {
@@ -334,10 +338,16 @@ struct Download {
 
 static std::vector<Download> ReadDownloadEntry(auto& found) {
     // A download the browser has not written down yet: a .crdownload being written in Downloads.
-    PWSTR downloads = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &downloads))) {
+    static std::wstring folder;
+    if (folder.empty()) {
+        PWSTR downloads = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &downloads)) && downloads) {
+            folder = downloads;
+            CoTaskMemFree(downloads);
+        }
+    }
+    if (!folder.empty()) {
         WIN32_FIND_DATAW entry{};
-        std::wstring folder = downloads;
         HANDLE search = FindFirstFileW((folder + L"\\*.crdownload").c_str(), &entry);
         if (search != INVALID_HANDLE_VALUE) {
             FILETIME now{};
@@ -364,7 +374,6 @@ static std::vector<Download> ReadDownloadEntry(auto& found) {
             FindClose(search);
         }
     }
-    CoTaskMemFree(downloads);
     return found;
 }
 
@@ -1376,12 +1385,12 @@ static void CollectClaudeActivity(HRESULT& init, auto& automation, ULONGLONG& la
     }
 }
 
-static void ReadCaptureDevices(Json& settings, auto& mic, auto& cam) {
+static void ReadCaptureDevices(Json& settings, auto& mic, auto& cam, Com<IMMDeviceEnumerator>& devices) {
     WorkSpan span("microphone and camera");
     if (Wanted(settings, "LiveCall") || Wanted(settings, "LivePhone") || Wanted(settings, "LivePrivacy")) {
         InUse(L"microphone", mic);
         InUse(L"webcam", cam);
-        Capturing(mic);
+        Capturing(mic, devices);
     }
 }
 
@@ -1399,25 +1408,65 @@ static void CollectLiveItems(bool& acKnown, bool& wasAc, ULONGLONG& chargeShown,
     PublishChanges(signature, items);
 }
 
+static const Json& CachedLiveSettings() {
+    static std::wstring lastPath;
+    static FILETIME lastWrite{};
+    static DWORD lastSize = 0;
+    static bool loaded = false;
+    static Json cached;
+    const std::wstring path = LegacyDataFolder() + L"\\settings.json";
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
+        if (!loaded || lastPath != path || lastSize != 0) {
+            lastPath = path;
+            lastWrite = {};
+            lastSize = 0;
+            cached = Json();
+            loaded = true;
+        }
+        return cached;
+    }
+    if (!loaded || lastPath != path || lastSize != data.nFileSizeLow ||
+        CompareFileTime(&lastWrite, &data.ftLastWriteTime) != 0) {
+        lastPath = path;
+        lastWrite = data.ftLastWriteTime;
+        lastSize = data.nFileSizeLow;
+        cached = Json::ReadFile(path);
+        loaded = true;
+    }
+    return cached;
+}
+
 static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& speeds, bool& acKnown, bool& wasAc,
     ULONGLONG& lastClaude, ULONGLONG& claudeSince, ULONGLONG& lastDownloads, ULONGLONG& chargeShown, bool& claudeAnswering) {
     std::wstring claudeTitle;
     AppWindow claudeOwner;
     std::vector<Download> downloads;
     std::wstring signature;
+    std::vector<Use> mic, cam;
+    ULONGLONG lastCapture = 0;
+    Com<IMMDeviceEnumerator> captureDevices;
     for (;;) {
+        SYSTEM_POWER_STATUS sps{};
+        const bool onBattery = GetSystemPowerStatus(&sps) && sps.ACLineStatus == 0;
+        const int waitMs = (onBattery && signature.empty()) ? 2000 : 1000;
         {
             std::unique_lock<std::mutex> lock(gate);
-            wake.wait_for(lock, std::chrono::milliseconds(1000), [] { return stopping; });
+            wake.wait_for(lock, std::chrono::milliseconds(waitMs), [] { return stopping; });
             if (stopping) break;
         }
         ULONGLONG now = GetTickCount64();
-        Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+        Json settings = CachedLiveSettings();
         std::vector<Item> items;
 
         // Microphone / camera, and Discord's call from its microphone.
-        std::vector<Use> mic, cam;
-        ReadCaptureDevices(settings, mic, cam);
+        const ULONGLONG captureEvery = (mic.empty() && cam.empty()) ? 2000 : 1000;
+        if (!lastCapture || now - lastCapture >= captureEvery) {
+            lastCapture = now;
+            mic.clear();
+            cam.clear();
+            ReadCaptureDevices(settings, mic, cam, captureDevices);
+        }
         bool call = false;
         RememberMicrophoneUse(mic);
         AddCallActivity(settings, items, mic, call);
@@ -1435,6 +1484,7 @@ static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& 
 
         CollectLiveItems(acKnown, wasAc, chargeShown, signature, now, settings, items);
     }
+    captureDevices.Reset();
     claudeStopKey = {};
     automation = {};
     if (SUCCEEDED(init)) CoUninitialize();

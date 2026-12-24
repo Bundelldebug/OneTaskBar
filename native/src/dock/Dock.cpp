@@ -16,12 +16,15 @@
 #include <windowsx.h>
 
 #include <algorithm>
-#include <cstdio>
 #include <array>
-#include <functional>
-#include <thread>
+#include <condition_variable>
+#include <cstdio>
 #include <cwctype>
+#include <deque>
+#include <functional>
 #include <map>
+#include <mutex>
+#include <thread>
 #include "core/Background.h"
 #include "shell/WindowTable.h"
 #include "core/Json.h"
@@ -76,8 +79,8 @@ constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kExtraWidth = 24;
 constexpr float kHoverScale = 1.08f;
 constexpr UINT_PTR kFullscreenCheck = 0x6192, kCoverPending = 0x6193;
-constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3, kInputTimer = 5, kBoltTimer = 6;
-constexpr UINT kInkMessage = WM_APP + 43;
+constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3, kBoltTimer = 6;
+constexpr UINT kInkMessage = WM_APP + 43, kInputMessage = WM_APP + 241;
 // The status pill's left columns (the right ones follow its width, Dock::Layout).
 constexpr float kTrayX = kStatusInset, kQuickX = kTrayX + kTrayWidth;
 
@@ -245,6 +248,7 @@ Dock::~Dock() {
         shellIconWatch = 0;
     }
     if (!master && displayStatus) {
+        custom::WatchInputLabel(nullptr, 0);
         winupdate::Stop();
     }
     pinnedTray.Detach();
@@ -1170,19 +1174,79 @@ double dock_look::SampleLuminance(RECT area) {
     return ScreenLuminance(area, 8, 8, storage.Get());
 }
 
+namespace {
+struct Sampler {
+    std::mutex gate;
+    std::condition_variable wake;
+    std::deque<std::function<void()>> queue;
+    std::thread worker;
+    bool stopping = false;
+};
+
+Sampler& SharedSampler() {
+    static Sampler sampler;
+    return sampler;
+}
+
+void RunSamplerLoop() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    Sampler& sampler = SharedSampler();
+    for (;;) {
+        std::function<void()> job;
+        {
+            std::unique_lock<std::mutex> lock(sampler.gate);
+            sampler.wake.wait(lock, [&] { return sampler.stopping || !sampler.queue.empty(); });
+            if (sampler.stopping && sampler.queue.empty()) break;
+            job = std::move(sampler.queue.front());
+            sampler.queue.pop_front();
+        }
+        if (job) job();
+    }
+}
+}  // namespace
+
+void dock_look::RunSample(std::function<void()> work) {
+    if (!work) return;
+    Sampler& sampler = SharedSampler();
+    {
+        std::lock_guard<std::mutex> lock(sampler.gate);
+        if (sampler.stopping) return;
+        if (!sampler.worker.joinable()) sampler.worker = std::thread(RunSamplerLoop);
+        if (sampler.queue.size() >= 16) sampler.queue.pop_front();
+        sampler.queue.push_back(std::move(work));
+    }
+    sampler.wake.notify_one();
+}
+
+void dock_look::StopSampler() {
+    Sampler& sampler = SharedSampler();
+    {
+        std::lock_guard<std::mutex> lock(sampler.gate);
+        sampler.stopping = true;
+        sampler.queue.clear();
+    }
+    sampler.wake.notify_all();
+    if (sampler.worker.joinable()) sampler.worker.join();
+    std::lock_guard<std::mutex> lock(sampler.gate);
+    sampler.stopping = false;
+}
+
 void Dock::SampleInk() {
+    // A solid or picture background keeps Glass95.DockForeground (DockAdaptiveInk is off).
+    if (!dock_look::AdaptiveInkEnabled()) {
+        KillTimer(status.Handle(), kInkTimer);
+        return;
+    }
     // DockAdaptiveInk.RefreshInk: every second on AC, two on battery, read off the interface thread.
     SetTimer(status.Handle(), kInkTimer, OnBattery() ? 2000 : 1000, nullptr);
-    if (inkBusy) return;
-    // A solid or picture background keeps Glass95.DockForeground (DockAdaptiveInk is off).
-    if (!dock_look::AdaptiveInkEnabled()) return;
+    if (inkBusy || concealedFull || concealedTray || away) return;
     std::array<RECT, 3> areas{};
     HWND windows[3] = {start.Handle(), apps.Handle(), status.Handle()};
     for (int i = 0; i < 3; ++i)
         if (!IsWindowVisible(windows[i]) || !GetWindowRect(windows[i], &areas[i])) areas[i] = RECT{};
     inkBusy = true;
     HWND target = status.Handle();
-    background::Run("Dock.SampleInk", [areas, target] {
+    dock_look::RunSample([areas, target] {
         auto* values = new std::array<double, 3>;
         for (int i = 0; i < 3; ++i) (*values)[i] = dock_look::SampleLuminance(areas[i]);
         if (!PostMessageW(target, kInkMessage, 0, reinterpret_cast<LPARAM>(values))) delete values;
@@ -1417,7 +1481,6 @@ void Dock::ScheduleClock() {
     // live watts are redrawn every second even without the seconds hand.
     if (custom::power.dockWatts || (desktopWatts > 0 && custom::power.desktopLive)) wait = std::min<UINT>(wait, 1000 - now.wMilliseconds + 15);
     SetTimer(status.Handle(), kClockTimer, wait, nullptr);
-    if (showInputLanguage) SetTimer(status.Handle(), kInputTimer, 300, nullptr);
 }
 
 int Dock::HitItem(int x) const {
@@ -2032,14 +2095,15 @@ bool Dock::RefreshFlashingApps() {
     HWND front = GetForegroundWindow();
     for (auto it = flashing.begin(); it != flashing.end();) it = !IsWindow(*it) || *it == front ? flashing.erase(it) : std::next(it);
     if (hadAttention && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
-    bool iconsChanged = false;
+    bool staleIcons = false;
     ULONGLONG now = GetTickCount64();
     if (!master && now - iconStalePollAt >= 4000) {
         iconStalePollAt = now;
-        iconsChanged = Icons::RefreshStale();
+        staleIcons = Icons::RefreshStale();
+        if (staleIcons && iconsChanged) iconsChanged();
     }
     if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f &&
-        (hadAttention || !launching.empty() || iconsChanged || AppSignalsChanged()))
+        (hadAttention || !launching.empty() || staleIcons || AppSignalsChanged()))
         DrawApps();
     return true;
 }
@@ -2108,7 +2172,10 @@ bool Dock::HandleAppDelays(WPARAM wParam) {
     }
     if (wParam == 47) {  // Debounced SHChangeNotify icon/association refresh.
         KillTimer(apps.Handle(), 47);
-        if (Icons::RefreshStale()) Refresh();
+        if (Icons::MarkAppIconsStale() || Icons::RefreshStale()) {
+            Refresh();
+            if (iconsChanged) iconsChanged();
+        }
         return true;
     }
     return false;
@@ -2507,8 +2574,6 @@ std::optional<bool> Dock::HandleStatusTimers(UINT& message, WPARAM& wParam) {
         } else if (wParam == kBoltTimer) {
             if (!unplugAt) KillTimer(status.Handle(), kBoltTimer);
             DrawStatus();
-        } else if (wParam == kInputTimer) {
-            if (UpdateInputLabel()) return true;
         }
         return true;
     }
@@ -2566,6 +2631,9 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         UseInk(values->data());
         return true;
     }
+    case kInputMessage:
+        UpdateInputLabel();
+        return true;
     case AudioWatcher::kVolumeMessage:
         volume = int(w);
         muted = l != 0;
@@ -2609,10 +2677,10 @@ void Dock::LoadDockOptions(auto& settings) {
     showInputLanguage = settings["DockInputLanguage"].Bool(false);
     coloredCharging = settings["DockChargingColor"].Bool(false);
     if (showInputLanguage && !duoStatus && !style::dexStyle && displayStatus) {
+        if (status.Handle()) custom::WatchInputLabel(status.Handle(), kInputMessage);
         inputLabel = custom::InputLabel();
-        if (status.Handle()) SetTimer(status.Handle(), kInputTimer, 300, nullptr);
     } else {
-        if (status.Handle()) KillTimer(status.Handle(), kInputTimer);
+        if (!master && displayStatus) custom::WatchInputLabel(nullptr, 0);
         inputLabel.clear();
         if (!showInputLanguage) custom::StopInputIndicator();
     }
@@ -2682,6 +2750,7 @@ void Dock::ApplySettings() {
     DrawStart();
     DrawStatus();
     ScheduleClock();
+    SampleInk();
 }
 
 void Dock::SetNoticeCount(int count) {

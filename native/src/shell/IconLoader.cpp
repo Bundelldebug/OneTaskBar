@@ -1,7 +1,9 @@
 #include "shell/IconLoader.h"
 #include "shell/Icons.h"
 #include <shobjidl.h>
+#include <algorithm>
 #include <condition_variable>
+#include <cwctype>
 #include <list>
 #include <map>
 #include <mutex>
@@ -14,6 +16,11 @@ namespace otb::icon_loader {
 namespace {
 using Key = std::tuple<std::wstring, int, bool>;
 constexpr size_t kLimit = 256;
+
+std::wstring Lower(std::wstring text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
+    return text;
+}
 
 Com<IWICBitmap> Thumbnail(const std::wstring& path, int pixels) {
     Com<IWICImagingFactory> wic;
@@ -33,18 +40,19 @@ Com<IWICBitmap> Thumbnail(const std::wstring& path, int pixels) {
 struct Request {
     std::list<Key>::iterator position;
     std::set<HWND> watchers;
+    bool retried = false;
 };
 
 class Loader {
 public:
     ~Loader() { Stop(); }
 
-    bool Read(Key key, HWND window, Com<IWICBitmap>* into) {
+    bool Read(Key key, HWND window, DecodedIcon* into) {
         std::lock_guard lock(gate);
         auto decoded = ready.find(key);
         if (decoded != ready.end()) {
             if (into) {
-                *into = std::move(decoded->second.bitmap);
+                *into = std::move(decoded->second.icon);
                 readyOrder.erase(decoded->second.position);
                 ready.erase(decoded);
             }
@@ -70,7 +78,7 @@ public:
                 }
             }
             auto position = jobs.insert(jobs.end(), key);
-            found = pending.emplace(std::move(key), Request{position, {}}).first;
+            found = pending.emplace(std::move(key), Request{position, {}, false}).first;
             wake.notify_one();
         }
         // Fetch visible icons before speculative prefetches. Never enqueue a duplicate in-flight decode.
@@ -78,6 +86,29 @@ public:
         if (window && request.watchers.insert(window).second && request.position != jobs.end())
             jobs.splice(jobs.begin(), jobs, request.position);
         return false;
+    }
+
+    void Invalidate(const std::wstring& source) {
+        if (source.empty()) return;
+        std::wstring lower = Lower(source);
+        std::lock_guard lock(gate);
+        ++sourceVersion[lower];
+        if (sourceVersion.size() > 1024) sourceVersion.clear();
+        for (auto it = readyOrder.begin(); it != readyOrder.end();) {
+            if (Lower(std::get<0>(*it)) == lower) {
+                ready.erase(*it);
+                it = readyOrder.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void InvalidateAll() {
+        std::lock_guard lock(gate);
+        ++staleGeneration;
+        ready.clear();
+        readyOrder.clear();
     }
 
     void Forget(HWND window) {
@@ -96,6 +127,8 @@ public:
     void Clear() {
         std::lock_guard lock(gate);
         ++generation;
+        ++staleGeneration;
+        sourceVersion.clear();
         jobs.clear();
         pending.clear();
         ready.clear();
@@ -116,6 +149,11 @@ public:
     }
 
 private:
+    unsigned VersionOf(const std::wstring& lowerSource) const {
+        auto it = sourceVersion.find(lowerSource);
+        return it == sourceVersion.end() ? 0 : it->second;
+    }
+
     void Run() {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         // Shell icon extraction (SHCreateItemFromParsingName / IShellItemImageFactory / SHGetFileInfo)
@@ -130,23 +168,37 @@ private:
             jobs.pop_front();
             pending.at(key).position = jobs.end();
             const auto version = generation;
+            const auto startStale = staleGeneration;
+            const std::wstring lowerSource = Lower(std::get<0>(key));
+            const auto startSrcVer = VersionOf(lowerSource);
             lock.unlock();
 
             const auto& [source, pixels, thumbnail] = key;
-            Com<IWICBitmap> bitmap;
-            if (SUCCEEDED(init))
-                bitmap = thumbnail ? Thumbnail(source, pixels) : Icons::Original(source, pixels);
+            DecodedIcon icon;
+            if (SUCCEEDED(init)) {
+                if (thumbnail) icon.bitmap = Thumbnail(source, pixels);
+                else icon = Icons::OriginalWithStamp(source, pixels);
+            }
 
             lock.lock();
             if (stopping || generation != version)
                 continue;
+            auto completed = pending.find(key);
+            if (completed == pending.end())
+                continue;
+            const bool invalidated = startStale != staleGeneration || startSrcVer != VersionOf(lowerSource);
+            if (invalidated && !completed->second.retried) {
+                completed->second.retried = true;
+                completed->second.position = jobs.insert(jobs.begin(), key);
+                wake.notify_one();
+                continue;
+            }
             if (ready.size() >= kLimit) {
                 ready.erase(readyOrder.front());
                 readyOrder.pop_front();
             }
             readyOrder.push_back(key);
-            ready.emplace(key, Decoded{std::move(bitmap), std::prev(readyOrder.end())});
-            auto completed = pending.find(key);
+            ready.emplace(key, Decoded{std::move(icon), std::prev(readyOrder.end())});
             for (HWND target : completed->second.watchers)
                 PostMessageW(target, Icons::kReady, 0, 0);
             pending.erase(completed);
@@ -160,10 +212,12 @@ private:
     std::thread worker;
     bool stopping = false;
     unsigned generation = 0;
+    unsigned staleGeneration = 0;
+    std::map<std::wstring, unsigned> sourceVersion;
     std::list<Key> jobs;
     std::map<Key, Request> pending;
     struct Decoded {
-        Com<IWICBitmap> bitmap;
+        DecodedIcon icon;
         std::list<Key>::iterator position;
     };
     std::list<Key> readyOrder;
@@ -177,14 +231,23 @@ Loader& Reader(bool thumbnail = false) {
 }
 }
 
+bool Take(const std::wstring& source, int pixels, bool thumbnail, HWND notify, DecodedIcon& out) {
+    return Reader(thumbnail).Read({source, pixels, thumbnail}, notify, &out);
+}
+
 bool Take(const std::wstring& source, int pixels, bool thumbnail, HWND notify, Com<IWICBitmap>& bitmap) {
-    return Reader(thumbnail).Read({source, pixels, thumbnail}, notify, &bitmap);
+    DecodedIcon out;
+    if (!Take(source, pixels, thumbnail, notify, out)) return false;
+    bitmap = std::move(out.bitmap);
+    return true;
 }
 
 void Prefetch(const std::wstring& source, int pixels) {
     Reader().Read({source, pixels, false}, nullptr, nullptr);
 }
 
+void Invalidate(const std::wstring& source) { Reader().Invalidate(source); }
+void InvalidateAll() { Reader().InvalidateAll(); }
 void Forget(HWND window) { Reader().Forget(window); Reader(true).Forget(window); }
 void Clear() { Reader().Clear(); Reader(true).Clear(); }
 void Stop() { Reader().Stop(); Reader(true).Stop(); }

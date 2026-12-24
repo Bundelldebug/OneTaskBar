@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "gfx/Graphics.h"
+#include "shell/IconLoader.h"
 
 namespace otb {
 
@@ -44,14 +45,21 @@ public:
     // Lightweight periodic check: returns true if any cached file/package/window icon changed on disk or in-memory
     // and evicted stale entries so callers can repaint in real time.
     static bool RefreshStale();
+    // Marks cached app icons stale (keeping old bitmaps until reloaded) and resets miss backoff so new/updated apps refresh immediately.
+    static bool MarkAppIconsStale();
+    // True when at least one missing icon is waiting for its retry deadline without an in-flight reload.
+    static bool HasPendingRetry();
     // Registers/unregisters a shell icon & shortcut change watcher (SHChangeNotifyRegister) delivering `message` to `target`.
     static ULONG WatchShellChanges(HWND target, UINT message);
     static void UnwatchShellChanges(ULONG id);
     // The icon as the shell gives it (padding trimmed), without the theme, for the icon editor.
     static Com<IWICBitmap> Original(const std::wstring& source, int pixels);
+    // Same as Original(), also returning the resolved backing file path and its disk timestamp/size for staleness checks.
+    static icon_loader::DecodedIcon OriginalWithStamp(const std::wstring& source, int pixels);
 
 private:
-    static ID2D1Bitmap * FindCachedBitmap(const std::wstring& source, auto& cacheKey, auto& cache, auto& bitmap);
+    static ID2D1Bitmap * FindCachedBitmap(const std::wstring& source, auto& cacheKey, auto& cache, auto& bitmap,
+                                          const icon_loader::DecodedIcon* decoded = nullptr);
 };
 
 }  // namespace otb

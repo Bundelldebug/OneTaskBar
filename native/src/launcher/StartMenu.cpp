@@ -178,6 +178,10 @@ void StartMenu::EditName() {
     folderName.Edit(surface.Handle());
 }
 
+void StartMenu::AppsChanged() {
+    if (surface.Visible()) ReloadTiles();
+}
+
 void StartMenu::ReloadTiles() {
     // The pins are read again; the open folder stays open while it still has apps.
     std::wstring folder = openFolder, kept;

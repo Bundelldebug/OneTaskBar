@@ -61,6 +61,8 @@
 #include "system/OsdGate.h"
 #include "system/WindowsUpdate.h"
 #include "system/ToastGate.h"
+#include "launcher/AppMenu.h"
+#include "launcher/AppUninstall.h"
 #include "launcher/BudsPopup.h"
 #include "launcher/NoticeBanners.h"
 #include "system/BudsWatcher.h"
@@ -258,12 +260,38 @@ struct ShellSession {
         start->SetSearch(openSearch);
         drawer->SetSearch(openSearch);
         search->SetAppScreen(showApps);
-        // The installed apps are read again as the C# app does (new ones join the app screen).
+        // The installed apps are read again as the C# app does (new ones join the app screen, removed ones leave).
         if (replace) {
             installed.reset(new CatalogRefresh());
             CatalogRefresh* list = installed.get();
-            installed->changed = [apps] { apps->AppsChanged(); };
+            auto* owner = dock.get();
+            auto* menu = start.get();
+            auto* finder = search.get();
+            auto notifyIcons = [owner, &displays = displays, menu, apps, finder] {
+                if (owner) owner->Refresh();
+                if (displays) displays->RefreshIcons();
+                menu->RedrawIfVisible();
+                apps->RedrawIfVisible();
+                finder->RedrawIfVisible();
+            };
+            installed->changed = [owner, &displays = displays, menu, apps, finder] {
+                apps->AppsChanged();
+                finder->AppsChanged();
+                menu->AppsChanged();
+                if (owner) owner->Refresh();
+                if (displays) displays->RefreshIcons();
+            };
+            installed->iconsChanged = notifyIcons;
+            owner->iconsChanged = notifyIcons;
             drawer->opened = [list] { list->Refresh(); };
+            finder->opened = [list] { list->Refresh(); };
+            onUninstallFinished = [list](const std::wstring& appId, const std::wstring& target, const std::wstring& executable) {
+                std::vector<std::wstring> sources;
+                if (!appId.empty()) sources.push_back(L"shell:AppsFolder\\" + appId);
+                if (!target.empty()) sources.push_back(target);
+                if (!executable.empty()) sources.push_back(executable);
+                list->ScheduleRefresh(sources);
+            };
             installed->Refresh();
         }
         start->Warm();
@@ -1682,6 +1710,8 @@ struct ShellSession {
         restoringWindow = nullptr;
         flightHolds = nullptr;
         openingApp = nullptr;
+        onUninstallFinished = nullptr;
+        if (dock) dock->iconsChanged = nullptr;
     }
 
     void DisconnectMedia() {

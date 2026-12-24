@@ -505,7 +505,7 @@ void TopBar::SampleInk() {
         if (!HomeInMotion()) glance->VisibleFootprint(areas[2]);
         compactInkBusy = true;
         const HWND target = right->Handle();
-        background::Run("TopBar.SampleInk", [areas, target] {
+        dock_look::RunSample([areas, target] {
             for (size_t piece = 0; piece < areas.size(); ++piece) {
                 const double value = dock_look::SampleLuminance(areas[piece]);
                 PostMessageW(target, kInkMessage, WPARAM(piece + 2), value < 0 ? -1 : LPARAM(value * 10000));
@@ -515,16 +515,18 @@ void TopBar::SampleInk() {
     }
     // The 2 px edge of each piece's band: the wallpaper, never an app window under the bar, never the bar's own text.
     HWND target = right->Handle();
+    std::array<RECT, 2> boxes{};
     const Surface* pieces[2] = {left.get(), right.get()};
     for (int side = 0; side < 2; ++side) {
-        RECT box{};
-        GetWindowRect(pieces[side]->Handle(), &box);
-        box.bottom = box.top + std::max(2, int(2 * pieces[side]->Scale() + .5f));
-        background::Run("TopBar.SampleInk", [box, target, side] {
-            double value = Luminance(box);
-            PostMessageW(target, kInkMessage, WPARAM(side), value < 0 ? -1 : LPARAM(value * 10000));
-        });
+        GetWindowRect(pieces[side]->Handle(), &boxes[side]);
+        boxes[side].bottom = boxes[side].top + std::max(2, int(2 * pieces[side]->Scale() + .5f));
     }
+    dock_look::RunSample([boxes, target] {
+        for (int side = 0; side < 2; ++side) {
+            double value = Luminance(boxes[side]);
+            PostMessageW(target, kInkMessage, WPARAM(side), value < 0 ? -1 : LPARAM(value * 10000));
+        }
+    });
 }
 
 void TopBar::UseInk(int side, double behind) {

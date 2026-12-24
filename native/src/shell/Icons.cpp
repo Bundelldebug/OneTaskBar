@@ -3,11 +3,13 @@
 #include "shell/ExecutableIcon.h"
 #include "ui/LiveActivityView.h"
 
+#include <propkey.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <deque>
 #include <vector>
@@ -21,6 +23,7 @@
 #include "shell/PackageLogo.h"
 #include "shell/Pins.h"
 #include "shell/StartData.h"
+#include "shell/WebAppId.h"
 #include "ui/IconShape.h"
 
 namespace otb {
@@ -35,6 +38,8 @@ struct CachedIcon {
     ULONGLONG checkedAt = 0;
     FILETIME mtime{};
     ULONGLONG fileSize = 0;
+    FILETIME linkMtime{};
+    ULONGLONG linkSize = 0;
     std::wstring resolvedPath;
     HICON windowIcon = nullptr;
     bool stale = false;
@@ -211,7 +216,169 @@ static void ReadShellIcon(IWICImagingFactory* wic, const std::wstring& actual, b
     }
 }
 
-static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels, auto& bitmap) {
+static std::wstring ExpandEnv(const std::wstring& path) {
+    if (path.find(L'%') == std::wstring::npos) return path;
+    wchar_t expanded[MAX_PATH * 4]{};
+    DWORD len = ExpandEnvironmentStringsW(path.c_str(), expanded, ARRAYSIZE(expanded));
+    return (len > 0 && len < ARRAYSIZE(expanded)) ? std::wstring(expanded) : path;
+}
+
+static bool HasExtension(const std::wstring& path, const wchar_t* ext) {
+    size_t len = wcslen(ext);
+    return path.size() > len && _wcsicmp(path.c_str() + path.size() - len, ext) == 0;
+}
+
+static bool IsLocalFixedPath(const std::wstring& path) {
+    if (path.size() <= 3 || !std::iswalpha(path[0]) || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/')) return false;
+    wchar_t root[4] = {path[0], L':', L'\\', L'\0'};
+    return GetDriveTypeW(root) == DRIVE_FIXED;
+}
+
+static bool IsSystemDll(const std::wstring& path) {
+    if (!HasExtension(path, L".dll")) return false;
+    wchar_t winDir[MAX_PATH]{};
+    if (!GetWindowsDirectoryW(winDir, ARRAYSIZE(winDir))) return false;
+    std::wstring root = winDir;
+    if (!root.empty() && root.back() != L'\\') root += L'\\';
+    std::wstring sys32 = root + L"System32\\";
+    std::wstring wow64 = root + L"SysWOW64\\";
+    return _wcsnicmp(path.c_str(), sys32.c_str(), sys32.size()) == 0 ||
+           _wcsnicmp(path.c_str(), wow64.c_str(), wow64.size()) == 0;
+}
+
+static bool IsUpdateExe(const std::wstring& path) {
+    size_t slash = path.find_last_of(L"\\/");
+    const wchar_t* leaf = slash == std::wstring::npos ? path.c_str() : path.c_str() + slash + 1;
+    return _wcsicmp(leaf, L"update.exe") == 0;
+}
+
+static std::wstring ResolveKnownFolderIdPath(const std::wstring& id) {
+    if (id.size() < 40 || id[0] != L'{') return {};
+    size_t close = id.find(L'}');
+    if (close == std::wstring::npos || close + 1 >= id.size() || id[close + 1] != L'\\') return {};
+    GUID folderId{};
+    if (FAILED(CLSIDFromString(id.substr(0, close + 1).c_str(), &folderId))) return {};
+    PWSTR base = nullptr;
+    if (FAILED(SHGetKnownFolderPath(folderId, 0, nullptr, &base)) || !base) return {};
+    std::wstring resolved = std::wstring(base) + id.substr(close + 1);
+    CoTaskMemFree(base);
+    return resolved;
+}
+
+static Com<IWICBitmap> DecodeIcoFile(IWICImagingFactory* wic, const std::wstring& path, int pixels) {
+    Com<IWICBitmapDecoder> decoder;
+    if (FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) || !decoder)
+        return {};
+    UINT count = 0;
+    if (FAILED(decoder->GetFrameCount(&count)) || !count) return {};
+    count = std::min<UINT>(count, 64);
+    int bestRank = INT_MAX;
+    UINT bestIndex = 0;
+    for (UINT i = 0; i < count; ++i) {
+        Com<IWICBitmapFrameDecode> frame;
+        UINT w = 0, h = 0;
+        if (FAILED(decoder->GetFrame(i, frame.Put())) || FAILED(frame->GetSize(&w, &h)) || !w || !h) continue;
+        int edge = int(std::max(w, h));
+        int rank = edge >= pixels ? edge - pixels : 1000 + pixels - edge;
+        if (rank < bestRank) {
+            bestRank = rank;
+            bestIndex = i;
+        }
+    }
+    Com<IWICBitmapFrameDecode> frame;
+    Com<IWICBitmap> bitmap;
+    if (SUCCEEDED(decoder->GetFrame(bestIndex, frame.Put())) &&
+        SUCCEEDED(wic->CreateBitmapFromSource(frame.Get(), WICBitmapCacheOnLoad, bitmap.Put())) &&
+        VisiblePixels(wic, bitmap.Get()))
+        return bitmap;
+    return {};
+}
+
+static Com<IWICBitmap> DecodeDirectFile(IWICImagingFactory* wic, const std::wstring& rawPath, int iconIndex, int pixels,
+                                        std::wstring& backingPath) {
+    std::wstring actual = ResolveFreshSource(ExpandEnv(rawPath));
+    if (actual.empty() || GetFileAttributesW(actual.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
+    if (HasExtension(actual, L".ico")) {
+        auto ico = DecodeIcoFile(wic, actual, pixels);
+        if (ico) backingPath = actual;
+        return ico;
+    }
+    if (HasExtension(actual, L".exe") || (HasExtension(actual, L".dll") && !IsSystemDll(actual))) {
+        auto embedded = ExecutableIcon(wic, actual, pixels, iconIndex);
+        if (embedded && VisiblePixels(wic, embedded.Get())) {
+            backingPath = actual;
+            return embedded;
+        }
+    }
+    return {};
+}
+
+static Com<IWICBitmap> DecodeShortcut(IWICImagingFactory* wic, const std::wstring& lnkPath, int pixels,
+                                      std::wstring& backingPath) {
+    Com<IShellLinkW> link;
+    Com<IPersistFile> persist;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IShellLinkW), link.PutVoid())) ||
+        FAILED(link->QueryInterface(__uuidof(IPersistFile), persist.PutVoid())) ||
+        FAILED(persist->Load(lnkPath.c_str(), STGM_READ)))
+        return {};
+    wchar_t iconFile[MAX_PATH * 2]{};
+    int iconIndex = 0;
+    if (SUCCEEDED(link->GetIconLocation(iconFile, ARRAYSIZE(iconFile), &iconIndex)) && iconFile[0]) {
+        std::wstring expanded = ResolveFreshSource(ExpandEnv(iconFile));
+        if (auto direct = DecodeDirectFile(wic, expanded, iconIndex, pixels, backingPath)) return direct;
+        if (IsLocalFixedPath(expanded)) backingPath = expanded;
+        return {};
+    }
+    wchar_t target[MAX_PATH * 2]{};
+    if (SUCCEEDED(link->GetPath(target, ARRAYSIZE(target), nullptr, SLGP_RAWPATH)) && target[0]) {
+        std::wstring expanded = ResolveFreshSource(ExpandEnv(target));
+        if (HasExtension(expanded, L".exe") && !webapp::IsProxyBrowserExe(expanded) && !IsUpdateExe(expanded)) {
+            if (auto direct = DecodeDirectFile(wic, expanded, 0, pixels, backingPath)) return direct;
+        }
+        if (IsLocalFixedPath(expanded)) backingPath = expanded;
+    }
+    return {};
+}
+
+static Com<IWICBitmap> DecodeAppsFolderDesktop(IWICImagingFactory* wic, const std::wstring& parsingName,
+                                               const std::wstring& appId, int pixels, std::wstring& backingPath) {
+    Com<IShellItem2> item;
+    if (SUCCEEDED(SHCreateItemFromParsingName(parsingName.c_str(), nullptr, __uuidof(IShellItem2), item.PutVoid())) && item) {
+        Com<IExtractIconW> extract;
+        if (SUCCEEDED(item->BindToHandler(nullptr, BHID_SFUIObject, IID_IExtractIconW, extract.PutVoid())) && extract) {
+            wchar_t iconFile[MAX_PATH * 2]{};
+            int iconIndex = 0;
+            UINT flags = 0;
+            if (SUCCEEDED(extract->GetIconLocation(GIL_FORSHELL, iconFile, ARRAYSIZE(iconFile), &iconIndex, &flags)) &&
+                !(flags & GIL_NOTFILENAME) && iconFile[0]) {
+                std::wstring expanded = ResolveFreshSource(ExpandEnv(iconFile));
+                if (auto direct = DecodeDirectFile(wic, expanded, iconIndex, pixels, backingPath)) return direct;
+                if (IsLocalFixedPath(expanded)) backingPath = expanded;
+            }
+        }
+        std::wstring target;
+        PWSTR rawTarget = nullptr;
+        if (SUCCEEDED(item->GetString(PKEY_Link_TargetParsingPath, &rawTarget)) && rawTarget) {
+            target = ResolveFreshSource(ExpandEnv(rawTarget));
+            CoTaskMemFree(rawTarget);
+        }
+        if (target.empty() && !appId.empty() && appId.front() == L'{')
+            target = ResolveFreshSource(ExpandEnv(ResolveKnownFolderIdPath(appId)));
+        if (!target.empty()) {
+            if (backingPath.empty() && IsLocalFixedPath(target)) backingPath = target;
+            if (!webapp::IsWebApp(appId, target, target) && !webapp::IsProxyBrowserExe(target) &&
+                !IsUpdateExe(target) && HasExtension(target, L".exe")) {
+                if (auto direct = DecodeDirectFile(wic, target, 0, pixels, backingPath)) return direct;
+            }
+        }
+    }
+    Com<IWICBitmap> bitmap;
+    ReadShellPicture(wic, parsingName, pixels, bitmap);
+    ReadShellIcon(wic, parsingName, false, pixels, bitmap);
+    return bitmap;
+}
+
+static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels, auto& bitmap, std::wstring& backingPath) {
     Com<IWICImagingFactory> wic = CreateWicFactory();
     if (!wic) return bitmap;
     // "window:<handle>": the icon a window gives itself (a web app's window carries its site's icon).
@@ -223,19 +390,29 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
         if (bitmap && !VisiblePixels(wic.Get(), bitmap.Get())) bitmap.Reset();
         if (!bitmap && IsWindow(window)) {
             std::wstring exe = WindowProcessPath(window);
-            if (!exe.empty()) return DecodeIconBitmap(exe, pixels, bitmap);
+            if (!exe.empty()) return DecodeIconBitmap(exe, pixels, bitmap, backingPath);
         }
         return bitmap;
     }
+    if (source.rfind(L"shell:AppsFolder\\", 0) == 0) {
+        std::wstring appId = source.substr(17);
+        if (appId.find(L'!') == std::wstring::npos) {
+            return DecodeAppsFolderDesktop(wic.Get(), source, appId, pixels, backingPath);
+        }
+        ReadShellPicture(wic.Get(), source, pixels, bitmap);
+        ReadShellIcon(wic.Get(), source, false, pixels, bitmap);
+        return bitmap;
+    }
     bool file = source.rfind(L"shell:", 0) != 0;
-    std::wstring actual = file ? ResolveFreshSource(source) : source;
-    // A shell provider can return the generic application icon as a success.
-    // Read the program's own icon without allocating an HICON or a screen DC.
-    if (file && actual.size() > 4 && _wcsicmp(actual.c_str() + actual.size() - 4, L".exe") == 0) {
-        // The shell can synthesize a stock picture even before the program exists.
-        if (GetFileAttributesW(actual.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
-        auto embedded = ExecutableIcon(wic.Get(), actual, pixels);
-        if (embedded && VisiblePixels(wic.Get(), embedded.Get())) return embedded;
+    std::wstring actual = file ? ResolveFreshSource(ExpandEnv(source)) : source;
+    if (file) {
+        if (HasExtension(actual, L".lnk")) {
+            if (auto direct = DecodeShortcut(wic.Get(), actual, pixels, backingPath)) return direct;
+        } else if (auto direct = DecodeDirectFile(wic.Get(), actual, 0, pixels, backingPath)) {
+            return direct;
+        }
+        if (backingPath.empty() && IsLocalFixedPath(actual)) backingPath = actual;
+        if (HasExtension(actual, L".exe") && GetFileAttributesW(actual.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
     }
     ReadShellPicture(wic.Get(), actual, pixels, bitmap);
     ReadShellIcon(wic.Get(), actual, file, pixels, bitmap);
@@ -263,8 +440,7 @@ static void LoadFactoryImage(const std::wstring& source, int& pixels, auto& bitm
 
 // The same icon as Load, as a device-independent WIC bitmap, for the prefetch worker.
 // A packaged app's own unplated logo, scaled as AppIcons does with TaskbarLogo; false when it has none to show.
-static bool ReadPackageLogo(const std::wstring& source, int pixels, Com<IWICBitmap>& bitmap) {
-    std::wstring logo = PackageLogoFile(source.substr(17), std::max(160, pixels));
+static bool ReadLogoFile(const std::wstring& logo, int pixels, Com<IWICBitmap>& bitmap) {
     Com<IWICBitmapDecoder> decoder;
     Com<IWICBitmapFrameDecode> frame;
     Com<IWICImagingFactory> factory = CreateWicFactory();
@@ -286,11 +462,42 @@ static bool ReadPackageLogo(const std::wstring& source, int pixels, Com<IWICBitm
     return false;
 }
 
-Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
+static bool ReadPackageLogo(const std::wstring& source, int pixels, Com<IWICBitmap>& bitmap, std::wstring& backingPath) {
+    std::wstring logo = PackageLogoFile(source.substr(17), std::max(160, pixels));
+    if (ReadLogoFile(logo, pixels, bitmap)) {
+        backingPath = std::move(logo);
+        return true;
+    }
+    return false;
+}
+
+static bool ReadPackageFallbackLogo(const std::wstring& source, int pixels, Com<IWICBitmap>& bitmap, std::wstring& backingPath) {
+    std::wstring logo = PackageLogoFallbackFile(source.substr(17), std::max(160, pixels));
+    if (ReadLogoFile(logo, pixels, bitmap)) {
+        backingPath = std::move(logo);
+        return true;
+    }
+    return false;
+}
+
+Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels, std::wstring& backingPath) {
     Com<IWICBitmap> bitmap;
     // A packaged app: its own unplated logo first, as AppIcons does with TaskbarLogo before the shell icon.
     if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
-        if (ReadPackageLogo(source, pixels, bitmap)) return bitmap;
+        if (ReadPackageLogo(source, pixels, bitmap, backingPath)) return bitmap;
+        std::wstring appId = source.substr(17);
+        std::wstring folder = PackageFolder(appId.substr(0, appId.find(L'!')));
+        if (!folder.empty()) {
+            if (folder.back() != L'\\') folder += L'\\';
+            backingPath = folder + L"AppxManifest.xml";
+        }
+        auto decoded = DecodeIconBitmap(source, pixels, bitmap, backingPath);
+        if (decoded) {
+            auto factory = CreateWicFactory();
+            if (factory && VisiblePixels(factory.Get(), decoded.Get())) return decoded;
+        }
+        if (ReadPackageFallbackLogo(source, pixels, bitmap, backingPath)) return bitmap;
+        return {};
     }
     // a picture file (an album cover): decoded as a picture, its middle square scaled to the size, not the file type's icon.
     {
@@ -299,10 +506,11 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
         for (auto& c : extension) c = wchar_t(towlower(c));
         if (extension == L".jpg" || extension == L".jpeg" || extension == L".png" || extension == L".webp" || extension == L".bmp" || extension == L".cover") {
             LoadFactoryImage(source, pixels, bitmap);
+            backingPath = source;
             return bitmap;
         }
     }
-    auto decoded = DecodeIconBitmap(source, pixels, bitmap);
+    auto decoded = DecodeIconBitmap(source, pixels, bitmap, backingPath);
     if (decoded) {
         auto factory = CreateWicFactory();
         if (!factory || !VisiblePixels(factory.Get(), decoded.Get())) return {};
@@ -310,7 +518,12 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
     return decoded;
 }
 
-Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) { return TrimIconPadding(LoadRaw(source, pixels)); }
+icon_loader::DecodedIcon LoadWithStamp(const std::wstring& source, int pixels) {
+    icon_loader::DecodedIcon out;
+    out.bitmap = TrimIconPadding(LoadRaw(source, pixels, out.backingPath));
+    if (!out.backingPath.empty()) FileStamp(out.backingPath, out.mtime, out.fileSize);
+    return out;
+}
 
 }  // namespace
 
@@ -391,10 +604,10 @@ std::wstring RunningProgram(const std::wstring& leaf) {
 }
 }  // namespace
 
-Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) {
+icon_loader::DecodedIcon Icons::OriginalWithStamp(const std::wstring& source, int pixels) {
     // A path saved in an AppID slot is not a shell namespace identifier.
     if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.size() > 19 && source[18] == L':' && source[19] == L'\\')
-        return LoadWic(source.substr(17), pixels);
+        return LoadWithStamp(source.substr(17), pixels);
     // an app known only by its program's name ("shell:AppsFolder\\whale.exe", as some browsers name
     // themselves to media and notifications): the icon of that program while it runs, else of the name itself.
     {
@@ -402,14 +615,20 @@ Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) {
         if (leaf.size() > 4 && leaf.find(L'\\') == std::wstring::npos && _wcsicmp(leaf.c_str() + leaf.size() - 4, L".exe") == 0) {
             std::wstring path = RunningProgram(leaf);
             if (!path.empty()) {
-                if (auto app = LoadWic(path, pixels)) return app;
+                auto app = LoadWithStamp(path, pixels);
+                if (app.bitmap) return app;
             }
         }
     }
-    return LoadWic(source, pixels);
+    return LoadWithStamp(source, pixels);
 }
 
-ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey, auto& cache, auto& bitmap) {
+Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) {
+    return OriginalWithStamp(source, pixels).bitmap;
+}
+
+ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey, auto& cache, auto& bitmap,
+                                      const icon_loader::DecodedIcon* decoded) {
     // A missing source at sign-in must not penalize all sizes and future sessions.
     auto& entry = cache[std::move(cacheKey)];
     if (!bitmap && !entry.misses) Log("icons", "no icon for " + Narrow(source));
@@ -420,6 +639,8 @@ ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey
     entry.lastUsed = entry.checkedAt = GetTickCount64();
     entry.mtime = {};
     entry.fileSize = 0;
+    entry.linkMtime = {};
+    entry.linkSize = 0;
     entry.windowIcon = nullptr;
     entry.stale = false;
     entry.refreshing = false;
@@ -427,12 +648,16 @@ ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey
     if (source.rfind(L"window:", 0) == 0) {
         HWND w = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
         entry.windowIcon = QueryWindowIconHandle(w);
-    } else if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
-        entry.resolvedPath = PackageLogoFile(source.substr(17), 160);
-        if (!entry.resolvedPath.empty()) FileStamp(entry.resolvedPath, entry.mtime, entry.fileSize);
+    } else if (decoded && !decoded->backingPath.empty()) {
+        entry.resolvedPath = decoded->backingPath;
+        entry.mtime = decoded->mtime;
+        entry.fileSize = decoded->fileSize;
     } else if (source.rfind(L"shell:", 0) != 0) {
-        entry.resolvedPath = ResolveFreshSource(source);
+        entry.resolvedPath = ResolveFreshSource(ExpandEnv(source));
         FileStamp(entry.resolvedPath, entry.mtime, entry.fileSize);
+    }
+    if (source.rfind(L"shell:", 0) != 0 && HasExtension(source, L".lnk") && _wcsicmp(source.c_str(), entry.resolvedPath.c_str()) != 0) {
+        FileStamp(source, entry.linkMtime, entry.linkSize);
     }
     return entry.bitmap.Get();
 }
@@ -449,22 +674,43 @@ bool EntryIsStale(const std::wstring& source, CachedIcon& entry, ULONGLONG now) 
         return current && current != entry.windowIcon;
     }
     if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
-        if (now - entry.checkedAt < 10000) return false;
+        if (now - entry.checkedAt < 5000) return false;
         entry.checkedAt = now;
-        std::wstring latest = PackageLogoFile(source.substr(17), 160);
-        if (latest != entry.resolvedPath) return true;
-        if (!latest.empty()) {
+        std::wstring appId = source.substr(17);
+        std::wstring folder = PackageFolder(appId.substr(0, appId.find(L'!')));
+        if (!folder.empty()) {
+            if (folder.back() != L'\\') folder += L'\\';
+            if (entry.resolvedPath.empty() || _wcsnicmp(entry.resolvedPath.c_str(), folder.c_str(), folder.size()) != 0) return true;
+        }
+        if (!entry.resolvedPath.empty()) {
             FILETIME ft{};
             ULONGLONG sz = 0;
-            if (!FileStamp(latest, ft, sz) || !SameTime(ft, entry.mtime) || sz != entry.fileSize) return true;
+            if (!FileStamp(entry.resolvedPath, ft, sz) || !SameTime(ft, entry.mtime) || sz != entry.fileSize) return true;
         }
         return false;
+    }
+    if (source.rfind(L"shell:AppsFolder\\", 0) == 0) {
+        if (now - entry.checkedAt < 4000) return false;
+        entry.checkedAt = now;
+        if (entry.resolvedPath.empty()) return false;
+        std::wstring latest = ResolveFreshSource(entry.resolvedPath);
+        if (latest != entry.resolvedPath) return true;
+        FILETIME ft{};
+        ULONGLONG sz = 0;
+        if (!FileStamp(latest, ft, sz)) return entry.fileSize != 0;
+        return !SameTime(ft, entry.mtime) || sz != entry.fileSize;
     }
     if (source.rfind(L"shell:", 0) != 0) {
         if (now - entry.checkedAt < 4000) return false;
         entry.checkedAt = now;
-        std::wstring latest = ResolveFreshSource(source);
-        if (latest != entry.resolvedPath) return true;
+        if (entry.linkSize != 0 && HasExtension(source, L".lnk")) {
+            FILETIME lft{};
+            ULONGLONG lsz = 0;
+            if (!FileStamp(source, lft, lsz) || !SameTime(lft, entry.linkMtime) || lsz != entry.linkSize) return true;
+        }
+        std::wstring target = entry.resolvedPath.empty() ? source : entry.resolvedPath;
+        std::wstring latest = ResolveFreshSource(target);
+        if (latest != target) return true;
         FILETIME ft{};
         ULONGLONG sz = 0;
         if (!FileStamp(latest, ft, sz)) return entry.fileSize != 0;
@@ -479,7 +725,9 @@ static bool AnswersFromCache(const std::wstring& source, std::map<IconKey, Cache
     if (found != cache.end()) {
         const ULONGLONG now = GetTickCount64();
         found->second.lastUsed = now;
-        if (found->second.stale || found->second.refreshing || EntryIsStale(source, found->second, now)) {
+        const bool becameStale = EntryIsStale(source, found->second, now);
+        if (becameStale) icon_loader::Invalidate(source);
+        if (found->second.stale || found->second.refreshing || becameStale) {
             previous = found->second.bitmap;
             found->second.stale = false;
             found->second.refreshing = true;
@@ -505,26 +753,26 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     auto found = cache.find(cacheKey);
     Com<ID2D1Bitmap> previous;
     if (AnswersFromCache(source, cache, found, previous)) return found->second.bitmap.Get();
-    Com<IWICBitmap> raw;
-    if (!icon_loader::Take(source, pixels, false, notify, raw)) {
+    icon_loader::DecodedIcon decoded;
+    if (!icon_loader::Take(source, pixels, false, notify, decoded)) {
         if (notify)
             return previous.Get();
-        raw = Original(source, pixels);
-    } else if (!raw && !notify) {
+        decoded = OriginalWithStamp(source, pixels);
+    } else if (!decoded.bitmap && !notify) {
         // If an earlier async prefetch failed transiently, retry synchronously once on the UI thread.
-        raw = Original(source, pixels);
+        decoded = OriginalWithStamp(source, pixels);
     }
     Com<ID2D1Bitmap> bitmap;
-    if (raw) {
+    if (decoded.bitmap) {
         // The C# AppIcons.Visual runs every icon through the squircle theme when the option is on.
         if (squircle < 0) squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(false) ? 1 : 0;
-        bitmap = themed ? iconshape::Theme(context, raw.Get(), pixels, who, squircle == 1) : FromWic(context, raw.Get());
+        bitmap = themed ? iconshape::Theme(context, decoded.bitmap.Get(), pixels, who, squircle == 1) : FromWic(context, decoded.bitmap.Get());
     }
     // Never replace a previously valid icon with a blank slot if reload transiently failed.
     if (!bitmap && previous) {
         bitmap = std::move(previous);
     }
-    return FindCachedBitmap(source, cacheKey, cache, bitmap);
+    return FindCachedBitmap(source, cacheKey, cache, bitmap, &decoded);
 }
 
 namespace {
@@ -678,10 +926,47 @@ void Icons::InvalidateWindow(HWND window) {
 
 void Icons::InvalidateSource(const std::wstring& source) {
     if (source.empty()) return;
+    icon_loader::Invalidate(source);
     auto& cache = Cache();
     for (auto& [key, entry] : cache) {
-        if (_wcsicmp(std::get<0>(key).c_str(), source.c_str()) == 0) entry.stale = true;
+        const auto& keySource = std::get<0>(key);
+        if (_wcsicmp(keySource.c_str(), source.c_str()) == 0 ||
+            (!entry.resolvedPath.empty() && _wcsicmp(entry.resolvedPath.c_str(), source.c_str()) == 0)) {
+            entry.stale = true;
+            entry.retry = 0;
+            entry.misses = 0;
+        }
     }
+}
+
+bool Icons::MarkAppIconsStale() {
+    auto& cache = Cache();
+    bool marked = false;
+    for (auto& [key, entry] : cache) {
+        const auto& src = std::get<0>(key);
+        if (src.starts_with(L"shell:stock-")) continue;
+        if (!entry.bitmap) {
+            entry.retry = 0;
+            entry.misses = 0;
+            marked = true;
+            continue;
+        }
+        const bool isApp = src.starts_with(L"shell:AppsFolder\\") ||
+                           (IsLocalFixedPath(src) && (HasExtension(src, L".exe") || HasExtension(src, L".lnk") || HasExtension(src, L".ico")));
+        if (isApp) {
+            entry.stale = true;
+            marked = true;
+        }
+    }
+    if (marked) icon_loader::InvalidateAll();
+    return marked;
+}
+
+bool Icons::HasPendingRetry() {
+    for (const auto& [key, entry] : Cache()) {
+        if (!entry.bitmap && entry.retry != 0 && !entry.refreshing) return true;
+    }
+    return false;
 }
 
 std::wstring Icons::ResolveUpdatedPath(const std::wstring& path) { return ResolveFreshSource(path); }
