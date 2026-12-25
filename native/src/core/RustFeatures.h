@@ -163,7 +163,21 @@ OtbText otb_meter_text(const wchar_t* key, size_t len, bool* high);
 OtbText otb_meter_words(const wchar_t* key, size_t len, int32_t lang);
 void otb_meter_probe(int32_t cpu, int32_t memory, double down, double up);
 
+// src/keys_shown.rs: the shortcuts pressed, at the bottom of the screen
+void otb_keys_shown_set(bool wanted);
+bool otb_keys_shown_probe(uint32_t held, uint32_t key);  // 1 Ctrl, 2 Alt, 4 Shift, 8 Win
+
+// src/microphone.rs: every microphone at once; -1 none, 0 open, 1 muted
+int32_t otb_microphone();
+void otb_microphone_look();
+void otb_microphone_toggle(int32_t lang);
+
+// src/type_out.rs: one copied line typed into `window` key by key
+bool otb_type_out_can(const wchar_t* text, size_t len);
+void otb_type_out(const wchar_t* text, size_t len, HWND window);
+
 // src/app_mute.rs
+void otb_app_volume_step(const wchar_t* name, size_t len, const wchar_t* shown, size_t shown_len, int32_t steps, int32_t lang);
 int32_t otb_mute_look(const wchar_t* name, size_t len, uint32_t wait);
 void otb_mute_toggle(const wchar_t* name, size_t len);
 bool otb_mute_is(const wchar_t* name, size_t len);

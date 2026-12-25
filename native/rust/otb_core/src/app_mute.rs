@@ -1,19 +1,21 @@
 //! The sound of one app, by its program's file name in small letters ("chrome.exe"): every session it has on the default
 //! output. The sessions are read on a worker thread; what was read last is kept for the dock's painting.
 
-use crate::ffi::{filled, string};
+use crate::ffi::{filled, say, string};
 use crate::files::aside;
+use crate::pick::tell;
 use std::collections::BTreeMap;
 use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use windows::core::{Interface, Owned, Result, PWSTR};
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{HANDLE, POINT};
 use windows::Win32::Media::Audio::{
     eMultimedia, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 #[derive(Default)]
 struct Known {
@@ -120,6 +122,59 @@ pub unsafe extern "C" fn otb_mute_toggle(name: *const u16, len: usize) {
     }
 }
 
+fn stepped(level: f32, steps: i32) -> f32 {
+    // On whole fives, whatever it was before.
+    ((level * 20.).round() as i32 + steps).clamp(0, 20) as f32 / 20.
+}
+
+/// The new level of the app's sessions; none without one.
+fn turn(name: &str, steps: i32) -> Option<f32> {
+    // Fast turns come one after the other.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let own: Vec<_> = sessions().unwrap_or_default().into_iter().filter(|(program, _)| program == name).map(|(_, volume)| volume).collect();
+    // The loudest decides, and all follow it.
+    let level = own.iter().filter_map(|volume| unsafe { volume.GetMasterVolume() }.ok()).reduce(f32::max).map(|before| stepped(before, steps));
+    if let Some(level) = level {
+        for volume in &own {
+            unsafe {
+                let _ = volume.SetMasterVolume(level, core::ptr::null());
+                if steps > 0 {
+                    let _ = volume.SetMute(false, core::ptr::null());
+                }
+            }
+        }
+    }
+    drop(own);
+    if com {
+        unsafe { CoUninitialize() };
+    }
+    level
+}
+
+/// Turns the app's own volume by `steps` of five hundredths and says what it is now; up gives a muted app its sound back.
+/// `shown` is how the app is called.
+///
+/// # Safety
+/// The texts hold as many units as said.
+#[no_mangle]
+pub unsafe extern "C" fn otb_app_volume_step(name: *const u16, len: usize, shown: *const u16, shown_len: usize, steps: i32, lang: i32) {
+    let (name, shown) = (string(name, len), string(shown, shown_len));
+    if name.is_empty() || steps == 0 {
+        return;
+    }
+    aside("app volume", move || {
+        let level = turn(&name, steps);
+        let mut near = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut near) };
+        match level {
+            Some(level) => tell(&format!("{shown} {} {:.0}%", say(lang, ["음량", "volume", "音量", "音量"]), level * 100.), Some(0x3478FD), near, 900),
+            None => tell(&format!("{shown} · {}", say(lang, ["지금은 소리를 내지 않습니다", "not playing any sound", "今は音を出していません", "当前没有声音"])), Some(0x7A828C), near, 900),
+        }
+    });
+}
+
 /// As read last. No device is touched.
 ///
 /// # Safety
@@ -162,4 +217,14 @@ pub unsafe extern "C" fn otb_mute_probe(name: *const u16, len: usize, muted: boo
     let mut known = known();
     known.muted.insert(string(name, len), muted);
     known.read = GetTickCount64();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stepped;
+
+    #[test]
+    fn whole_steps() {
+        assert_eq!((stepped(1., 1), stepped(0.52, 1), stepped(0.52, -1), stepped(0.03, -2)), (1., 0.55, 0.45, 0.));
+    }
 }

@@ -123,11 +123,18 @@ bool Dock::MiddleButton(UINT message, LPARAM point) {
 }
 
 bool Dock::WheelOverApps(WPARAM w, LPARAM point) {
-    if (!wheelWindows) return true;
+    const bool sound = wheelVolume && (GET_KEYSTATE_WPARAM(w) & MK_CONTROL);
+    if (!wheelWindows && !sound) return true;
     POINT at{GET_X_LPARAM(point), GET_Y_LPARAM(point)};
     ScreenToClient(apps.Handle(), &at);
     const int index = HitItem(Along(MAKELPARAM(at.x, at.y))), notches = otb_wheel_notches(&appWheel, GET_WHEEL_DELTA_WPARAM(w));
     if (!notches || (index != kDesktopsSlot && (index < 0 || index >= int(items.size())))) return true;
+    if (sound && index != kDesktopsSlot) {
+        const Item& item = items[size_t(index)];
+        const std::wstring program = ProgramOf(item), &shown = item.pin.name;
+        otb_app_volume_step(program.data(), program.size(), shown.data(), shown.size(), notches, rust::Lang());
+        return true;
+    }
     previews.Close();
     if (index == kDesktopsSlot) otb_step_desktop(notches > 0 ? -1 : 1, kOwnKeys);
     else CycleWindows(items[size_t(index)], notches > 0 ? -1 : 1);

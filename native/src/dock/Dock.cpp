@@ -2751,6 +2751,7 @@ void Dock::LoadDockOptions(auto& settings) {
         StartKey::SetFindMouse(settings["FindMouse"].Bool(false));
         static const int kDarker[] = {20, 35, 50};
         otb_darker_set(settings["ScreenDarker"].Bool(false) ? kDarker[std::clamp(int(settings["ScreenDarkerLevel"].Number(0)), 0, 2)] : 0);
+        otb_keys_shown_set(settings["ShowKeys"].Bool(false));
         otb_clicks_set(settings["ShowClicks"].Bool(false));
         otb_reminders_set(settings["BreakReminder"].Number(0), settings["BatteryFullAlert"].Number(0), settings["BatteryLowAlert"].Number(0), rust::Lang());
         static const int kDark[] = {25, 45, 65};

@@ -711,8 +711,6 @@ extern const Word kNative[] = {
     {L"Shift를 누르고 클릭하면 새 창이 열리고, Ctrl을 누르고 클릭하면 마지막에 쓴 창이 열립니다. 창 미리보기를 가운데 클릭하면 그 창을 닫습니다", L"Shift+click opens a new window, and Ctrl+click opens the window used last. Middle-click a window preview to close that window", L"Shift キーを押しながらクリックすると新しいウィンドウが、Ctrl キーを押しながらクリックすると最後に使ったウィンドウが開きます。ウィンドウのプレビューをホイールクリックすると、そのウィンドウを閉じます", L"按住 Shift 单击会打开新窗口，按住 Ctrl 单击会打开上次使用的窗口。中键单击窗口预览可关闭该窗口"},
     {L"앱에서 휠로 창 전환", L"Scroll on an app to switch windows", L"アプリ上のホイールでウィンドウを切り替え", L"在应用上滚动切换窗口"},
     {L"앱 아이콘 위에서 휠을 돌리면 그 앱의 창을 차례로 앞으로 가져옵니다. 데스크톱 전환 버튼 위에서는 가상 데스크톱을 바꿉니다", L"Scrolling over an app icon brings its windows forward one after another. Over the desktops button it switches virtual desktops", L"アプリアイコンの上でホイールを回すと、そのアプリのウィンドウを順に前面に表示します。デスクトップ切り替えボタンの上では仮想デスクトップを切り替えます", L"在应用图标上滚动滚轮，可依次将该应用的窗口置于前台。在桌面切换按钮上可切换虚拟桌面"},
-    {L"상태 영역에서 휠로 음량 조절", L"Scroll on the status area to change the volume", L"ステータス領域のホイールで音量を調整", L"在状态区域滚动调节音量"},
-    {L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다", L"Scroll over the clock and the status icons. Middle-click them to mute or unmute", L"時計とステータスアイコンの上でホイールを回します。ホイールクリックでミュートを切り替えます", L"在时钟和状态图标上滚动滚轮。中键单击可开启或关闭静音"},
     {L"Win+숫자로 앱 열기", L"Open apps with Win+number", L"Win+数字でアプリを開く", L"使用 Win+数字打开应用"},
     {L"Win+1은 작업표시줄의 첫 번째 앱, Win+0은 열 번째 앱입니다. Shift를 함께 누르면 새 창을 엽니다", L"Win+1 is the first app on the taskbar and Win+0 the tenth. Add Shift to open a new window", L"Win+1 はタスクバーの 1 番目、Win+0 は 10 番目のアプリです。Shift を一緒に押すと新しいウィンドウを開きます", L"Win+1 对应任务栏上的第一个应用，Win+0 对应第十个。同时按 Shift 可打开新窗口"},
     {L"CPU 사용률", L"CPU usage", L"CPU 使用率", L"CPU 使用率"},
@@ -788,6 +786,13 @@ extern const Word kNative[] = {
     {L"최근 받은 파일", L"Recent downloads", L"最近のダウンロード", L"最近下载"},
     {L"다운로드 폴더 열기", L"Open the Downloads folder", L"ダウンロード フォルダーを開く", L"打开下载文件夹"},
     {L"추적 정보 떼고 붙여넣기", L"Paste without tracking", L"追跡情報を除いて貼り付け", L"去除跟踪信息后粘贴"},
+    {L"마이크 끄기", L"Mute microphones", L"マイクをオフ", L"关闭麦克风"},
+    {L"단축키 표시", L"Show shortcuts", L"ショートカット表示", L"显示快捷键"},
+    {L"키보드로 입력하듯 붙여넣기", L"Paste by typing", L"キー入力として貼り付け", L"以键入方式粘贴"},
+    {L"휠로 음량 조절", L"Volume with the wheel", L"ホイールで音量調節", L"用滚轮调节音量"},
+    {L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다. Ctrl을 누르고 앱 아이콘 위에서 돌리면 그 앱의 음량만 바뀝니다", L"Turn the wheel over the clock and the status icons; a middle click mutes. With Ctrl held over an app's icon, only that app's volume changes", L"時計と状態アイコンの上でホイールを回します。中央クリックでミュートを切り替えます。Ctrl を押しながらアプリのアイコンの上で回すと、そのアプリの音量だけが変わります", L"在时钟和状态图标上滚动滚轮。单击中键可切换静音。按住 Ctrl 在应用图标上滚动，只调节该应用的音量"},
+    {L"누른 단축키 표시", L"Show pressed shortcuts", L"押したショートカットを表示", L"显示按下的快捷键"},
+    {L"Ctrl, Alt, Win과 함께 누른 키와 기능 키를 화면 아래에 잠깐 표시합니다. 글자만 입력하는 것은 표시하지 않습니다", L"Keys pressed with Ctrl, Alt or Win, and function keys, appear briefly at the bottom of the screen. Plain typing is not shown", L"Ctrl、Alt、Win と一緒に押したキーとファンクションキーを画面下に短く表示します。文字の入力は表示しません", L"在屏幕底部短暂显示与 Ctrl、Alt、Win 一起按下的键以及功能键。不显示普通输入"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

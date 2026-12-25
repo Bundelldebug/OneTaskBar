@@ -60,6 +60,8 @@ const Spec kSpecs[] = {
     {L"numbers", "pref-numbers", L"밝기·음량 수치", "SliderValueNumbers", false},
     {L"window-drop", "pref-window-drop", L"드래그 분할·팝업", "DockWindowDrop", true},
     {L"show-clicks", "pref-hover", L"클릭 표시", "ShowClicks", false},
+    {L"microphone", "microphone", L"마이크 끄기", nullptr, false},
+    {L"show-keys", "pref-numbers", L"단축키 표시", "ShowKeys", false},
     {L"darker", "moon", L"화면 더 어둡게", "ScreenDarker", false},
     {L"dim-others", "moon", L"뒤 창 어둡게", "DimOthers", false},
     {L"cover", "pref-cover", L"큰 미디어 커버", "NowBarLargeCover", false},
@@ -169,6 +171,7 @@ bool toggles::DefaultOutside(const std::wstring& key) {
 void toggles::Reload() {
     settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     windowsDark = ReadWindowsDark();
+    otb_microphone_look();
     startup = logon::Enabled();
     FindApps();
 }
@@ -183,6 +186,7 @@ bool toggles::On(const std::wstring& key) {
     if (spec->preference) return settings[spec->preference].Bool(spec->standard);
     if (key == L"theme") return Dark();
     if (key == L"awake") return otb_awake_left() != 0;
+    if (key == L"microphone") return otb_microphone() == 1;
     if (key == L"startup") return startup;
     return false;
 }
@@ -200,7 +204,7 @@ std::wstring toggles::Caption(const std::wstring& key) {
     if (!spec) return L"";
     if (key == L"second-screen" || key == L"storage-share" || key == L"camera-share") return L"연결 안 됨";
     if (key == L"awake" && otb_awake_left() > 0) return rust::Take(otb_awake_words(rust::Lang()));
-    if (spec->preference || key == L"theme" || key == L"awake" || key == L"startup") return On(key) ? L"켜짐" : L"꺼짐";
+    if (spec->preference || key == L"theme" || key == L"awake" || key == L"startup" || key == L"microphone") return On(key) ? L"켜짐" : L"꺼짐";
     return L"";
 }
 
@@ -223,6 +227,8 @@ std::string toggles::Invoke(const std::wstring& key) {
     }
     if (key == L"awake") {
         otb_awake_set(On(key) ? 0 : -1);
+    } else if (key == L"microphone") {
+        otb_microphone_toggle(rust::Lang());
     } else if (key == L"startup") {
         logon::Set(!startup, GetCommandLineW() && wcsstr(GetCommandLineW(), L"--replace") != nullptr);
         startup = logon::Enabled();

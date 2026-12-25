@@ -722,7 +722,7 @@ void QuickPanel::Toggle(const std::wstring& key) {
     if (toggles::Handles(key)) {
         // QuickActionCatalog.Commands run; the rest switch in place.
         const toggles::Spec* spec = toggles::Find(key);
-        bool switches = spec && (spec->preference || key == L"theme" || key == L"awake" || key == L"startup");
+        bool switches = spec && (spec->preference || key == L"theme" || key == L"awake" || key == L"startup" || key == L"microphone");
         if (!switches) {
             Shortcut(key);
             return;

@@ -231,6 +231,14 @@ void Paste(const std::wstring& text) {
     });
     if (timer) pasteTargets[timer] = target;
 }
+
+// For a field that takes no pasting: the keys of the text itself. The clipboard stays as it is.
+void TypeOut(const std::wstring& text) {
+    HWND target = lastForeground;
+    if (!target || !IsWindow(target)) return;
+    SetForegroundWindow(target);
+    otb_type_out(text.data(), text.size(), target);
+}
 }  // namespace clipboard_history
 
 namespace {
@@ -322,7 +330,7 @@ bool ClipboardPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 
 void ClipboardPanel::Context(int id) {
     if (id < kEntries || id - kEntries >= int(shown.size())) return;
-    enum { kPaste = 1, kCopy, kPin, kDelete, kQr, kNote, kShapes = 10 };
+    enum { kPaste = 1, kCopy, kPin, kDelete, kQr, kNote, kType, kShapes = 10 };
     static const wchar_t* const names[] = {L"한 줄로 붙여넣기", L"대문자로 붙여넣기", L"소문자로 붙여넣기", L"추적 정보 떼고 붙여넣기"};
     const auto entry = shown[size_t(id - kEntries)];
     std::vector<GlassMenuItem> menu{{kPaste, L"붙여넣기", "clipboard"}, {kCopy, L"복사만 하기", "clipboard"}, {}};
@@ -332,6 +340,7 @@ void ClipboardPanel::Context(int id) {
         const bool useful = shapes[i] != entry.text && (i || entry.text.find(L'\n') != std::wstring::npos);
         if (useful) menu.push_back({kShapes + i, names[i], i == 3 ? "internet" : "edit"});
     }
+    if (otb_type_out_can(entry.text.data(), entry.text.size())) menu.push_back({kType, L"키보드로 입력하듯 붙여넣기", "edit"});
     // One line that fits the search field: anything else would come out as another code.
     if (showQr && entry.text.size() <= 117 && entry.text.find_first_of(L"\r\n\t") == std::wstring::npos) menu.push_back({kQr, L"QR 코드로 보기", "smart-select"});
     menu.push_back({kNote, L"화면에 메모로 붙이기", "pin"});
@@ -352,6 +361,7 @@ void ClipboardPanel::Context(int id) {
     HideNow();
     if (choice == kNote) otb_pin_text(entry.text.data(), entry.text.size(), style::Dark());
     else if (choice == kQr) showQr(entry.text);
+    else if (choice == kType) clipboard_history::TypeOut(entry.text);
     else if (choice == kCopy) shell::CopyText(entry.text);
     else clipboard_history::Paste(choice >= kShapes ? shapes[choice - kShapes] : entry.text);
 }

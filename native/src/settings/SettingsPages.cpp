@@ -566,11 +566,12 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
     middle.size = 15;
     rows.push_back(middle);
     rows.push_back(Pref(writer, L"앱에서 휠로 창 전환", L"앱 아이콘 위에서 휠을 돌리면 그 앱의 창을 차례로 앞으로 가져옵니다. 데스크톱 전환 버튼 위에서는 가상 데스크톱을 바꿉니다", "DockWheelWindows", true));
-    rows.push_back(Pref(writer, L"상태 영역에서 휠로 음량 조절", L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다", "DockWheelVolume", true));
+    rows.push_back(Pref(writer, L"휠로 음량 조절", L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다. Ctrl을 누르고 앱 아이콘 위에서 돌리면 그 앱의 음량만 바뀝니다", "DockWheelVolume", true));
     rows.push_back(Pref(writer, L"Win+숫자로 앱 열기", L"Win+1은 작업표시줄의 첫 번째 앱, Win+0은 열 번째 앱입니다. Shift를 함께 누르면 새 창을 엽니다", "DockNumberKeys", true));
     rows.push_back(Pref(writer, L"Caps Lock · Num Lock 상태 알림", L"키를 누르면 켜졌는지 꺼졌는지 화면 아래에 잠깐 표시합니다", "LockKeyNotice", false));
     rows.push_back(Pref(writer, L"Ctrl 두 번으로 마우스 찾기", L"Ctrl 키를 빠르게 두 번 누르면 마우스 위치에 고리가 표시됩니다. 전체 화면 앱에서는 동작하지 않습니다", "FindMouse", false));
     rows.push_back(Pref(writer, L"마우스 클릭 표시", L"클릭한 자리에 고리를 잠깐 그립니다. 왼쪽 버튼은 파란색, 오른쪽 버튼은 주황색입니다. 화면을 녹화하거나 보여 줄 때 씁니다", "ShowClicks", false));
+    rows.push_back(Pref(writer, L"누른 단축키 표시", L"Ctrl, Alt, Win과 함께 누른 키와 기능 키를 화면 아래에 잠깐 표시합니다. 글자만 입력하는 것은 표시하지 않습니다", "ShowKeys", false));
     rows.push_back(Heading(L"화면 더 어둡게"));
     rows.push_back(Pref(writer, L"화면을 더 어둡게", L"모니터의 가장 낮은 밝기보다 더 어둡게 합니다. 화면 캡처에는 나타나지 않습니다. 빠른 설정에도 추가할 수 있습니다", "ScreenDarker", false));
     Block deeper = Combo(L"더 어두운 정도", {L"약하게", L"보통", L"진하게"}, [writer] { return std::clamp(writer.prefs().Int("ScreenDarkerLevel", 0), 0, 2); }, [writer](int value) { writer.Set("ScreenDarkerLevel", value); });

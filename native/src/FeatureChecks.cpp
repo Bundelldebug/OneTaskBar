@@ -388,6 +388,15 @@ void FeatureChecks::Windows(auto& check, auto& capture) {
         for (int i = 0; i < 40 && IsWindow(mini); ++i) Pump(25);
         check(!IsWindow(mini) && IsWindow(own[0]), "a right click closes the view and not the window");
     }
+    otb_keys_shown_set(true);
+    check(otb_keys_shown_probe(5, 'T') && !otb_keys_shown_probe(0, 'T') && !otb_keys_shown_probe(4, 'T'), "shortcuts are shown, typing is not");
+    Pump(400);
+    otb_keys_shown_set(false);
+    Pump(1300);
+    otb_microphone_look();
+    Pump(500);
+    check(otb_microphone() >= -1, ("microphones are read: " + std::to_string(otb_microphone())).c_str());
+    check(otb_type_out_can(L"a1!", 3) && !otb_type_out_can(L"a\nb", 3), "one line can be typed");
     otb_clicks_set(true);
     otb_clicks_probe(500, 420, true);
     Pump(170);
