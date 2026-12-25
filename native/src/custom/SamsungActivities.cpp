@@ -5,6 +5,7 @@
 #include <cwctype>
 #include <map>
 #include "activity/NotificationActivityPolicy.h"
+#include "core/RustFeatures.h"
 #include "core/Com.h"
 #include "shell/AppWindows.h"
 #include "core/WorkProfile.h"
@@ -166,7 +167,7 @@ std::vector<activity::Item> SamsungItems(IUIAutomation* automation, const Json& 
         return {};
     }
     const auto now = GetTickCount64();
-    if (!checked || now - checked >= 3000) {
+    if (!checked || now - checked >= (sessions.empty() ? otb_idle_pause(3000) : 3000)) {
         UpdateSamsungSession(automation, settings, sessions, checked, now);
     }
     std::vector<activity::Item> result;

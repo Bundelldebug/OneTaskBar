@@ -6,7 +6,9 @@ use std::os::windows::ffi::OsStringExt;
 use windows::core::{Owned, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Registry::{RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
 /// A key of the user's registry and what is under it.
 pub struct KeyWatch {
@@ -91,6 +93,26 @@ pub unsafe extern "C" fn otb_sqlite_version(path: *const u16, len: usize) -> u64
     std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).map_or(0, |()| sqlite_version(&head))
 }
 
+/// How long to wait between two looks: twice the usual once nobody has touched the PC for more than a minute.
+fn unhurried(usual: u32, idle: u32) -> u32 {
+    if idle > 60_000 {
+        usual.saturating_mul(2)
+    } else {
+        usual
+    }
+}
+
+/// `usual` milliseconds between two looks at what only the eye follows, or twice that while nobody uses the PC.
+#[no_mangle]
+pub extern "C" fn otb_idle_pause(usual: u32) -> u32 {
+    let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    if unsafe { GetLastInputInfo(&mut last) }.as_bool() {
+        unhurried(usual, unsafe { GetTickCount() }.wrapping_sub(last.dwTime))
+    } else {
+        usual
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,6 +124,12 @@ mod tests {
         assert!(!watch.changed());
         let mut missing = KeyWatch { path: "Software\\No such key of ours\0".encode_utf16().collect(), event: None, key: None };
         assert!(missing.changed() && missing.changed());
+    }
+
+    #[test]
+    fn slower_only_when_nobody_is_there() {
+        assert_eq!((unhurried(3000, 0), unhurried(3000, 60_000), unhurried(3000, 60_001)), (3000, 3000, 6000));
+        assert!([3000, 6000].contains(&otb_idle_pause(3000)));
     }
 
     #[test]

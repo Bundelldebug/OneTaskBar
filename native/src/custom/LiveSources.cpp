@@ -873,8 +873,8 @@ std::wstring ClaudeChat(std::wstring title) {
 class Turn {
 public:
     Turn(ULONGLONG period, ULONGLONG lead) : period(period), lead(lead) {}
-    bool Due(ULONGLONG now) {
-        if (last && now - last < period) return false;
+    bool Due(ULONGLONG now, bool unhurried = false) {
+        if (last && now - last < (unhurried ? otb_idle_pause(uint32_t(period)) : period)) return false;
         last = last ? now : now - lead;
         return true;
     }
@@ -1351,7 +1351,7 @@ static void CollectAssistantActivity(HRESULT& init, auto& automation, auto& last
 static void InspectTaskbar(HRESULT& init, auto& automation, ULONGLONG& now) {
     static Turn taskbar(3000, 1000);
     static std::map<std::wstring, std::wstring> lastWords;
-    if (taskbar.Due(now)) {
+    if (taskbar.Due(now, true)) {
         if (!automation && SUCCEEDED(init))
             automation = CreateAutomationClient();
         std::map<std::wstring, bool> found = TaskbarAlerts(automation.Get(), lastWords);
@@ -1408,9 +1408,9 @@ static void CollectGameActivity(HRESULT& init, auto& automation, ULONGLONG& now,
 
 static void CollectClaudeActivity(HRESULT& init, auto& automation, ULONGLONG& lastClaude, ULONGLONG& claudeSince,
     bool& claudeAnswering, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now, Json& settings, auto& items) {
-    // Claude answering (the UI is read every 3 s).
+    // Claude answering (the UI is read every 3 s; every 6 s while nobody uses the PC and no answer is running).
     if (Wanted(settings, "LiveClaude")) {
-        if (now - lastClaude >= 3000) {
+        if (now - lastClaude >= (claudeAnswering ? 3000 : otb_idle_pause(3000))) {
             ReadClaude(init, automation, lastClaude, claudeSince, claudeAnswering, claudeTitle, claudeOwner, now);
         }
         if (claudeAnswering) {

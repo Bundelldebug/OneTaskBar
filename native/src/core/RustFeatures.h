@@ -112,6 +112,8 @@ struct OtbKeyWatch;
 OtbKeyWatch* otb_key_watch_new(const wchar_t* path, size_t len);
 bool otb_key_watch_changed(OtbKeyWatch* watch);
 void otb_key_watch_free(OtbKeyWatch* watch);
+// `usual` milliseconds, or twice that when nobody has used the PC for more than a minute.
+uint32_t otb_idle_pause(uint32_t usual);
 // Changes with every write to a SQLite file; 0 when that cannot be told from its header.
 uint64_t otb_sqlite_version(const wchar_t* path, size_t len);
 

@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <cwctype>
+#include "core/RustFeatures.h"
 #include "core/Com.h"
 #include "shell/AppWindows.h"
 #include "core/WorkProfile.h"
@@ -277,7 +278,8 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
         return {};
     }
     const auto now = GetTickCount64();
-    if (!checked || now - checked >= 3000) {
+    const bool answering = std::any_of(sessions.begin(), sessions.end(), [](const auto& session) { return session.answering; });
+    if (!checked || now - checked >= (answering ? 3000 : otb_idle_pause(3000))) {
         // Its second look comes two seconds early: from then on it does not fall into the second Claude is read in.
         checked = checked ? now : now - 2000;
         const auto windows = ListAppWindows(true);
