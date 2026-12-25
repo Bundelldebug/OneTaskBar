@@ -1,5 +1,13 @@
 # Shared handoff
 
+## Native 10.0.0 A1A9 stable published, README updated, 2026-12-25
+
+Owner: put it on GitHub and update the README, keeping the version, download and license badges. Published https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A9 (latest, unsigned) from b63cc24; the downloaded assets match the checksums. The same exe is installed here, SHA256 9F3892B2D12981B265169BC6445A0B813B8EB663374CB6FD8B675546ED544C19.
+- `main` was fast-forwarded to the release branch, because GitHub shows its README there. Its only own commit was the merge of pull request 36, whose content was already in.
+- README.md and README-ko.md describe the A1A9 features with four new pictures from the `features` check (sample content). Keep the three badges in both files.
+- The Windows build workflow now builds 10.0.0 A1A9 and installs the Rust GNU toolchain.
+- Next: the open owner checks in the section below; no other task pending.
+
 ## Native 10.0.0 A1A9 development: VeloraBar improvements in Rust, 2026-12-25
 
 Owner: start the next version from the linked document (`PORT_FROM_VELORABAR.md`, untracked), in One TaskBar's own design, with **all new features written in Rust**. Base 7c91c7e, commits f61f515 (Rust) and 620ba79 (wiring). Local only: no push, no publication. Installed SHA256 F7F8F1147BB22961E227C21C4D554AC69E7B9FA8808714A7431DC04D8959952A (`.qa-data/a1a9n-1225/applied`), replaced by the build in the next line.

@@ -1,5 +1,13 @@
 # Validation
 
+## Native 10.0.0 A1A9 release, 2026-12-25
+
+SHA256 9F3892B2D12981B265169BC6445A0B813B8EB663374CB6FD8B675546ED544C19 (code 2bdad73, tag b63cc24). Private reports in `.qa-data/a1a9n-release`.
+- 112 isolated runs on the shipped bytes (10 modes without windows at UI 95, 51 modes at UI 95 and UI 100): 110 pass. `dock-alignment` and `reference-ui` failed once each at UI 100 and then passed 4 of 4 repeats; A1A8 passes both. The first read app positions short of their place in two scenes, the second saved blank pictures. Causes not established.
+- Installed app, 30 s, share of 16 logical processors, app and guard, panels closed, owner using the PC: 0.211 % (17 frames/s) and 0.279 % (19 frames/s), private bytes about 192 to 200 MiB. Not a rest figure; the rest samples of the preceding build are below. No stall or crash line. No further optimization was made for the release.
+- Package `.qa-data/release-10.0.0-A1A9-20261225`: 16 files match in setup and zip, NotSigned, Defender found no threats. Setup 2D8C9C564986FB456B85B0641F48434B0CA8E54A1D58FB74B835F1541BEE1622, zip E21F7D7A7EEFDC62AF0AB0C2A507603038B53075F279C46DF797FCF3606CED32.
+- Not run: `Test-NativeSession` (panels, recovery, used runtime), Test-Restart, `activation`, a real install, update or uninstall, second monitor, battery.
+
 ## Native 10.0.0 A1A9 development, 2026-12-25
 
 Installed F7F8F1147BB22961E227C21C4D554AC69E7B9FA8808714A7431DC04D8959952A (source 620ba79). Private reports in `.qa-data/a1a9n-1225`.
