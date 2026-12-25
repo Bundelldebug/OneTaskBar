@@ -1,0 +1,250 @@
+//! What goes onto the clipboard, and what the clipboard history can do with an entry.
+
+use crate::answers::hex_colour;
+use crate::ffi::{list, say, slice, string, wide, OtbText};
+use core::mem::size_of;
+use windows::core::{Owned, PCWSTR};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, LPARAM, POINT};
+use windows::Win32::Globalization::{
+    FindNLSStringEx, LCMapStringEx, FIND_FROMSTART, LCMAP_LINGUISTIC_CASING, LCMAP_LOWERCASE, LCMAP_UPPERCASE, LINGUISTIC_IGNORECASE,
+};
+use windows::Win32::Graphics::Gdi::{BITMAPINFOHEADER, BI_RGB};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
+use windows::Win32::UI::Shell::DROPFILES;
+
+/// Open for as long as it is kept.
+struct Clipboard;
+
+impl Clipboard {
+    fn take() -> Option<Clipboard> {
+        unsafe { OpenClipboard(None).ok()? };
+        let open = Clipboard;
+        unsafe { EmptyClipboard().ok()? };
+        Some(open)
+    }
+
+    /// The clipboard owns the memory once it is taken; otherwise it is freed here.
+    fn put(&self, format: u32, bytes: &[u8]) -> bool {
+        unsafe {
+            let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) else { return false };
+            let memory: Owned<HGLOBAL> = Owned::new(memory);
+            let into = GlobalLock(*memory);
+            if into.is_null() {
+                return false;
+            }
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), into as *mut u8, bytes.len());
+            let _ = GlobalUnlock(*memory);
+            let taken = SetClipboardData(format, Some(HANDLE(memory.0))).is_ok();
+            if taken {
+                core::mem::forget(memory);
+            }
+            taken
+        }
+    }
+}
+
+impl Drop for Clipboard {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseClipboard() };
+    }
+}
+
+fn bytes_of<T: Copy>(items: &[T]) -> &[u8] {
+    unsafe { core::slice::from_raw_parts(items.as_ptr() as *const u8, core::mem::size_of_val(items)) }
+}
+
+/// `secret` keeps it out of the clipboard histories, this app's and Windows', and off the cloud clipboard.
+///
+/// # Safety
+/// `text` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_copy_text(text: *const u16, len: usize, secret: bool) -> bool {
+    let words: Vec<u16> = slice(text, len).iter().copied().chain([0]).collect();
+    let Some(clipboard) = Clipboard::take() else { return false };
+    if secret {
+        // The rules first: without them the text is not put there at all.
+        for rule in ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
+            let format = RegisterClipboardFormatW(PCWSTR(wide(rule).as_ptr()));
+            if format == 0 || !clipboard.put(format, &0u32.to_ne_bytes()) {
+                return false;
+            }
+        }
+    }
+    clipboard.put(CF_UNICODETEXT.0.into(), bytes_of(&words))
+}
+
+/// Files as Explorer copies them, to paste into a folder or a message.
+///
+/// # Safety
+/// `paths` holds `len` units: the paths, each ended by a zero.
+#[no_mangle]
+pub unsafe extern "C" fn otb_copy_files(paths: *const u16, len: usize) -> bool {
+    let paths = list(paths, len);
+    if paths.is_empty() {
+        return false;
+    }
+    let head = DROPFILES { pFiles: size_of::<DROPFILES>() as u32, pt: POINT::default(), fNC: false.into(), fWide: true.into() };
+    let mut bytes = core::slice::from_raw_parts(&head as *const DROPFILES as *const u8, size_of::<DROPFILES>()).to_vec();
+    for path in &paths {
+        bytes.extend(bytes_of(path));
+        bytes.extend([0, 0]);
+    }
+    bytes.extend([0, 0]);
+    Clipboard::take().is_some_and(|clipboard| clipboard.put(CF_HDROP.0.into(), &bytes))
+}
+
+/// A black and white picture, `side` by `side`.
+pub fn put_picture(side: i32, dark: impl Fn(i32, i32) -> bool) -> bool {
+    let pixels: Vec<u32> = (0..side).rev().flat_map(|y| (0..side).map(move |x| (x, y))).map(|(x, y)| if dark(x, y) { 0xFF00_0000 } else { 0xFFFF_FFFF }).collect();
+    let head = BITMAPINFOHEADER {
+        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: side,
+        biHeight: side,
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB.0,
+        biSizeImage: (pixels.len() * 4) as u32,
+        ..Default::default()
+    };
+    let bytes = [bytes_of(&[head]), bytes_of(&pixels)].concat();
+    Clipboard::take().is_some_and(|clipboard| clipboard.put(CF_DIB.0.into(), &bytes))
+}
+
+// ---- an entry of the history ----
+
+/// The web address when the whole text is one (http or https).
+fn link(text: &str) -> Option<&str> {
+    let address = text.trim();
+    let body = ["https://", "http://"].iter().find_map(|scheme| address.get(..scheme.len()).filter(|start| start.eq_ignore_ascii_case(scheme)).map(|_| &address[scheme.len()..]))?;
+    let whole = address.len() <= 2000 && body.starts_with(char::is_alphanumeric) && !address.contains(|c: char| c <= ' ' || c.is_whitespace() || "\"<>".contains(c));
+    whole.then_some(address)
+}
+
+/// How long a text is, when its card shows only the beginning: "12줄 · 340자".
+fn extent(text: &str, lang: i32) -> String {
+    let all = text.trim();
+    let (lines, letters) = (all.matches('\n').count() + 1, all.chars().count());
+    if lines < 3 && letters < 80 {
+        return String::new();
+    }
+    let letters = format!("{letters}{}", say(lang, ["자", " characters", "文字", "个字符"]));
+    if lines < 2 {
+        letters
+    } else {
+        format!("{lines}{}  ·  {letters}", say(lang, ["줄", " lines", "行", "行"]))
+    }
+}
+
+fn one_line(text: &str) -> String {
+    text.split(['\r', '\n', '\t', ' ']).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// In capitals or small letters, as the user's language writes them.
+fn cased(text: &[u16], capitals: bool) -> Option<Vec<u16>> {
+    if text.is_empty() {
+        return None;
+    }
+    let how = LCMAP_LINGUISTIC_CASING | if capitals { LCMAP_UPPERCASE } else { LCMAP_LOWERCASE };
+    unsafe {
+        let size = LCMapStringEx(PCWSTR::null(), how, text, None, None, None, LPARAM(0));
+        let mut out = vec![0u16; usize::try_from(size).ok()?];
+        (LCMapStringEx(PCWSTR::null(), how, text, Some(&mut out), None, None, LPARAM(0)) > 0).then_some(out)
+    }
+}
+
+/// # Safety
+/// `text` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_clip_link(text: *const u16, len: usize) -> OtbText {
+    link(&string(text, len)).map_or(OtbText::EMPTY, Into::into)
+}
+
+/// A colour written as #RGB or #RRGGBB: 0xRRGGBB, or -1.
+///
+/// # Safety
+/// `text` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_clip_colour(text: *const u16, len: usize) -> i32 {
+    // Long entries are not colours: they are not looked through.
+    if len > 40 { -1 } else { hex_colour(string(text, len).trim()).unwrap_or(-1) }
+}
+
+/// # Safety
+/// `text` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_clip_extent(text: *const u16, len: usize, lang: i32) -> OtbText {
+    extent(&string(text, len), lang).into()
+}
+
+/// The text as the right-click menu pastes it: 0 on one line, 1 in capitals, 2 in small letters.
+///
+/// # Safety
+/// `text` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_clip_shape(text: *const u16, len: usize, shape: i32) -> OtbText {
+    let units = slice(text, len);
+    match shape {
+        0 => one_line(&String::from_utf16_lossy(units)).into(),
+        _ => OtbText::wide(cased(units, shape == 1).unwrap_or_else(|| units.to_vec())),
+    }
+}
+
+/// Where `asked` is in `text`, whatever the case, as the user's language compares them; -1 when it is not. `found` gets
+/// the length of what matched.
+///
+/// # Safety
+/// The pointers hold as many units as said; `found` may be null.
+#[no_mangle]
+pub unsafe extern "C" fn otb_find_text(text: *const u16, len: usize, asked: *const u16, asked_len: usize, found: *mut i32) -> i32 {
+    let (text, asked) = (slice(text, len), slice(asked, asked_len));
+    if text.is_empty() || asked.is_empty() {
+        return -1;
+    }
+    let mut length = 0;
+    let at = FindNLSStringEx(PCWSTR::null(), FIND_FROMSTART | LINGUISTIC_IGNORECASE.0, text, asked, Some(&mut length), None, None, LPARAM(0));
+    if let Some(found) = found.as_mut() {
+        *found = length;
+    }
+    if at >= 0 && length > 0 { at } else { -1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links() {
+        for text in ["https://example.com/a?b=c", "  HTTP://example.com\r\n", "https://한글.kr"] {
+            assert_eq!(link(text), Some(text.trim()), "{text}");
+        }
+        for text in ["example.com", "https://", "https://a b", "보기: https://example.com", "javascript:alert(1)", "https:///x", "ftp://a", "가나다라마바사", "https://a\"b"] {
+            assert_eq!(link(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn shapes() {
+        assert_eq!(one_line("  a\r\n b\t\tc "), "a b c");
+        let units: Vec<u16> = "Straße 가".encode_utf16().collect();
+        assert_eq!(String::from_utf16_lossy(&cased(&units, false).unwrap()), "straße 가");
+        assert_eq!(cased(&[], true), None);
+    }
+
+    #[test]
+    fn extents() {
+        assert_eq!(extent("짧은 글", 0), "");
+        assert_eq!(extent("a\nb\nc", 0), "3줄  ·  5자");
+        assert_eq!(extent(&"x".repeat(90), 1), "90 characters");
+    }
+
+    #[test]
+    fn finding() {
+        let find = |text: &str, asked: &str| {
+            let (text, asked): (Vec<u16>, Vec<u16>) = (text.encode_utf16().collect(), asked.encode_utf16().collect());
+            unsafe { otb_find_text(text.as_ptr(), text.len(), asked.as_ptr(), asked.len(), core::ptr::null_mut()) }
+        };
+        assert_eq!((find("분기 Report", "report"), find("abc", "d"), find("", "a"), find("a", "")), (3, -1, -1, -1));
+    }
+}

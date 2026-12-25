@@ -1,0 +1,184 @@
+#pragma once
+#include <windows.h>
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "ui/Loc.h"
+
+// The features written in Rust (native/rust/otb_core): their logic, decisions and Windows calls. The C++ side draws them
+// in the app's look and hands them its input. Texts are UTF-16; lists of texts end each one with a zero.
+extern "C" {
+
+struct OtbText {
+    wchar_t* ptr;
+    size_t len;
+};
+void otb_text_free(OtbText text);
+
+// src/answers.rs
+struct OtbAnswer {
+    int32_t kind, conversion, task, colour;
+    double value, seconds;
+    OtbText copy, due, words;
+};
+OtbAnswer otb_answer(const wchar_t* query, size_t len, int32_t lang);
+OtbText otb_answer_number(double value);
+OtbText otb_answer_example(size_t index, int32_t lang);
+
+// src/qr.rs
+int32_t otb_qr_make(const wchar_t* text, size_t len, uint8_t* out, size_t room);
+bool otb_qr_copy(const wchar_t* text, size_t len);
+
+// src/dates.rs
+struct OtbDay {
+    int32_t year, month, day;
+};
+OtbText otb_day_summary(OtbDay day, OtbDay today, int32_t lang);
+OtbDay otb_day_walk(OtbDay day, int32_t days);
+OtbText otb_clock_words(const wchar_t* zone, size_t zone_len, const wchar_t* name, size_t name_len, int32_t lang);
+
+// src/clip.rs
+bool otb_copy_text(const wchar_t* text, size_t len, bool secret);
+bool otb_copy_files(const wchar_t* paths, size_t len);
+OtbText otb_clip_link(const wchar_t* text, size_t len);
+int32_t otb_clip_colour(const wchar_t* text, size_t len);
+OtbText otb_clip_extent(const wchar_t* text, size_t len, int32_t lang);
+OtbText otb_clip_shape(const wchar_t* text, size_t len, int32_t shape);
+int32_t otb_find_text(const wchar_t* text, size_t len, const wchar_t* asked, size_t asked_len, int32_t* found);
+
+// src/files.rs
+struct OtbFileFacts {
+    int32_t known, folder, year, month, day;
+    uint64_t bytes;
+};
+void otb_show_in_folder(const wchar_t* path, size_t len);
+bool otb_open_files(const wchar_t* app, size_t app_len, const wchar_t* program, size_t program_len, const wchar_t* paths, size_t paths_len);
+OtbFileFacts otb_file_facts(const wchar_t* path, size_t len);
+OtbText otb_file_words(OtbFileFacts facts, const wchar_t* path, size_t len, int32_t lang);
+OtbText otb_stash_words(const wchar_t* path, size_t len, int32_t lang, bool* missing);
+void otb_pc_task(int32_t task);
+OtbText otb_toggle_page(const wchar_t* key, size_t len);
+
+// src/menu.rs
+int32_t otb_menu_key(const uint8_t* usable, size_t count, int32_t row, uint32_t key, bool tiles);
+
+// src/meter.rs
+int32_t otb_meter_sample();
+OtbText otb_meter_text(const wchar_t* key, size_t len, bool* high);
+OtbText otb_meter_words(const wchar_t* key, size_t len, int32_t lang);
+void otb_meter_probe(int32_t cpu, int32_t memory, double down, double up);
+
+// src/app_mute.rs
+int32_t otb_mute_look(const wchar_t* name, size_t len, uint32_t wait);
+void otb_mute_toggle(const wchar_t* name, size_t len);
+bool otb_mute_is(const wchar_t* name, size_t len);
+void otb_mute_tick();
+void otb_mute_probe(const wchar_t* name, size_t len, bool muted);
+
+// src/window_ops.rs
+HWND otb_window_next(const HWND* windows, size_t count, HWND front, int32_t step);
+HWND otb_window_last(const HWND* windows, size_t count);
+HWND otb_window_on_top(const HWND* windows, size_t count);
+int32_t otb_wheel_notches(int32_t* rest, int32_t delta);
+void otb_may_activate();
+void otb_step_desktop(int32_t step, size_t mark);
+bool otb_window_tile(HWND window, HWND beside, int32_t count, int32_t index);
+bool otb_window_next_monitor(HWND window);
+bool otb_window_topmost(HWND window);
+bool otb_window_set_topmost(HWND window, bool on, HWND below);
+int32_t otb_end_task(const HWND* windows, size_t count);
+
+// src/jump_list.rs
+struct OtbJumpList;
+OtbJumpList* otb_jump_read(const wchar_t* app, size_t app_len, const wchar_t* program, size_t program_len, const HWND* windows, size_t count, uint32_t wait);
+void otb_jump_free(OtbJumpList* list);
+OtbText otb_jump_title(const OtbJumpList* list, bool task, size_t index);
+OtbText otb_jump_path(const OtbJumpList* list, size_t index);
+bool otb_jump_run(const OtbJumpList* list, bool task, size_t index);
+
+// src/tips.rs
+struct OtbTipLook {
+    COLORREF back, ink;
+};
+void otb_tip_style(HWND tip, OtbTipLook look);
+HWND otb_tip_show(HWND owner, const wchar_t* text, size_t len, OtbTipLook look);
+void otb_tip_hide(HWND owner);
+
+// src/watch.rs
+struct OtbKeyWatch;
+OtbKeyWatch* otb_key_watch_new(const wchar_t* path, size_t len);
+bool otb_key_watch_changed(OtbKeyWatch* watch);
+void otb_key_watch_free(OtbKeyWatch* watch);
+// Changes with every write to a SQLite file; 0 when that cannot be told from its header.
+uint64_t otb_sqlite_version(const wchar_t* path, size_t len);
+
+// src/backup.rs
+struct OtbStore {
+    bool (*load)(const char* name, size_t name_len, void* into);
+    bool (*save)(const char* name, size_t name_len, const char* text, size_t len);
+};
+void otb_backup_give(void* into, const char* text, size_t len);
+bool otb_backup_save(const wchar_t* path, size_t len, OtbStore store);
+int32_t otb_backup_restore(const wchar_t* path, size_t len, const wchar_t* kept, size_t kept_len, OtbStore store);
+OtbText otb_backup_name();
+
+}  // extern "C"
+
+namespace otb::rust {
+
+inline std::wstring Take(OtbText text) {
+    std::wstring made(text.ptr ? text.ptr : L"", text.len);
+    otb_text_free(text);
+    return made;
+}
+
+inline int Lang() { return static_cast<int>(loc::Which()); }
+
+// The texts, each ended by a zero.
+inline std::wstring Joined(const std::vector<std::wstring>& texts) {
+    std::wstring all;
+    for (const auto& text : texts)
+        if (!text.empty()) (all += text) += L'\0';
+    return all;
+}
+
+// Where `asked` is in `text`, whatever the case; npos when it is not.
+inline size_t Find(std::wstring_view text, std::wstring_view asked, int* length = nullptr) {
+    const int at = otb_find_text(text.data(), text.size(), asked.data(), asked.size(), length);
+    return at < 0 ? std::wstring_view::npos : size_t(at);
+}
+
+// What Windows' own taskbar shows for an app; empty when it takes too long to read.
+class JumpList {
+public:
+    JumpList(const std::wstring& app, const std::wstring& program, const std::vector<HWND>& windows, DWORD wait = 350)
+        : list(otb_jump_read(app.data(), app.size(), program.data(), program.size(), windows.data(), windows.size(), wait)) {}
+    ~JumpList() { otb_jump_free(list); }
+    JumpList(const JumpList&) = delete;
+    JumpList& operator=(const JumpList&) = delete;
+    // Empty past the last one.
+    std::wstring Title(bool task, size_t index) const { return Take(otb_jump_title(list, task, index)); }
+    std::wstring Path(size_t index) const { return Take(otb_jump_path(list, index)); }
+    bool Run(bool task, size_t index) const { return otb_jump_run(list, task, index); }
+
+private:
+    OtbJumpList* list;
+};
+
+// A key of the user's registry: written since the last look? Used by one thread, which stays.
+class KeyWatch {
+public:
+    explicit KeyWatch(std::wstring_view path) : watch(otb_key_watch_new(path.data(), path.size())) {}
+    ~KeyWatch() { otb_key_watch_free(watch); }
+    KeyWatch(const KeyWatch&) = delete;
+    KeyWatch& operator=(const KeyWatch&) = delete;
+    bool Changed() { return otb_key_watch_changed(watch); }
+
+private:
+    OtbKeyWatch* watch;
+};
+
+}  // namespace otb::rust

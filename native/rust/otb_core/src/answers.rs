@@ -1,0 +1,717 @@
+//! "Answers in the search": a question that is a sum, a conversion, a date, a timer or something this PC can do at once
+//! gets a card above the results.
+
+use crate::dates::{self, Day};
+use crate::ffi::{say, string, OtbText};
+use crate::qr;
+use windows::Win32::NetworkManagement::IpHelper::{
+    GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+};
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[repr(i32)]
+pub enum Kind {
+    #[default]
+    None,
+    Sum,
+    Timer,
+    Focus,
+    Pc,
+    Date,
+    Reminder,
+    Colour,
+    Password,
+    Address,
+    Qr,
+}
+
+/// What Enter does and the card shows. `copy` is what is copied (the reminder's title, the QR code's text).
+#[derive(Default, Debug)]
+pub struct Answer {
+    pub kind: Kind,
+    pub conversion: bool,
+    pub task: i32,
+    pub value: f64,
+    pub seconds: f64,
+    pub colour: i32,
+    pub copy: String,
+    pub due: String,
+    pub words: String,
+}
+
+/// One small letter for each letter, so that places in the text stay the same.
+fn lower(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let mut small = c.to_lowercase();
+            match (small.next(), small.next()) {
+                (Some(one), None) => one,
+                _ => c,
+            }
+        })
+        .collect()
+}
+
+fn tidy(text: &str) -> &str {
+    text.trim_matches([' ', '\t'])
+}
+
+// ---- sums ----
+
+/// A small calculator: + - * / ^, brackets, unary minus, postfix % (a hundredth; after + or - a share of the left side,
+/// as a pocket calculator does: 240 + 10% = 264). Each part answers its value and whether it was a bare percentage.
+struct Calc<'a> {
+    text: &'a [u8],
+    at: usize,
+    depth: usize,
+}
+
+impl Calc<'_> {
+    fn run(text: &str) -> Option<f64> {
+        let mut calc = Calc { text: text.as_bytes(), at: 0, depth: 0 };
+        let value = calc.sum()?.0;
+        (calc.peek().is_none() && value.is_finite()).then_some(value)
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        while self.text.get(self.at) == Some(&b' ') {
+            self.at += 1;
+        }
+        self.text.get(self.at).copied()
+    }
+
+    fn eat(&mut self, wanted: u8) -> bool {
+        let there = self.peek() == Some(wanted);
+        self.at += there as usize;
+        there
+    }
+
+    fn sum(&mut self) -> Option<(f64, bool)> {
+        self.depth += 1;
+        if self.depth > 60 {
+            return None;
+        }
+        let (mut value, mut percent) = self.product()?;
+        while let Some(sign @ (b'+' | b'-')) = self.peek() {
+            self.at += 1;
+            let (right, share) = self.product()?;
+            let change = if share { value * right } else { right };
+            value += if sign == b'+' { change } else { -change };
+            percent = false;
+        }
+        self.depth -= 1;
+        Some((value, percent))
+    }
+
+    fn product(&mut self) -> Option<(f64, bool)> {
+        let (mut value, mut percent) = self.power()?;
+        while let Some(sign @ (b'*' | b'/')) = self.peek() {
+            self.at += 1;
+            let right = self.power()?.0;
+            if sign == b'/' && right == 0. {
+                return None;
+            }
+            value = if sign == b'/' { value / right } else { value * right };
+            percent = false;
+        }
+        Some((value, percent))
+    }
+
+    fn power(&mut self) -> Option<(f64, bool)> {
+        let (base, percent) = self.signed()?;
+        if !self.eat(b'^') {
+            return Some((base, percent));
+        }
+        self.depth += 1;
+        if self.depth > 60 {
+            return None;
+        }
+        let raised = base.powf(self.power()?.0);
+        self.depth -= 1;
+        Some((raised, false))
+    }
+
+    fn signed(&mut self) -> Option<(f64, bool)> {
+        let mut negative = false;
+        while let Some(sign @ (b'+' | b'-')) = self.peek() {
+            self.at += 1;
+            negative ^= sign == b'-';
+        }
+        let mut value = self.plain()?;
+        let percent = self.eat(b'%');
+        if percent {
+            value /= 100.;
+        }
+        Some((if negative { -value } else { value }, percent))
+    }
+
+    fn plain(&mut self) -> Option<f64> {
+        if self.eat(b'(') {
+            let value = self.sum()?.0;
+            return self.eat(b')').then_some(value);
+        }
+        self.peek();
+        let from = self.at;
+        while self.text.get(self.at).is_some_and(|c| c.is_ascii_digit() || *c == b'.') {
+            self.at += 1;
+        }
+        core::str::from_utf8(&self.text[from..self.at]).ok()?.parse().ok()
+    }
+}
+
+/// The sum in the calculator's own symbols: × x ÷ become * /, thousands commas go, "a% of b" and "b의 a%" become a% * b.
+/// None when the words are not a sum.
+fn normalized(text: &str) -> Option<String> {
+    let letters: Vec<char> = text.chars().collect();
+    let digit = |i: usize| letters.get(i).is_some_and(char::is_ascii_digit);
+    let mut out = String::new();
+    for (i, &c) in letters.iter().enumerate() {
+        out.push(match c {
+            '×' | '·' => '*',
+            '÷' => '/',
+            // "3 x 4" or "3x4": between numbers only.
+            'x' => {
+                let before = letters[..i].iter().rev().find(|c| **c != ' ');
+                let after = letters[i + 1..].iter().find(|c| **c != ' ');
+                let between = before.is_some_and(|c| c.is_ascii_digit() || matches!(c, ')' | '%')) && after.is_some_and(|c| c.is_ascii_digit() || matches!(c, '(' | '.'));
+                if between { '*' } else { 'x' }
+            }
+            ',' if i > 0 && digit(i - 1) && digit(i + 1) => continue, // 1,200
+            other => other,
+        });
+    }
+    if let Some((share, whole)) = out.split_once("% of ") {
+        out = format!("{share}%*({whole})");
+    }
+    if let Some((whole, share)) = out.split_once('의') {
+        let share = tidy(share);
+        if share.ends_with('%') {
+            out = format!("({whole})*{share}");
+        }
+    }
+    out.retain(|c| c != '=');
+    let sum = tidy(&out);
+    // An operator after its first number: a bare "-5" or "42" is not a question to answer.
+    let first = sum.find(|c: char| c.is_ascii_digit())?;
+    (sum.chars().all(|c| c.is_ascii_digit() || ". +-*/^%()".contains(c)) && sum[first..].contains(['+', '-', '*', '/', '^', '%'])).then(|| sum.to_string())
+}
+
+/// `digits` significant digits, without zeros at the end.
+fn significant(value: f64, digits: usize) -> String {
+    let science = format!("{:.*e}", digits - 1, value);
+    let Some((mantissa, exponent)) = science.split_once('e') else { return science };
+    let power: i32 = exponent.parse().unwrap_or(0);
+    let short = |text: &str| if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_string() } else { text.to_string() };
+    if power < -4 || power >= digits as i32 {
+        return format!("{}e{}{:02}", short(mantissa), if power < 0 { '-' } else { '+' }, power.abs());
+    }
+    short(&format!("{:.*}", (digits as i32 - 1 - power).max(0) as usize, value))
+}
+
+/// The number as the card shows it: up to 10 significant digits, grouped thousands, no trailing zeros.
+pub fn number(value: f64) -> String {
+    let text = significant(if value.abs() < 1e-12 { 0. } else { value }, 10);
+    if text.contains('e') || !value.is_finite() {
+        return text;
+    }
+    let (sign, rest) = text.strip_prefix('-').map_or(("", text.as_str()), |rest| ("-", rest));
+    let (whole, part) = rest.split_once('.').map_or((rest, String::new()), |(whole, part)| (whole, format!(".{part}")));
+    let mut grouped = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    format!("{sign}{grouped}{part}")
+}
+
+// ---- lengths of time ----
+
+/// "1시간 30분", "90s", "10 min", "5": in seconds (a bare number is minutes).
+fn length(words: &str) -> Option<f64> {
+    let mut rest = words.trim_start_matches(' ');
+    let mut total = None;
+    while !rest.is_empty() {
+        let digits = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
+        let amount: f64 = rest[..digits].parse().ok()?;
+        rest = rest[digits..].trim_start_matches(' ');
+        let end = rest.find(|c: char| c.is_ascii_digit() || c == ' ').unwrap_or(rest.len());
+        let scale = match &rest[..end] {
+            "" | "분" | "m" | "min" | "mins" | "minute" | "minutes" => 60.,
+            "시간" | "h" | "hr" | "hrs" | "hour" | "hours" => 3600.,
+            "초" | "s" | "sec" | "secs" | "second" | "seconds" => 1.,
+            _ => return None,
+        };
+        total = Some(total.unwrap_or(0.) + amount * scale);
+        rest = rest[end..].trim_start_matches(' ');
+    }
+    total
+}
+
+fn spoken(seconds: f64, lang: i32) -> String {
+    let s = (seconds + 0.5) as i64;
+    let mut out = String::new();
+    for (amount, unit) in [(s / 3600, ["시간 ", " h ", "時間 ", "小时 "]), (s % 3600 / 60, ["분 ", " min ", "分 ", "分钟 "])] {
+        if amount > 0 {
+            out += &format!("{amount}{}", say(lang, unit));
+        }
+    }
+    if s % 60 > 0 || out.is_empty() {
+        out += &format!("{}{}", s % 60, say(lang, ["초 ", " s ", "秒 ", "秒 "]));
+    }
+    tidy(&out).to_string()
+}
+
+fn session(text: &str, lang: i32) -> Option<Answer> {
+    let around = |words: [&str; 2]| words.iter().find_map(|word| text.strip_prefix(word).or_else(|| text.strip_suffix(word))).map(tidy);
+    let (kind, seconds, most, before, after) = if let Some(rest) = around(["집중", "focus"]) {
+        let seconds = if rest.is_empty() { Some(1500.) } else { length(rest) };
+        (Kind::Focus, seconds, 12., ["", "Start focus: ", "", ""], [" 집중 시작", "", "の集中を開始", "专注开始"])
+    } else {
+        let rest = around(["타이머", "timer"])?;
+        (Kind::Timer, length(rest), 24., ["", "Start timer: ", "", ""], [" 타이머 시작", "", "のタイマーを開始", "计时器开始"])
+    };
+    // The keyword was there: whatever else the words are, they are not another kind of question.
+    let Some(seconds) = seconds.filter(|s| *s > 0. && *s <= most * 3600.) else { return Some(Answer::default()) };
+    Some(Answer { kind, seconds, words: format!("{}{}{}", say(lang, before), spoken(seconds, lang), say(lang, after)), ..Default::default() })
+}
+
+// ---- units ----
+
+#[derive(Clone, Copy, PartialEq)]
+enum Measure {
+    Length,
+    Mass,
+    Heat,
+    Area,
+    Volume,
+    Speed,
+    Data,
+}
+
+struct Unit {
+    words: &'static str, // the first one is shown
+    measure: Measure,
+    scale: f64,          // in the measure's base unit
+    other: &'static str, // what it becomes when no unit is asked for; empty: only on request (also a common word)
+}
+
+const fn unit(words: &'static str, measure: Measure, scale: f64, other: &'static str) -> Unit {
+    Unit { words, measure, scale, other }
+}
+
+const UNITS: &[Unit] = &[
+    unit("km 킬로미터 킬로 kilometer kilometers kilometre kilometres", Measure::Length, 1000., "mi"),
+    unit("mi 마일 mile miles", Measure::Length, 1609.344, "km"),
+    unit("cm 센티미터 센티 centimeter centimeters centimetre centimetres", Measure::Length, 0.01, "in"),
+    unit("mm 밀리미터 밀리 millimeter millimeters", Measure::Length, 0.001, "in"),
+    unit("in 인치 inch inches \"", Measure::Length, 0.0254, "cm"),
+    unit("ft 피트 foot feet", Measure::Length, 0.3048, "m"),
+    unit("yd 야드 yard yards", Measure::Length, 0.9144, "m"),
+    unit("m 미터 meter meters metre metres", Measure::Length, 1., ""),
+    unit("kg 킬로그램 kilogram kilograms", Measure::Mass, 1000., "lb"),
+    unit("lb 파운드 lbs pound pounds", Measure::Mass, 453.59237, "kg"),
+    unit("oz 온스 ounce ounces", Measure::Mass, 28.349523125, "g"),
+    unit("g 그램 gram grams", Measure::Mass, 1., ""),
+    unit("°c 섭씨 ℃ celsius c", Measure::Heat, 1., "°f"),
+    unit("°f 화씨 ℉ fahrenheit f", Measure::Heat, 1., "°c"),
+    unit("m² 제곱미터 m2 sqm 평방미터", Measure::Area, 1., "평"),
+    unit("평 pyeong", Measure::Area, 400. / 121., "m²"),
+    unit("ft² ft2 sqft 제곱피트", Measure::Area, 0.09290304, "m²"),
+    unit("l 리터 liter liters litre litres", Measure::Volume, 1., ""),
+    unit("ml 밀리리터 milliliter milliliters", Measure::Volume, 0.001, ""),
+    unit("gal 갤런 gallon gallons", Measure::Volume, 3.785411784, "l"),
+    unit("km/h kmh kph 킬로미터/시", Measure::Speed, 1., "mph"),
+    unit("mph 마일/시", Measure::Speed, 1.609344, "km/h"),
+    unit("m/s 초속", Measure::Speed, 3.6, "km/h"),
+    unit("b byte bytes 바이트", Measure::Data, 1., ""),
+    unit("kb 킬로바이트", Measure::Data, 1024., ""),
+    unit("mb 메가 메가바이트", Measure::Data, 1048576., ""),
+    unit("gb 기가 기가바이트", Measure::Data, 1073741824., ""),
+    unit("tb 테라 테라바이트", Measure::Data, 1099511627776., ""),
+];
+
+fn unit_named(name: &str) -> Option<&'static Unit> {
+    UNITS.iter().find(|unit| unit.words.split(' ').any(|word| word == name))
+}
+
+fn shown(unit: &Unit) -> String {
+    let name = unit.words.split(' ').next().unwrap_or_default();
+    match name {
+        "°c" => "°C".into(),
+        "°f" => "°F".into(),
+        "l" => "L".into(),
+        _ if unit.measure == Measure::Data => name.to_uppercase(),
+        _ => name.into(),
+    }
+}
+
+fn convert(text: &str) -> Option<Answer> {
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let digits = unsigned.find(|c: char| !c.is_ascii_digit() && c != '.' && c != ',')?;
+    if !unsigned[..digits].ends_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut value: f64 = unsigned[..digits].replace(',', "").parse().ok()?;
+    if text.starts_with('-') {
+        value = -value;
+    }
+    let words = tidy(&unsigned[digits..]);
+    // A name of its own first: "in" is a unit and a word between two units.
+    let (from, to) = if unit_named(words).is_some() {
+        (words, "")
+    } else {
+        let (from, to) = [" to ", " in ", " as ", "->", "=", "를 ", "을 ", "는 ", "은 ", " "].iter().find_map(|word| words.split_once(word))?;
+        // "인치로", "센티미터는", "몇 평"
+        let to = tidy(to);
+        let to = to.strip_prefix("몇 ").map_or(to, tidy);
+        let bare = ["으로", "로", "는", "은", "?"].iter().find_map(|tail| to.strip_suffix(tail)).map_or(to, tidy);
+        (tidy(from), if unit_named(to).is_some() { to } else { bare })
+    };
+    let a = unit_named(from)?;
+    // "5g", "20c" alone are other questions too.
+    if to.is_empty() && (a.other.is_empty() || from == "c" || from == "f") {
+        return None;
+    }
+    let b = unit_named(if to.is_empty() { a.other } else { to })?;
+    if b.words == a.words || b.measure != a.measure {
+        return None;
+    }
+    value = match a.measure {
+        Measure::Heat if a.words.starts_with("°c") => value * 9. / 5. + 32.,
+        Measure::Heat => (value - 32.) * 5. / 9.,
+        _ if value < 0. => return None,
+        _ => value * a.scale / b.scale,
+    };
+    // Six figures are enough to read; a whole number keeps all of its own.
+    if (value - value.round()).abs() > 1e-9 * value.abs().max(1.) {
+        value = significant(value, 6).parse().ok()?;
+    }
+    value.is_finite().then(|| Answer { kind: Kind::Sum, conversion: true, value, words: format!("= {} {}", number(value), shown(b)), ..Default::default() })
+}
+
+// ---- the rest ----
+
+/// "할 일 우유 사기", "리마인더 내일 회의", "todo tomorrow buy milk": the title as it was typed.
+fn reminder(query: &str, today: Day) -> Option<Answer> {
+    // As many letters off the text as typed as the small-letter word has.
+    fn off<'a>(said: &'a str, words: &[&str]) -> Option<(&'a str, usize)> {
+        let small = lower(said);
+        let index = words.iter().position(|word| small.starts_with(word))?;
+        let (at, _) = said.char_indices().nth(words[index].chars().count())?;
+        Some((tidy(&said[at..]), index))
+    }
+    let (title, _) = off(tidy(query), &["할 일 ", "할일 ", "리마인더 ", "remind me to ", "reminder ", "todo ", "to do ", "リマインダー ", "提醒 "])?;
+    const DAYS: [&str; 9] = ["오늘 ", "내일 ", "모레 ", "today ", "tomorrow ", "今日 ", "明日 ", "今天 ", "明天 "];
+    let (title, due) = match off(title, &DAYS) {
+        Some((rest, index)) => (rest, today.after([0, 1, 2, 0, 1, 0, 1, 0, 1][index]).iso()),
+        None => (title, String::new()),
+    };
+    if title.is_empty() {
+        return None;
+    }
+    let words = if due.is_empty() { title.to_string() } else { format!("{title} · {}", &due[5..]) };
+    Some(Answer { kind: Kind::Reminder, copy: title.into(), due, words, ..Default::default() })
+}
+
+/// #RGB or #RRGGBB as 0xRRGGBB.
+pub fn hex_colour(text: &str) -> Option<i32> {
+    let digits = text.strip_prefix('#').filter(|d| d.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    match digits.len() {
+        3 => i32::from_str_radix(&digits.chars().flat_map(|c| [c, c]).collect::<String>(), 16).ok(),
+        6 => i32::from_str_radix(digits, 16).ok(),
+        _ => None,
+    }
+}
+
+/// A colour code in the other notation: "#1f7558" gives rgb(31, 117, 88), and the reverse.
+fn colour(text: &str) -> Option<Answer> {
+    let (colour, code) = if let Some(value) = hex_colour(text) {
+        (value, format!("rgb({}, {}, {})", value >> 16, value >> 8 & 255, value & 255))
+    } else {
+        let rest = text.strip_prefix("rgb").filter(|rest| rest.chars().all(|c| c.is_ascii_digit() || "(), ".contains(c)))?;
+        let parts: Vec<u8> = rest.split(|c: char| !c.is_ascii_digit()).filter(|part| !part.is_empty()).map(|part| part.parse().ok()).collect::<Option<_>>()?;
+        let [r, g, b] = parts[..] else { return None };
+        (i32::from(r) << 16 | i32::from(g) << 8 | i32::from(b), format!("#{r:02X}{g:02X}{b:02X}"))
+    };
+    Some(Answer { kind: Kind::Colour, colour, copy: code.clone(), words: code, ..Default::default() })
+}
+
+/// Random letters, digits and marks from Windows' generator, some of each; none that are easily taken for another.
+fn random_password(length: usize) -> Option<String> {
+    const KINDS: [&str; 4] = ["abcdefghijkmnpqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!@#$%^&*-_=+?"];
+    let all: Vec<u8> = KINDS.concat().into_bytes();
+    let even = 256 / all.len() * all.len();
+    for _ in 0..1000 {
+        let mut made = String::new();
+        while made.len() < length {
+            let mut bytes = [0u8; 64];
+            if unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.is_err() {
+                return None;
+            }
+            // The uneven end of the range is thrown away.
+            made.extend(bytes.iter().filter(|b| usize::from(**b) < even).map(|b| all[usize::from(*b) % all.len()] as char).take(length - made.len()));
+        }
+        if KINDS.iter().all(|kind| made.contains(|c| kind.contains(c))) {
+            return Some(made);
+        }
+    }
+    None
+}
+
+/// Only with a length or a word for making one: "비밀번호" alone looks for the settings.
+fn password(text: &str) -> Option<Answer> {
+    const MAKE: [&str; 8] = ["비밀번호 생성", "비밀번호 만들기", "랜덤 비밀번호", "random password", "generate password", "password generator", "パスワード生成", "生成密码"];
+    let length = if MAKE.contains(&text) {
+        16
+    } else {
+        let rest = ["비밀번호 생성 ", "비밀번호 ", "random password ", "password ", "パスワード ", "密码 "].iter().find_map(|word| text.strip_prefix(word))?;
+        let digits = rest.strip_suffix('자').unwrap_or(rest);
+        if digits.is_empty() || digits.len() > 2 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        digits.parse().ok()?
+    };
+    let made = random_password((8..=64).contains(&length).then_some(length)?)?;
+    Some(Answer { kind: Kind::Password, copy: made.clone(), words: made, ..Default::default() })
+}
+
+/// This PC's address on its own network, read from Windows; nothing is asked on the internet.
+fn address(text: &str) -> Option<Answer> {
+    const ASKED: [&str; 11] = ["ip", "내 ip", "ip 주소", "내 ip 주소", "아이피", "내 아이피", "my ip", "ip address", "my ip address", "ipアドレス", "ip地址"];
+    if !ASKED.contains(&text) {
+        return None;
+    }
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
+    let mut size = 32 * 1024u32;
+    for _ in 0..3 {
+        // Eight-byte items: the records hold pointers.
+        let mut buffer = vec![0u64; size as usize / 8 + 1];
+        let first = buffer.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
+        match unsafe { GetAdaptersAddresses(AF_INET.0.into(), flags, None, Some(first), &mut size) } {
+            0 => return unsafe { best_address(first) },
+            111 => continue, // ERROR_BUFFER_OVERFLOW: `size` says how much
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The one Windows sends through first: up, with a gateway, the lowest metric.
+unsafe fn best_address(first: *const IP_ADAPTER_ADDRESSES_LH) -> Option<Answer> {
+    let mut best: Option<&IP_ADAPTER_ADDRESSES_LH> = None;
+    let mut next = first.as_ref();
+    while let Some(each) = next {
+        if each.OperStatus == IfOperStatusUp && !each.FirstGatewayAddress.is_null() && !each.FirstUnicastAddress.is_null() && best.is_none_or(|b| each.Ipv4Metric < b.Ipv4Metric) {
+            best = Some(each);
+        }
+        next = each.Next.as_ref();
+    }
+    let best = best?;
+    let socket = (best.FirstUnicastAddress.as_ref()?.Address.lpSockaddr as *const SOCKADDR_IN).as_ref()?;
+    let bytes = socket.sin_addr.S_un.S_un_b;
+    let copy = format!("{}.{}.{}.{}", bytes.s_b1, bytes.s_b2, bytes.s_b3, bytes.s_b4);
+    let name = best.FriendlyName.to_string().unwrap_or_default();
+    Some(Answer { kind: Kind::Address, words: format!("{copy} · {name}"), copy, ..Default::default() })
+}
+
+/// "qr https://example.com": the text as it was typed.
+fn qr_code(query: &str) -> Option<Answer> {
+    let said = tidy(query);
+    let small = lower(said);
+    let word = ["qr코드 ", "qr 코드 ", "qr code ", "qr ", "큐알코드 ", "큐알 ", "qrコード ", "二维码 "].into_iter().find(|word| small.starts_with(word))?;
+    let (at, _) = said.char_indices().nth(word.chars().count())?;
+    let text = tidy(&said[at..]);
+    qr::make(text)?;
+    Some(Answer { kind: Kind::Qr, copy: text.into(), words: text.into(), ..Default::default() })
+}
+
+/// What this PC does at once (files::Task). Only the whole question: "lock" yes, "lock screen settings" no.
+fn pc_task(text: &str, lang: i32) -> Option<Answer> {
+    const SAID: [(&str, [&str; 4]); 5] = [
+        ("잠금|pc 잠금|화면 잠금|잠그기|lock|lock pc|ロック|锁定", ["PC 잠그기", "Lock this PC", "この PC をロック", "锁定此电脑"]),
+        ("절전|절전 모드|잠자기|sleep|スリープ|睡眠", ["절전 모드로 전환", "Put this PC to sleep", "スリープにする", "进入睡眠状态"]),
+        ("화면 끄기|모니터 끄기|화면끄기|screen off|turn off screen|画面を消す|画面オフ|关闭屏幕", ["화면 끄기", "Turn off the screen", "画面を消す", "关闭屏幕"]),
+        ("휴지통|recycle bin|trash|ごみ箱|回收站", ["휴지통 열기", "Open the Recycle Bin", "ごみ箱を開く", "打开回收站"]),
+        ("휴지통 비우기|휴지통비우기|empty recycle bin|empty trash|ごみ箱を空にする|清空回收站", ["휴지통 비우기", "Empty the Recycle Bin", "ごみ箱を空にする", "清空回收站"]),
+    ];
+    let task = SAID.iter().position(|(words, _)| words.split('|').any(|word| word == text))?;
+    Some(Answer { kind: Kind::Pc, task: task as i32, words: say(lang, SAID[task].1).into(), ..Default::default() })
+}
+
+pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
+    // May be longer than the rest.
+    if let Some(code) = qr_code(query) {
+        return code;
+    }
+    let small = lower(query);
+    let text = tidy(&small);
+    if text.is_empty() || text.encode_utf16().count() > 120 {
+        return Answer::default();
+    }
+    pc_task(text, lang)
+        .or_else(|| session(text, lang))
+        .or_else(|| reminder(query, today))
+        .or_else(|| colour(text))
+        .or_else(|| password(text))
+        .or_else(|| address(text))
+        .or_else(|| convert(text))
+        .or_else(|| dates::answer(text, today, lang).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
+        .or_else(|| {
+            let value = Calc::run(&normalized(text)?)?;
+            Some(Answer { kind: Kind::Sum, value, words: format!("= {}", number(value)), ..Default::default() })
+        })
+        .unwrap_or_default()
+}
+
+/// Shown while nothing is typed, in the four languages.
+pub const EXAMPLES: [[&str; 4]; 8] = [
+    ["도쿄 시간", "time in tokyo", "東京 時間", "东京 时间"],
+    ["30평", "100 km/h", "100 km/h", "100 km/h"],
+    ["타이머 10분", "timer 10 min", "timer 10 min", "timer 10 min"],
+    ["100일 후", "100 days later", "100日後", "100天后"],
+    ["비밀번호 16", "password 16", "パスワード 16", "密码 16"],
+    ["qr https://example.com", "qr https://example.com", "qr https://example.com", "qr https://example.com"],
+    ["내 ip", "my ip", "my ip", "my ip"],
+    ["#1F7558", "#1F7558", "#1F7558", "#1F7558"],
+];
+
+#[repr(C)]
+pub struct OtbAnswer {
+    kind: i32,
+    conversion: i32,
+    task: i32,
+    colour: i32,
+    value: f64,
+    seconds: f64,
+    copy: OtbText,
+    due: OtbText,
+    words: OtbText,
+}
+
+/// # Safety
+/// `query` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_answer(query: *const u16, len: usize, lang: i32) -> OtbAnswer {
+    let made = answer(&string(query, len), Day::today(), lang);
+    OtbAnswer {
+        kind: made.kind as i32,
+        conversion: made.conversion.into(),
+        task: made.task,
+        colour: made.colour,
+        value: made.value,
+        seconds: made.seconds,
+        copy: made.copy.into(),
+        due: made.due.into(),
+        words: made.words.into(),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn otb_answer_number(value: f64) -> OtbText {
+    number(value).into()
+}
+
+/// Example `index` in the language; empty past the last one.
+#[no_mangle]
+pub extern "C" fn otb_answer_example(index: usize, lang: i32) -> OtbText {
+    EXAMPLES.get(index).map_or(OtbText::EMPTY, |words| say(lang, *words).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(query: &str) -> Answer {
+        answer(query, Day { year: 2026, month: 12, day: 25 }, 0)
+    }
+
+    #[test]
+    fn sums_and_units() {
+        for (query, wanted) in [
+            ("12*3+4", 40.), ("(2+3)^2", 25.), ("2^3^2", 512.), ("240 x 1.1", 264.), ("18% of 240", 43.2), ("240의 18%", 43.2), ("240 + 10%", 264.),
+            ("240 - 25%", 180.), ("1,200 / 4", 300.), ("-3 * -2", 6.), ("10 ÷ 4", 2.5), ("7 × 6 =", 42.), ("10km", 6.21371), ("5 ft to cm", 152.4),
+            ("13 in", 33.02), ("13 in in cm", 33.02), ("72°F", 22.2222), ("-40 c to f", -40.), ("30평", 99.1736), ("84m² 몇 평", 25.41),
+            ("27인치를 센티로", 68.58), ("1.5 tb to gb", 1536.), ("1,000 kg -> lb", 2204.62), ("100 km/h", 62.1371),
+        ] {
+            let made = ask(query);
+            assert_eq!(made.kind, Kind::Sum, "{query}");
+            assert!((made.value - wanted).abs() < 1e-9 * wanted.abs().max(1.), "{query} = {}", made.value);
+        }
+    }
+
+    #[test]
+    fn sessions() {
+        for (query, kind, seconds) in [
+            ("타이머 10분", Kind::Timer, 600.), ("10분 타이머", Kind::Timer, 600.), ("타이머 1시간 30분", Kind::Timer, 5400.), ("timer 90s", Kind::Timer, 90.),
+            ("Timer 5 min", Kind::Timer, 300.), ("집중", Kind::Focus, 1500.), ("집중 50", Kind::Focus, 3000.), ("focus 45 min", Kind::Focus, 2700.),
+        ] {
+            let made = ask(query);
+            assert_eq!((made.kind, made.seconds), (kind, seconds), "{query}");
+        }
+        assert_eq!(ask("타이머 1시간 30분").words, "1시간 30분 타이머 시작");
+    }
+
+    #[test]
+    fn other_questions_are_left_alone() {
+        for query in [
+            "42", "5g", "화면 잠금 설정", "|", "#12", "#ggg", "rgb(1, 2)", "rgb(1, 2, 300)", "rgb lights", "비밀번호", "qr", "ip 설정", "비밀번호 변경", "password 4",
+            "password 99", "할 일", "todoist", "리마인더", "16gb", "3m", "10 kg to km", "365 days", "7zip", "2 in 1", "-5", "chrome", "1/0", "(2+3", "타이머", "xbox",
+            "windows 11", "", "   ", "((((((((((", "1..2+3",
+        ] {
+            assert_eq!(ask(query).kind, Kind::None, "{query}");
+        }
+        assert_eq!(ask(&"(".repeat(119)).kind, Kind::None);
+    }
+
+    #[test]
+    fn pc_commands() {
+        for (index, query) in ["잠금", "Sleep", "화면 끄기", "휴지통", "휴지통 비우기"].iter().enumerate() {
+            let made = ask(query);
+            assert_eq!((made.kind, made.task as usize), (Kind::Pc, index), "{query}");
+        }
+    }
+
+    #[test]
+    fn reminders_keep_their_letters() {
+        let milk = ask("할 일 Milk 사기");
+        assert_eq!((milk.kind, milk.copy.as_str(), milk.due.as_str()), (Kind::Reminder, "Milk 사기", ""));
+        let call = ask("todo tomorrow Call Kim");
+        assert_eq!((call.copy.as_str(), call.due.as_str(), call.words.as_str()), ("Call Kim", "2026-12-26", "Call Kim · 12-26"));
+    }
+
+    #[test]
+    fn colours_passwords_and_codes() {
+        let made = ask("#1F7558");
+        assert_eq!((made.kind, made.copy.as_str(), made.colour), (Kind::Colour, "rgb(31, 117, 88)", 0x1F7558));
+        assert_eq!(ask("rgb(31, 117, 88)").copy, "#1F7558");
+        assert_eq!(ask("#fff").copy, "rgb(255, 255, 255)");
+        let (a, b) = (ask("비밀번호 20자"), ask("비밀번호 20"));
+        assert_eq!((a.kind, a.copy.len(), b.copy.len()), (Kind::Password, 20, 20));
+        assert_ne!(a.copy, b.copy);
+        assert_eq!(ask("random password").copy.len(), 16);
+        let code = ask("QR https://Example.com/A");
+        assert_eq!((code.kind, code.copy.as_str()), (Kind::Qr, "https://Example.com/A"));
+    }
+
+    #[test]
+    fn examples_are_answered() {
+        for words in EXAMPLES {
+            for word in words {
+                // Without a network there is no address to tell.
+                assert!(ask(word).kind != Kind::None || word.contains("ip"), "{word}");
+            }
+        }
+    }
+
+    #[test]
+    fn numbers_as_shown() {
+        for (value, wanted) in [(1234567.5, "1,234,567.5"), (0., "0"), (-1200., "-1,200"), (0.1 + 0.2, "0.3"), (1e10, "1e+10"), (999., "999"), (1.5e-7, "1.5e-07"), (1e-13, "0")] {
+            assert_eq!(number(value), wanted);
+        }
+    }
+}
