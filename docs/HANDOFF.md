@@ -4,7 +4,7 @@
 
 Owner: publish it as a stable version. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C1 (latest, unsigned) from 3586828; the downloaded assets match the checksums. The packaged exe is the one that was checked and is installed here, SHA256 3A0D22C419D482C6DB635A93FCADB51BDD550EC37F282FC8C3F542C6A40222C9.
 - Package `dist/native-A1C1-20261226-stable-r2`: 16 files, setup and zip agree, Defender found nothing. The first package lacked the notices of the Rust crates; `THIRD_PARTY_NOTICES.txt` has them now. A1A9 was published without them.
-- `main` was not updated, so the GitHub front page still describes A1A9 and the build workflow there still builds A1A9. No issue was commented on or closed.
+- README.md and README-ko.md describe A1C1, with four new pictures from the `features` check, and `main` was fast-forwarded to this branch at the owner's request (2026-12-26). The three badges are unchanged. No issue was commented on or closed.
 - Not run: a real install or update from the setup.
 - Next: no task pending.
 

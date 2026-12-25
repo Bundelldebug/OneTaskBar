@@ -18,7 +18,7 @@ C++ · Rust · Win32 · DirectX
 
 </div>
 
-> These are captures of the running app in Fluid UI and Korean; some are from earlier versions. The background, track, notifications, recent items, Wi-Fi name, window titles and copied texts are sample content.
+> These are captures of the running app in Fluid UI and Korean; some are from earlier versions. The background, track, notifications, recent items, Wi-Fi name, window titles, copied texts and exchange rate are sample content.
 
 ## Contents
 
@@ -30,8 +30,8 @@ C++ · Rust · Win32 · DirectX
 
 - Place it at the bottom, top, left or right, change its size, or hide it automatically.
 - Pin apps and drag to reorder them. Running apps get a dot for each window, and hovering shows window previews.
-- Middle-click or Shift+click opens a new window, and the wheel over an app moves through its windows. Drop a file on an icon to open it with that app.
-- Right-click an app for its recent items, app mute, side-by-side windows and end task.
+- Middle-click or Shift+click opens a new window, and the wheel over an app moves through its windows. With Ctrl held, the wheel changes only that app's volume. Drop a file on an icon to open it with that app.
+- Right-click an app for its recent items, app mute, side-by-side windows and end task. File Explorer also lists your recent downloads.
 - Shows the notification-area icons you pinned on the Windows taskbar, with battery, Wi-Fi, volume and the clock. CPU, memory and network readings can be added.
 
 ### Start, all apps and search
@@ -52,7 +52,7 @@ C++ · Rust · Win32 · DirectX
 - Make app folders, hide apps, or group them by your Windows Start menu folders.
 - Search apps, files (through the Windows Search index) and Windows settings together, including Korean initial consonants and the wrong keyboard layout.
 - Find an open window by its title.
-- Get an answer as you type. It is worked out on the PC, without asking a server.
+- Get an answer as you type. Everything except exchange rates is worked out on the PC.
 
 | Type | You get |
 | --- | --- |
@@ -61,8 +61,12 @@ C++ · Rust · Win32 · DirectX
 | `#1F7558` | The colour and its other codes |
 | `qr https://example.com` | A QR code |
 | `password 20` | A new 20-character password |
+| `100 eur`, `3 eur to gbp` | Exchange rates (European Central Bank) |
+| `youtube cats`, `maps seoul`, `translate hello` | A search on that site |
+| `large files`, `recent files`, `recent downloads` | Lists of files |
 | `timer 10 min` | A countdown |
-| `my ip`, `lock`, `sleep` | This PC's IP address, PC commands |
+| `shut down at 11 pm`, `sleep in 20 min` | A planned shutdown or sleep |
+| `my ip`, `lock`, `sleep`, `port 3000` | This PC's IP address, PC commands, the program using a port |
 
 <table>
 <tr>
@@ -75,7 +79,37 @@ C++ · Rust · Win32 · DirectX
 </tr>
 </table>
 
+<table>
+<tr>
+<td width="50%"><img src="docs/images/search-money.jpg" alt="Exchange rates"></td>
+<td width="50%"><img src="docs/images/search-power.jpg" alt="A planned shutdown"></td>
+</tr>
+<tr>
+<td align="center">Exchange rates</td>
+<td align="center">A planned shutdown</td>
+</tr>
+</table>
+
 - The Phone Link area can be turned off.
+
+### Windows and screen tools
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/screen-text.jpg" alt="Copying text from the screen"></td>
+<td width="50%"><img src="docs/images/screen-colour.jpg" alt="Picking a colour"></td>
+</tr>
+<tr>
+<td align="center">Copying text from the screen</td>
+<td align="center">Picking a colour</td>
+</tr>
+</table>
+
+- Right-click the dock's Start button to arrange open windows in a grid, save and restore a window layout, or bring back windows that ended up off the screen.
+- The same menu copies text from the screen, picks a colour, measures, and pins a piece of the screen on top. Text is read on the PC.
+- From an app's menu, float a window as a small live view or change its opacity.
+- Turn on in settings: move a window by dragging any part of it with Alt held, a border around the window in use, and dimming of the windows behind it.
+- Also optional: actions for the screen's corners, finding the pointer with Ctrl pressed twice, and showing clicks and shortcuts on the screen. All are off by default.
 
 ### Quick settings
 
@@ -94,6 +128,7 @@ C++ · Rust · Win32 · DirectX
 
 - Wi-Fi, Bluetooth, do not disturb, battery saver, brightness and volume.
 - Pages for the sound output, per-app volume and power modes.
+- Right-click do not disturb or keep-awake to turn it on for a set time. Muting every microphone and a darker screen can be added as tiles.
 - Move, resize, hide and add items. Right-click a tile for its Windows settings page.
 
 ### Clipboard and stash
@@ -110,6 +145,7 @@ C++ · Rust · Win32 · DirectX
 </table>
 
 - Open the clipboard history from the top of quick settings. Type to search it, then paste with the arrow keys and Enter. The last 40 texts are kept in memory only and are gone when the app closes.
+- Right-click an entry to paste it on one line, without link tracking, or by typing it key by key. It can also stay on the screen as a note.
 - Drop files on the live activities to keep them in the stash and drag them out somewhere else later.
 
 ### Notification center and calendar
@@ -163,7 +199,8 @@ A status bar at the top and a full-width taskbar at the bottom. Choose it under 
 
 - 22 kinds of widgets: clocks, calendar, weather, to-do, player, photo, system load, network, storage, favourite apps and more. Select several to move them together, give each its own colour, and click one to open an app of your choice.
 - UI 8.5, 9.0, 9.5 and Fluid, light and dark modes, and touch input.
-- Back up settings, pins, app folders and widgets to one file, and restore them.
+- Back up settings, pins, app folders, widgets, text snippets and window layouts to one file, and restore them. Snippets are not encrypted.
+- Reminders to take a break and for a full or low battery (off by default).
 - Korean, English, Japanese and Chinese (some text may remain in Korean).
 - Samsung features, such as the Galaxy Buds popup and the Samsung Settings shortcut, use the Samsung apps installed on the PC. A Samsung PC is not required for the app itself.
 
@@ -220,6 +257,7 @@ Depending on your settings, the Windows key, Win+number, search, Alt+Tab and tas
 Settings, pins, search history and logs stay on this PC. There is no telemetry server. The app goes online only for:
 
 - **Updates:** GitHub releases.
+- **Exchange rates:** only when you ask for one in the search, European Central Bank rates come from frankfurter.dev. What you typed is not sent.
 - **Weather widget:** once a location is set, approximate coordinates go to Open-Meteo (or The Weather Channel with your own key).
 - **High-resolution YouTube covers (off by default):** the playing video is looked up in Samsung Browser's local history and its picture is fetched from `i.ytimg.com`.
 - **Google Tasks (optional):** reminders sync with Google only after you connect it yourself.
