@@ -42,8 +42,22 @@ Commit cccbce8, installed SHA256 B4B51299AFAC3E92BC5FD84B230763D1CEC96227A76F160
 - `pin.rs` `otb_pin_text`: "화면에 메모로 붙이기" in the clipboard's right-click menu. Notes are gone when the app quits.
 - Not tried by hand in A1B4 and A1B5: a real corner, Caps Lock, Ctrl twice, dimming while switching between real apps, an administrator window, a second monitor.
 
-### Next: A1B6
-Four points; the debugging pass is available again. Prefer places other than the search. Ideas not checked against the code: which program uses a port, a dock pin that opens a folder's contents, window layouts per set of monitors, snippets and layouts in the settings backup, notes that survive a restart.
+### 10.0.0 A1B6 (2 features, 2 improvements, the debugging pass), 2026-12-25
+Commit 2dec300, was installed as E1E7B76AD9C3BE11844283ABAF7B370F9B22E2312DE4249659A406D66AA00A76 (`.qa-data/loop-a1b6/applied`).
+- `breaks.rs`: a rest is suggested after 30, 50 or 90 minutes of use (`BreakReminder`), and the battery's marks are told (`BatteryFullAlert`, `BatteryLowAlert`; hidden on a PC without a battery). All off by default.
+- Improvements: notes are kept in `notes.json` and shown again after a start (`notes.rs`); the settings backup holds `snippets.json` (plain text, said on the page) and `window-layouts.json`.
+- Debugging: no defect found in the installed log. At rest the workers were profiled (`loop-profile.flag`); remembering which renamed tray elements are harmless did nothing, because Explorer gives an element a new number with every event, and was taken back. No performance change in this version.
+
+### 10.0.0 A1B7 (4 features, no debugging pass), 2026-12-25
+Commit e14e5aa, installed SHA256 62C66906A6CFF44795A36136A7CCC2218AB9439DAF98BD0BBBD0F59AEBE0BF99 (`.qa-data/loop-a1b7/applied`).
+- `mini.rs`: "작은 화면으로 띄우기" in the dock's app menu and the preview's menu: a window's live DWM picture on top, four at most; drag, wheel, double click for the window, right click closes. The picture stands still while the window is minimised.
+- `clicks.rs`: rings at mouse presses (`ShowClicks`, also a quick toggle, off by default). A low-level mouse hook on its own thread only while it is on.
+- `layouts.rs` `otb_windows_gather`: "화면 밖 창 가져오기" in the Start button's menu.
+- `ports.rs`: "포트 3000" in the search names the listening program (TCP); it ends nothing.
+- Not tried by hand in A1B6 and A1B7: a reminder after real use, a battery, a real press with the rings on, a film in the small view, a removed monitor.
+
+### Next: A1B8
+Four points; the debugging pass is available again. Prefer places other than the search. Ideas not checked against the code: do-not-disturb for a time, a dock pin that opens a folder's contents, text in a note edited in place, sound per app remembered.
 
 ## Native 10.0.0 A1A9 stable published, README updated, 2026-12-25
 

@@ -1,5 +1,17 @@
 # Validation
 
+## Native 10.0.0 A1B7 development, 2026-12-25
+
+62C66906A6CFF44795A36136A7CCC2218AB9439DAF98BD0BBBD0F59AEBE0BF99 (source e14e5aa). Private reports in `.qa-data/loop-a1b7`.
+- `cargo test`: 71 pass. `features` at UI 95 and 100, and `loc`, `data`, `apps`, `start-key`, `thread-lifetime`, `rows`, `reference-ui`, `touch`, `options`, `preferences`, `linked-apps`, `recent-apps`, `oriel` at UI 95 exit 0. Pictures of the small view and a ring looked at.
+- Not run: the full mode list, a runtime measurement, real mouse input.
+
+## Native 10.0.0 A1B6 development, 2026-12-25
+
+E1E7B76AD9C3BE11844283ABAF7B370F9B22E2312DE4249659A406D66AA00A76 (source 2dec300). Private reports in `.qa-data/loop-a1b6`.
+- 111 isolated runs (11 modes at UI 95, 50 at UI 95 and 100): all exit 0. A1B7 was compiled at low priority during part of them.
+- Installed app at rest, 30 s, share of 16 logical processors: 0.045 %, private bytes 183 MiB. One sample; the difference to A1B4 (0.064 %) is within what single samples vary.
+
 ## Native 10.0.0 A1B5 development, 2026-12-25
 
 B4B51299AFAC3E92BC5FD84B230763D1CEC96227A76F1604D2D7164F4731C103 (source cccbce8). Private reports in `.qa-data/loop-a1b5`.
