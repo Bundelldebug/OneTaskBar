@@ -23,6 +23,8 @@ public:
     State Read() const;
     void Refresh();
     void Toggle();
+    // On or off, whatever it is now. Off leaves alone what an automatic rule holds on.
+    void Set(bool on);
 
     struct Shared;
 

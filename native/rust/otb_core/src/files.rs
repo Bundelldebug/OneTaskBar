@@ -2,6 +2,7 @@
 
 use crate::dates::{written, Day};
 use crate::ffi::{filled, list, say, slice, string, terminated, wide, OtbText};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{FILETIME, LPARAM, SYSTEMTIME, WPARAM};
@@ -39,6 +40,19 @@ impl Drop for Apartment {
 /// A piece of work nobody waits for, on a thread of its own.
 pub fn aside(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
     std::thread::Builder::new().name(name.into()).spawn(work).is_ok()
+}
+
+/// `work` when no other is going under `going`, waiting a while for one that is ending. True when it was done.
+pub fn alone(going: &AtomicBool, work: impl FnOnce()) -> bool {
+    for _ in 0..50 {
+        if !going.swap(true, Ordering::AcqRel) {
+            work();
+            going.store(false, Ordering::Release);
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
 }
 
 /// Opens a file, a page or a program; `with` are its arguments.

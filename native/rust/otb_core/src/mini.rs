@@ -3,7 +3,7 @@
 
 use crate::files::aside;
 use crate::pick::scale_at;
-use crate::window_ops::{otb_wheel_notches, Window};
+use crate::window_ops::{back_on_screen, otb_wheel_notches, Window};
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
 use windows::core::w;
@@ -106,6 +106,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             let _ = SetForegroundWindow(mini.source);
             PostQuitMessage(0);
         }
+        WM_DISPLAYCHANGE => back_on_screen(window),
         WM_NCRBUTTONUP | WM_CLOSE => PostQuitMessage(0),
         WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => PostQuitMessage(0),
         _ => return DefWindowProcW(window, message, w, l),

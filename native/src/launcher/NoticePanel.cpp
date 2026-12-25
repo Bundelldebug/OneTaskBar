@@ -1,4 +1,6 @@
 #include "launcher/NoticePanel.h"
+
+#include "core/RustFeatures.h"
 #include "ui/Loc.h"
 #include "ui/FluidLook.h"
 
@@ -612,6 +614,7 @@ void NoticePanel::ApplyFeedCommand(int& id) {
     }
     switch (id) {
     case kDisturb:
+        otb_quiet_for(0);
         if (disturb) disturb->Toggle();
         break;
     case kClear:

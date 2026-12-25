@@ -47,6 +47,7 @@ struct DoNotDisturb::Shared {
     State state;
     bool alive = true;
     std::atomic<bool> busy{false}, wantToggle{false};
+    std::atomic<int> asked{-1};  // what the wanted toggle is to end as: 0 off, 1 on, -1 the other way round
     std::wstring enabledProfile = L"Microsoft.QuietHoursProfile.PriorityOnly";
 
     void Post() {
@@ -101,7 +102,9 @@ static void UpdateQuietState(auto& shared, bool& toggle, auto& next) {
                     if (enabled) shared->enabledProfile = active;
                     profile = shared->enabledProfile;
                 }
-                bool wanted = !enabled;
+                const int asked = shared->asked.exchange(-1);
+                if (asked >= 0 && ((asked != 0) == enabled ? !(asked && automatic) : (!asked && automatic))) return;
+                bool wanted = asked < 0 ? !enabled : asked != 0;
                 settings->SetSelected(wanted ? profile.c_str() : off.c_str());
                 if (!wanted && ReadState(settings.Get(), active, off, enabled) && enabled) {
                     // An automatic rule is holding it on: end the current moment, as C# does.
@@ -160,6 +163,13 @@ DoNotDisturb::State DoNotDisturb::Read() const {
 }
 
 void DoNotDisturb::Refresh() { Start(shared, false); }
-void DoNotDisturb::Toggle() { Start(shared, true); }
+void DoNotDisturb::Toggle() {
+    shared->asked = -1;
+    Start(shared, true);
+}
+void DoNotDisturb::Set(bool on) {
+    shared->asked = on ? 1 : 0;
+    Start(shared, true);
+}
 
 }  // namespace otb

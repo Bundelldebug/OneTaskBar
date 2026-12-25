@@ -4,6 +4,7 @@
 use crate::files::aside;
 use crate::find_mouse::ring;
 use crate::pick::{scale_at, Canvas, ACCENT};
+use crate::window_ops::answer;
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicIsize, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -65,6 +66,7 @@ fn show(at: POINT, colour: u32) {
             ring(&mut canvas, (10. + 22. * out) * scale, 3.5 * scale, 1. - t * t, colour);
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
             let _ = UpdateLayeredWindow(window, None, Some(&place), Some(&SIZE { cx: size, cy: size }), Some(canvas.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+            answer();
             std::thread::sleep(Duration::from_millis(12));
         }
         let _ = WINDOW.compare_exchange(window.0 as isize, 0, Ordering::AcqRel, Ordering::Relaxed);

@@ -340,6 +340,33 @@ pub unsafe extern "C" fn otb_end_task(windows: *const Window, count: usize) -> i
     ended
 }
 
+/// A small window whose screen was taken away comes back onto the nearest one.
+pub unsafe fn back_on_screen(window: HWND) {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
+    if !MonitorFromWindow(window, MONITOR_DEFAULTTONULL).is_invalid() {
+        return;
+    }
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut at = windows::Win32::Foundation::RECT::default();
+    if GetWindowRect(window, &mut at).is_ok() && GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
+        let work = info.rcWork;
+        let near = |wish: i32, size: i32, low: i32, high: i32| wish.min(high - size - 12).max(low + 12);
+        let _ = SetWindowPos(window, None, near(at.left, at.right - at.left, work.left, work.right), near(at.top, at.bottom - at.top, work.top, work.bottom), 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+    }
+}
+
+/// What other programs sent to this thread's windows is answered, for a window that draws by itself in a loop.
+pub fn answer() {
+    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, MSG, PM_REMOVE};
+    let mut message = MSG::default();
+    unsafe {
+        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&message);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

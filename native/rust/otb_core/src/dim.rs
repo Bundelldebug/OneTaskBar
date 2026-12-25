@@ -1,11 +1,10 @@
 //! Darkens everything behind the window in use. One black, see-through window that no press reaches lies right below it
 //! and follows when another window comes to the front.
 
-use crate::files::aside;
+use crate::files::{alone, aside};
 use crate::window_ops::{class_of, Window};
 use core::ffi::c_void;
-use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, GetStockObject, MonitorFromWindow, BLACK_BRUSH, HBRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST};
@@ -141,16 +140,13 @@ pub extern "C" fn otb_dim_set(hundredths: i32) {
         return;
     }
     aside("shade", || {
-        // An earlier one may still be going.
-        for _ in 0..50 {
-            if SHOWN.load(Ordering::Acquire) == 0 {
-                break;
+        // An earlier one may still be ending; one that found itself wanted again goes on instead.
+        static GOING: AtomicBool = AtomicBool::new(false);
+        alone(&GOING, || {
+            if WANTED.load(Ordering::Acquire) != 0 {
+                live();
             }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        if WANTED.load(Ordering::Acquire) != 0 {
-            live();
-        }
+        });
     });
 }
 

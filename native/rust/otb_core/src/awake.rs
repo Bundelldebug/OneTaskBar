@@ -82,7 +82,7 @@ pub extern "C" fn otb_awake_left() -> i32 {
     left(state().wish)
 }
 
-fn words(minutes: i32, lang: i32) -> String {
+pub fn words(minutes: i32, lang: i32) -> String {
     let (hours, rest) = (minutes / 60, minutes % 60);
     let hour = say(lang, ["시간", " h", "時間", "小时"]);
     let minute = say(lang, ["분", " min", "分", "分钟"]);

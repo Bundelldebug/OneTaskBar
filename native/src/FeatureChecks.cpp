@@ -22,6 +22,7 @@
 #include "shell/DataStore.h"
 #include "ui/Draw.h"
 #include "ui/GlassMenu.h"
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -395,6 +396,64 @@ void FeatureChecks::Windows(auto& check, auto& capture) {
     otb_clicks_set(false);
     Pump(500);
     check(!otb_clicks_window(), "and the ring goes");
+    otb_darker_set(20);
+    for (int i = 0; i < 40 && !otb_darker_window(); ++i) Pump(25);
+    const HWND dark = otb_darker_window();
+    RECT all{};
+    DWORD hidden = 0;
+    check(dark && GetWindowRect(dark, &all) && all.right - all.left == GetSystemMetrics(SM_CXVIRTUALSCREEN) && (GetWindowLongPtrW(dark, GWL_EXSTYLE) & WS_EX_TRANSPARENT), "every screen is darker, and presses go through");
+    check(GetWindowDisplayAffinity(dark, &hidden) && hidden == WDA_EXCLUDEFROMCAPTURE, "but no picture of it");
+    // Switched faster than it can start or end: one window at most, and the last wish counts.
+    const auto count = [] {
+        int found = 0;
+        for (HWND each = nullptr; (each = FindWindowExW(nullptr, each, L"OneTaskBar.Native.Darker", nullptr));) {
+            DWORD process = 0;
+            GetWindowThreadProcessId(each, &process);
+            found += process == GetCurrentProcessId();
+        }
+        return found;
+    };
+    for (int i = 0; i < 9; ++i) otb_darker_set(i % 2 ? 20 : 0);
+    otb_darker_set(35);
+    Pump(900);
+    check(count() == 1, "one dark window however fast it is switched");
+    otb_darker_set(0);
+    Pump(700);
+    check(!count(), "none when it is off");
+    check(!IsWindow(dark), "and as before");
+    // What these windows take is given back, however often they come.
+    const auto held = [] {
+        DWORD handles = 0;
+        GetProcessHandleCount(GetCurrentProcess(), &handles);
+        return std::array<DWORD, 3>{GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS), GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS), handles};
+    };
+    const auto round = [&](int times) {
+        for (int i = 0; i < times; ++i) {
+            otb_clicks_probe(500, 420, false);
+            otb_mini_show(own[0]);
+            otb_pin_text(L"한 줄", 3, false);
+            otb_lock_key_probe(VK_CAPITAL, true, 0);
+            for (int n = 0; n < 40 && !(otb_mini_window() && otb_pin_window()); ++n) Pump(10);
+            const HWND views[] = {otb_mini_window(), otb_pin_window()};
+            for (HWND view : views) SendMessageW(view, WM_NCRBUTTONUP, 0, 0);
+            for (int n = 0; n < 60 && (IsWindow(views[0]) || IsWindow(views[1])); ++n) Pump(10);
+        }
+        Pump(1600);
+    };
+    otb_pin_text(L"없어진 화면", 6, false);
+    for (int i = 0; i < 40 && !otb_pin_window(); ++i) Pump(25);
+    const HWND lost = otb_pin_window();
+    SetWindowPos(lost, nullptr, 30000, 30000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SendMessageW(lost, WM_DISPLAYCHANGE, 0, 0);
+    check(lost && MonitorFromWindow(lost, MONITOR_DEFAULTTONULL), "a note comes back when its screen is gone");
+    SendMessageW(lost, WM_NCRBUTTONUP, 0, 0);
+    round(3);
+    const auto first = held();
+    round(20);
+    const auto last = held();
+    check(last[0] <= first[0] + 4 && last[1] <= first[1] + 4 && last[2] <= first[2] + 12,
+          ("twenty more rounds keep nothing: GDI " + std::to_string(first[0]) + ">" + std::to_string(last[0]) + ", USER " + std::to_string(first[1]) + ">" + std::to_string(last[1]) + ", handles " +
+           std::to_string(first[2]) + ">" + std::to_string(last[2])).c_str());
     otb_dim_set(45);
     for (int i = 0; i < 40 && !otb_dim_window(nullptr); ++i) Pump(25);
     const HWND shade = otb_dim_window(own[1]);

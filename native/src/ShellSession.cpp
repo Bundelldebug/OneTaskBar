@@ -1635,6 +1635,7 @@ struct ShellSession {
         CreateSettings();
         ConnectSettingsState();
         if (replace) {
+            quick->KeepQuiet();
             const std::wstring notes = DataFolder() + L"\\notes.json";
             if (const int shown = otb_notes_open(notes.data(), notes.size())) Log("notes", std::to_string(shown) + " shown again");
         }

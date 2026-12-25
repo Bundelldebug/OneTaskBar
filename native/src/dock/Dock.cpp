@@ -1806,6 +1806,17 @@ void Dock::AddPinnedActions(auto& entries, auto& places) {
             places.push_back(place.path);
         }
     }
+    if (const auto received = rust::Parted(otb_received()); !received.empty()) {
+        GlassMenuItem list{950, L"최근 받은 파일", "history"};
+        for (size_t i = 0; i < received.size(); ++i) {
+            std::wstring name = received[i].substr(received[i].find_last_of(L'\\') + 1);
+            if (name.size() > 44) name = name.substr(0, 28) + L"…" + name.substr(name.size() - 14);
+            list.children.push_back({1000 + int(places.size()), i ? std::move(name) : std::wstring(L"다운로드 폴더 열기"), i ? "history" : "folder"});
+            places.push_back(received[i]);
+            if (!i && received.size() > 1) list.children.push_back({});
+        }
+        entries.push_back(std::move(list));
+    }
     if (!entries.empty()) entries.push_back({});
 }
 
@@ -2738,6 +2749,8 @@ void Dock::LoadDockOptions(auto& settings) {
         StartKey::SetCorners(corners);
         StartKey::SetLockKeys(settings["LockKeyNotice"].Bool(false));
         StartKey::SetFindMouse(settings["FindMouse"].Bool(false));
+        static const int kDarker[] = {20, 35, 50};
+        otb_darker_set(settings["ScreenDarker"].Bool(false) ? kDarker[std::clamp(int(settings["ScreenDarkerLevel"].Number(0)), 0, 2)] : 0);
         otb_clicks_set(settings["ShowClicks"].Bool(false));
         otb_reminders_set(settings["BreakReminder"].Number(0), settings["BatteryFullAlert"].Number(0), settings["BatteryLowAlert"].Number(0), rust::Lang());
         static const int kDark[] = {25, 45, 65};

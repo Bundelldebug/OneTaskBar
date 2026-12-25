@@ -2,6 +2,7 @@
 
 use crate::files::aside;
 use crate::pick::{scale_at, Canvas, ACCENT};
+use crate::window_ops::answer;
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
@@ -97,6 +98,7 @@ fn show(moves: bool) {
             let place = POINT { x: at.x - size / 2, y: at.y - size / 2 };
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
             let _ = UpdateLayeredWindow(window, None, Some(&place), Some(&SIZE { cx: size, cy: size }), Some(canvas.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+            answer();
             std::thread::sleep(Duration::from_millis(12));
         }
         WINDOW.store(0, Ordering::Release);

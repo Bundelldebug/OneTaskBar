@@ -52,7 +52,10 @@ fn first(folders: &[PathBuf], list: List, deep: usize, time: Duration) -> Vec<Pa
             break;
         }
         let Ok(entries) = std::fs::read_dir(&folder) else { continue };
-        for entry in entries.flatten() {
+        for (n, entry) in entries.flatten().enumerate() {
+            if n % 64 == 63 && Instant::now() > until {
+                break;
+            }
             let Ok(facts) = entry.metadata() else { continue };
             let marks = facts.file_attributes();
             if marks & (HIDDEN | ELSEWHERE) != 0 {
@@ -101,6 +104,19 @@ pub unsafe extern "C" fn otb_file_list(text: *const u16, len: usize) -> OtbText 
     let folders: Vec<PathBuf> = ids.iter().filter_map(known).filter(|path| !path.starts_with(r"\\")).collect();
     let deep = if list == List::Received { 0 } else { 8 };
     paths(&first(&folders, list, deep, Duration::from_secs(2)))
+}
+
+/// The newest in the downloads folder, for a menu that is about to open: what a sixth of a second allows. The folder
+/// itself comes first.
+#[no_mangle]
+pub extern "C" fn otb_received() -> OtbText {
+    let Some(folder) = known(&FOLDERID_Downloads).filter(|path| !path.starts_with(r"\\") && path.is_dir()) else { return OtbText::EMPTY };
+    let mut found = first(std::slice::from_ref(&folder), List::Received, 0, Duration::from_millis(160));
+    // Not one a browser is still writing.
+    found.retain(|path| !path.extension().is_some_and(|kind| ["crdownload", "part", "tmp", "download"].iter().any(|open| kind.eq_ignore_ascii_case(open))));
+    found.truncate(8);
+    found.insert(0, folder);
+    paths(&found)
 }
 
 /// For the checks: the same, in one folder of the caller's.

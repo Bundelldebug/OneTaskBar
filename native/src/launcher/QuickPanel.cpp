@@ -23,6 +23,7 @@
 
 #include "core/Json.h"
 #include "core/Log.h"
+#include "shell/DataStore.h"
 #include "search/SearchData.h"
 #include "shell/AppWindows.h"
 #include "shell/Pins.h"
@@ -527,6 +528,8 @@ std::wstring QuickPanel::Caption(const std::wstring& key) const {
         return name.empty() ? L"연결 안 됨" : name;
     }
     if (toggles::Handles(key)) return toggles::Caption(key);
+    if (key == L"dnd" && On(key))
+        if (std::wstring left = rust::Take(otb_quiet_words(rust::Lang())); !left.empty()) return left;
     if (key == L"dnd" || key == L"efficiency" || key == L"mute") return On(key) ? L"켜짐" : L"꺼짐";
     if (key == L"bluetooth") return !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? bluetoothNames.empty() ? L"연결 안 됨" : bluetoothNames : L"꺼짐";
     return L"";
@@ -748,6 +751,7 @@ void QuickPanel::Toggle(const std::wstring& key) {
         if (radios && radio.known && (isWifi ? radio.wifiPresent : radio.bluetoothPresent)) radios->Toggle(isWifi);
         else shell::Open(isWifi ? L"ms-settings:network-wifi" : L"ms-settings:bluetooth");
     } else if (key == L"dnd") {
+        otb_quiet_for(0);
         if (disturb) disturb->Toggle();
     } else {
         Shortcut(key);
@@ -1198,14 +1202,31 @@ std::wstring QuickPanel::ToggleAt(auto& over) const {
     return {};
 }
 
+void QuickPanel::KeepQuiet() {
+    const std::wstring file = DataFolder() + L"\\quiet-until.txt";
+    otb_quiet_open(file.data(), file.size(), surface.Handle(), kQuietOver);
+}
+
 bool QuickPanel::HitTestQuickAction(auto& over) {
     if (!editing) {
-        constexpr int kAwake = 1000;  // and the minutes
+        constexpr int kAwake = 1000, kQuiet = 2000;  // and the minutes
+        constexpr int kDarker = 100;
         const std::wstring toggle = ToggleAt(over);
         if (toggle.empty()) return true;
         const std::wstring page = SettingsPage(toggle);
         std::vector<GlassMenuItem> entries;
         if (!page.empty()) entries.push_back({1, L"Windows 설정에서 열기", "settings"});
+        if (toggle == L"darker") {
+            static const wchar_t* const levels[] = {L"약하게", L"보통", L"진하게"};
+            for (int i = 0; i < 3; ++i) entries.push_back({kDarker + i, levels[i], "moon"});
+            entries.push_back({});
+        }
+        if (toggle == L"dnd") {
+            static const std::pair<int, const wchar_t*> times[] = {{30, L"30분"}, {60, L"1시간"}, {120, L"2시간"}, {240, L"4시간"}};
+            for (const auto& [minutes, name] : times) entries.push_back({kQuiet + minutes, name, "timer"});
+            entries.push_back({kQuiet, L"끌 때까지", "dnd"});
+            entries.push_back({});
+        }
         if (toggle == L"awake") {
             static const std::pair<int, const wchar_t*> times[] = {{30, L"30분"}, {60, L"1시간"}, {120, L"2시간"}, {240, L"4시간"}};
             for (const auto& [minutes, name] : times) entries.push_back({kAwake + minutes, name, "timer"});
@@ -1216,7 +1237,18 @@ bool QuickPanel::HitTestQuickAction(auto& over) {
         POINT at;
         input::PointerPosition(&at);
         const int choice = glass_menu::Run(entries, at);
-        if (choice >= kAwake) {
+        if (choice >= kDarker && choice < kDarker + 3) {
+            data::SetPreferenceNumber("ScreenDarkerLevel", choice - kDarker);
+            data::SetPreference("ScreenDarker", true);
+            toggles::Reload();
+            if (preferenceChanged) preferenceChanged("ScreenDarker");
+            Render();
+        } else if (choice >= kQuiet) {
+            if (!disturb) disturb = std::make_unique<DoNotDisturb>(surface.Handle());
+            otb_quiet_for(choice - kQuiet);
+            disturb->Set(true);
+            Render();
+        } else if (choice >= kAwake) {
             otb_awake_set(choice == kAwake ? -1 : choice - kAwake);
             Render();
         } else if (choice == 1) {
@@ -1347,6 +1379,10 @@ std::optional<bool> QuickPanel::HandleQuickDeviceChange(UINT& message, WPARAM& w
     case Radios::kRadioMessage:
         if (radios) radio = radios->Read();
         if (surface.Visible()) Render();
+        return true;
+    case kQuietOver:
+        if (!disturb) disturb = std::make_unique<DoNotDisturb>(surface.Handle());
+        disturb->Set(false);
         return true;
     case DoNotDisturb::kDisturbMessage:
         if (disturb) quiet = disturb->Read();

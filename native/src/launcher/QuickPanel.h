@@ -36,6 +36,9 @@ public:
     // --panel-probe: shows the C# media9 check's sample track (a pink cover, 1:43 of 3:34, playing) instead of the
     // system's session until the app ends.
     void ProbeMedia();
+    // An end set for do-not-disturb before the app started goes on.
+    static constexpr UINT kQuietOver = WM_APP + 266;
+    void KeepQuiet();
     static bool CheckConnections();
     // ShowDetail: the owner swaps quick settings for one of its pages ("wifi", ...).
     std::function<void(const std::wstring&)> showDetail;

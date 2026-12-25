@@ -781,6 +781,13 @@ extern const Word kNative[] = {
     {L"클릭 표시", L"Show clicks", L"クリック表示", L"显示点击"},
     {L"클릭한 자리에 고리를 잠깐 그립니다. 왼쪽 버튼은 파란색, 오른쪽 버튼은 주황색입니다. 화면을 녹화하거나 보여 줄 때 씁니다", L"Draws a ring where you click, blue for the left button and orange for the right. For recording or presenting", L"クリックした場所に輪を表示します。左ボタンは青、右ボタンはオレンジです。録画や発表に使います", L"在点击处短暂显示圆环，左键为蓝色，右键为橙色。适用于录屏或演示"},
     {L"포트", L"Port", L"ポート", L"端口"},
+    {L"화면 더 어둡게", L"Darker screen", L"画面をさらに暗く", L"屏幕更暗"},
+    {L"화면을 더 어둡게", L"Make the screen darker", L"画面をさらに暗くする", L"让屏幕更暗"},
+    {L"모니터의 가장 낮은 밝기보다 더 어둡게 합니다. 화면 캡처에는 나타나지 않습니다. 빠른 설정에도 추가할 수 있습니다", L"Darker than the monitor's lowest brightness. It does not show in screenshots, and can be added to quick settings", L"モニターの最低の明るさよりさらに暗くします。スクリーンショットには写りません。クイック設定にも追加できます", L"比显示器最低亮度更暗。不会出现在截图中，也可添加到快速设置"},
+    {L"더 어두운 정도", L"How much darker", L"暗さの度合い", L"变暗程度"},
+    {L"최근 받은 파일", L"Recent downloads", L"最近のダウンロード", L"最近下载"},
+    {L"다운로드 폴더 열기", L"Open the Downloads folder", L"ダウンロード フォルダーを開く", L"打开下载文件夹"},
+    {L"추적 정보 떼고 붙여넣기", L"Paste without tracking", L"追跡情報を除いて貼り付け", L"去除跟踪信息后粘贴"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

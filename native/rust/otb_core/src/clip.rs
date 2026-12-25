@@ -200,7 +200,37 @@ pub unsafe extern "C" fn otb_clip_extent(text: *const u16, len: usize, lang: i32
     extent(&string(text, len), lang).into()
 }
 
-/// The text as the right-click menu pastes it: 0 on one line, 1 in capitals, 2 in small letters.
+/// A web address without what only tells its site where the visitor came from. None for any other text, and for an
+/// address that has nothing of the kind.
+fn plain_link(text: &str) -> Option<String> {
+    let address = link(text)?;
+    let (rest, fragment) = address.split_once('#').map_or((address, None), |(rest, fragment)| (rest, Some(fragment)));
+    let (page, query) = rest.split_once('?')?;
+    let host = page.split("//").nth(1)?.split('/').next()?.to_ascii_lowercase();
+    let of = |site: &str| host == site || host.ends_with(&format!(".{site}"));
+    let follows = |part: &&str| {
+        let name = part.split('=').next().unwrap_or_default().to_ascii_lowercase();
+        name.starts_with("utm_")
+            || ["fbclid", "gclid", "gbraid", "wbraid", "msclkid", "dclid", "yclid", "twclid", "ttclid", "igshid", "igsh", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "ref_src", "ref_url", "vero_id"].contains(&name.as_str())
+            // Short names that mean something else on other sites.
+            || name == "si" && (of("youtube.com") || of("youtu.be") || of("spotify.com"))
+            || name == "feature" && of("youtube.com")
+            || (name == "s" || name == "t") && (of("x.com") || of("twitter.com")) && page.contains("/status/")
+    };
+    let parts: Vec<&str> = query.split('&').filter(|part| !part.is_empty()).collect();
+    let kept: Vec<&str> = parts.iter().filter(|part| !follows(part)).copied().collect();
+    if kept.len() == parts.len() {
+        return None;
+    }
+    let mut made = page.to_string();
+    if !kept.is_empty() {
+        made = format!("{made}?{}", kept.join("&"));
+    }
+    Some(fragment.map_or(made.clone(), |fragment| format!("{made}#{fragment}")))
+}
+
+/// The text as the right-click menu pastes it: 0 on one line, 1 in capitals, 2 in small letters, 3 an address without
+/// what follows its visitor.
 ///
 /// # Safety
 /// `text` holds `len` units.
@@ -209,6 +239,7 @@ pub unsafe extern "C" fn otb_clip_shape(text: *const u16, len: usize, shape: i32
     let units = slice(text, len);
     match shape {
         0 => one_line(&String::from_utf16_lossy(units)).into(),
+        3 => plain_link(&String::from_utf16_lossy(units)).map_or_else(|| OtbText::wide(units.to_vec()), Into::into),
         _ => OtbText::wide(cased(units, shape == 1).unwrap_or_else(|| units.to_vec())),
     }
 }
@@ -235,6 +266,15 @@ pub unsafe extern "C" fn otb_find_text(text: *const u16, len: usize, asked: *con
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_without_followers() {
+        let plain = |text: &str| super::plain_link(text);
+        assert_eq!(plain("https://youtu.be/abc?si=x1&t=30").as_deref(), Some("https://youtu.be/abc?t=30"));
+        assert_eq!(plain("https://a.com/p?utm_source=n&id=3&fbclid=9#top").as_deref(), Some("https://a.com/p?id=3#top"));
+        assert_eq!(plain("https://x.com/a/status/1?s=20&t=q").as_deref(), Some("https://x.com/a/status/1"));
+        assert!(["https://a.com/p?id=3", "https://a.com/?si=1", "https://a.com/utm_source=1", "see https://a.com?utm_a=1", "utm_source=1"].iter().all(|text| plain(text).is_none()));
+    }
 
     #[test]
     fn links() {

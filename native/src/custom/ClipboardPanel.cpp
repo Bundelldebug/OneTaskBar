@@ -323,14 +323,14 @@ bool ClipboardPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 void ClipboardPanel::Context(int id) {
     if (id < kEntries || id - kEntries >= int(shown.size())) return;
     enum { kPaste = 1, kCopy, kPin, kDelete, kQr, kNote, kShapes = 10 };
-    static const wchar_t* const names[] = {L"한 줄로 붙여넣기", L"대문자로 붙여넣기", L"소문자로 붙여넣기"};
+    static const wchar_t* const names[] = {L"한 줄로 붙여넣기", L"대문자로 붙여넣기", L"소문자로 붙여넣기", L"추적 정보 떼고 붙여넣기"};
     const auto entry = shown[size_t(id - kEntries)];
     std::vector<GlassMenuItem> menu{{kPaste, L"붙여넣기", "clipboard"}, {kCopy, L"복사만 하기", "clipboard"}, {}};
-    std::wstring shapes[3];
-    for (int i = 0; i < 3; ++i) {
+    std::wstring shapes[4];
+    for (int i = 0; i < 4; ++i) {
         shapes[i] = rust::Take(otb_clip_shape(entry.text.data(), entry.text.size(), i));
         const bool useful = shapes[i] != entry.text && (i || entry.text.find(L'\n') != std::wstring::npos);
-        if (useful) menu.push_back({kShapes + i, names[i], "edit"});
+        if (useful) menu.push_back({kShapes + i, names[i], i == 3 ? "internet" : "edit"});
     }
     // One line that fits the search field: anything else would come out as another code.
     if (showQr && entry.text.size() <= 117 && entry.text.find_first_of(L"\r\n\t") == std::wstring::npos) menu.push_back({kQr, L"QR 코드로 보기", "smart-select"});

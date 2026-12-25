@@ -5,6 +5,7 @@ use crate::ffi::string;
 use crate::files::aside;
 use crate::notes::{self, Note};
 use crate::pick::{beyond, inside, mix, paper, scale_at, Canvas};
+use crate::window_ops::back_on_screen;
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +16,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION, IDC_SIZEALL, MSG, SW_SHOWNA, ULW_ALPHA, WM_CLOSE, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
+    TranslateMessage, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION, IDC_SIZEALL, MSG, SW_SHOWNA, ULW_ALPHA, WM_CLOSE, WM_DISPLAYCHANGE, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
     WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -126,6 +127,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             pin.remember(window);
         }
         WM_EXITSIZEMOVE => pin.remember(window),
+        WM_DISPLAYCHANGE => back_on_screen(window),
         WM_NCRBUTTONUP | WM_NCLBUTTONDBLCLK | WM_CLOSE => pin.leave(),
         WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => pin.leave(),
         _ => return DefWindowProcW(window, message, w, l),

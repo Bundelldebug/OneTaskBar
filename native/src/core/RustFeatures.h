@@ -84,6 +84,18 @@ HWND otb_clicks_window();
 void otb_windows_gather(int32_t lang);
 bool otb_gather_probe(HWND window);
 
+// src/darker.rs: how much darker every screen is, in hundredths, 0 for off
+void otb_darker_set(int32_t hundredths);
+HWND otb_darker_window();
+
+// src/quiet.rs: an end for do-not-disturb, kept in `path`; `message` goes to `window` when it is reached
+void otb_quiet_open(const wchar_t* path, size_t len, HWND window, uint32_t message);
+void otb_quiet_for(int32_t minutes);  // 0: without an end
+OtbText otb_quiet_words(int32_t lang);
+
+// src/file_lists.rs: the downloads folder, then its newest files, each ended by a zero
+OtbText otb_received();
+
 // src/dim.rs: how dark everything behind the window in use is, in hundredths, 0 for off
 void otb_dim_set(int32_t hundredths);
 HWND otb_dim_window(HWND front);
