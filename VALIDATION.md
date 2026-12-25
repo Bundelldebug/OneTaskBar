@@ -1,5 +1,23 @@
 # Validation
 
+## Native 10.0.0 A1C1 development, 2026-12-26
+
+3A0D22C419D482C6DB635A93FCADB51BDD550EC37F282FC8C3F542C6A40222C9 (source b996628). Private reports in `.qa-data/loop-a1c1`.
+- `cargo test`: 81 pass, 1 ignored. 111 isolated runs (11 modes at UI 95, 50 at UI 95 and 100): all exit 0. A contact sheet of the settings pages was looked at.
+- Installed app at rest, 30 s, share of 16 logical processors: 0.071 %, private bytes 183 MiB, taken about half a minute after its start. A1B6 read 0.045 % and A1B4 0.064 %; single samples, no improvement claim, the difference is not explained.
+- `DwmSetWindowAttribute` with a border colour returned S_OK for a window of another process started for this; how it looks there was not seen.
+- Not run: real mouse and keyboard input, a second monitor, an administrator window.
+
+## Native 10.0.0 A1B9 development, 2026-12-25
+
+C8830C10704E87CE20297764AB0CBB43FB9DDD2BC09D5D78AC77B92E58D19FD7 (source e453ed7). Private reports in `.qa-data/loop-a1b9`.
+- `features`, `loc`, `data`, `apps`, `start-key`, `thread-lifetime` and `rows` at UI 95 exit 0. The full list was run on A1C1, which holds the same features. Not installed.
+
+## Native 10.0.0 A1B8 development, 2026-12-25
+
+30A911EB503E6BB268FA68446A06C52BB4CC40E750861E610E4FDE0D97741823 (source 34a9eb0). Private reports in `.qa-data/loop-a1b8`.
+- 111 isolated runs: all exit 0, while later versions were compiled at low priority. Twenty more rounds of the small windows kept nothing: GDI 57 to 57, USER 28 to 28, handles 931 to 931. Not installed.
+
 ## Native 10.0.0 A1B7 development, 2026-12-25
 
 62C66906A6CFF44795A36136A7CCC2218AB9439DAF98BD0BBBD0F59AEBE0BF99 (source e14e5aa). Private reports in `.qa-data/loop-a1b7`.

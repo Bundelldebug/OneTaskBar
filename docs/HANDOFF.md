@@ -1,6 +1,6 @@
 # Shared handoff
 
-## Improvement loop, from 2026-12-25 (active)
+## Improvement loop, 2026-12-25 to 2026-12-26 (ended with A1C1)
 
 Owner started an endless improvement loop. Rules, in the owner's words: (1) every version adds at least four features; (2) added features are written in Rust; (3) improving an existing feature counts as half a feature; (4) a full debugging and optimization pass counts as one feature and is allowed once in two versions. Each version is committed, installed on this PC and recorded here. Local only: the owner decided on 2026-12-25 that nothing of the loop is pushed or published until they say so. Next build code after the last one below.
 
@@ -56,8 +56,30 @@ Commit e14e5aa, installed SHA256 62C66906A6CFF44795A36136A7CCC2218AB9439DAF98BD0
 - `ports.rs`: "포트 3000" in the search names the listening program (TCP); it ends nothing.
 - Not tried by hand in A1B6 and A1B7: a reminder after real use, a battery, a real press with the rings on, a film in the small view, a removed monitor.
 
-### Next: A1B8
-Four points; the debugging pass is available again. Prefer places other than the search. Ideas not checked against the code: do-not-disturb for a time, a dock pin that opens a folder's contents, text in a note edited in place, sound per app remembered.
+### 10.0.0 A1B8 (2 features, 2 improvements, the debugging pass), 2026-12-25
+Commit 34a9eb0. Built and checked, not installed by itself: A1C1 followed at once.
+- `darker.rs`: "화면을 더 어둡게" (`ScreenDarker`, `ScreenDarkerLevel`, also a quick toggle, off by default): a black see-through window over every screen, not in screenshots.
+- `otb_received` in `file_lists.rs`: "최근 받은 파일" in File Explorer's dock menu.
+- Improvements: do-not-disturb for 30 minutes to 4 hours in its tile's right-click menu (`quiet.rs`, the end is kept in `quiet-until.txt` and survives a start); "추적 정보 떼고 붙여넣기" in the clipboard's menu.
+- Debugging, defects fixed: two dark windows when `dim.rs` / `darker.rs` were switched faster than they start; notes, pinned pieces and small views lost when their screen is taken away; rings did not answer other programs' messages. Twenty more rounds of the small windows keep no GDI, USER or kernel handle. No performance change: at rest nothing stood out.
+
+### 10.0.0 A1B9 (4 features, no debugging pass), 2026-12-25
+Commit e453ed7. Built and checked, not installed by itself.
+- Ctrl and the wheel over a dock app turns that app's volume (`app_mute.rs`, follows `DockWheelVolume`).
+- `microphone.rs`: "마이크 끄기" quick toggle, every microphone at once. Windows keeps it, also after One TaskBar quits.
+- `keys_shown.rs`: pressed shortcuts at the bottom of the screen (`ShowKeys`, off by default). Typing is never shown.
+- `type_out.rs`: "키보드로 입력하듯 붙여넣기" in the clipboard's menu, one line only; Esc or another window stops it.
+
+### 10.0.0 A1C1 (3 features and a last look for defects), 2026-12-26
+Commit b996628, installed SHA256 3A0D22C419D482C6DB635A93FCADB51BDD550EC37F282FC8C3F542C6A40222C9 (`.qa-data/loop-a1c1/applied`).
+- `edge.rs`: a blue edge round the window in use, drawn by Windows (`ActiveWindowEdge`, also a quick toggle, off by default).
+- `grid.rs`: "열린 창 바둑판 정렬" in the Start button's menu, for the pointer's screen, twelve windows at most; "정렬 전 자리로 되돌리기" after it.
+- `alt_drag.rs`: with Alt held a window is dragged by any part, sized with the right button (`AltDragWindows`, off by default).
+- Defect fixed: a key let go on the lock screen was still counted as held by `keys_shown.rs`, so typed letters could have been shown.
+- Not tried by hand in A1B8 to A1C1: real mouse and keyboard use of any of it, muting a real microphone, typing into another program, a taken-away monitor, other programs' windows in the grid.
+
+### The loop has ended
+Owner, 2026-12-25: "개선은 A1C1까지만 하자". No next version is planned. All loop versions are local: nothing was pushed or published. Ask before either.
 
 ## Native 10.0.0 A1A9 stable published, README updated, 2026-12-25
 
