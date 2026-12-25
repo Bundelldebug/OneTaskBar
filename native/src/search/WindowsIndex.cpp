@@ -92,6 +92,14 @@ std::wstring Where(const std::vector<std::wstring>& spellings) {
     return groups;
 }
 
+// "file:C:/Users/..." as a path; the index does not escape anything in it.
+std::wstring PathOfUrl(std::wstring url) {
+    if (url.rfind(L"file:", 0) == 0) url.erase(0, 5);
+    if (url.rfind(L"///", 0) == 0) url.erase(0, 3);
+    std::replace(url.begin(), url.end(), L'/', L'\\');
+    return url;
+}
+
 }  // namespace
 
 std::vector<std::wstring> IndexedFiles(const std::vector<std::wstring>& spellings, const std::wstring& home, const std::atomic<bool>& cancelled) {
@@ -111,7 +119,8 @@ std::vector<std::wstring> IndexedFiles(const std::vector<std::wstring>& spelling
         return paths;
     }
     Call(connection.Get(), L"CommandTimeout", DISPATCH_PROPERTYPUT, {Number(2)}, nullptr);
-    Text sql(L"SELECT TOP 30 System.ItemPathDisplay FROM SYSTEMINDEX WHERE SCOPE='file:" + scope + L"' AND (" + names +
+    // Not System.ItemPathDisplay: that one has the folders' translated names (C:\사용자\...), which are no paths.
+    Text sql(L"SELECT TOP 30 System.ItemUrl FROM SYSTEMINDEX WHERE SCOPE='file:" + scope + L"' AND NOT SCOPE='file:" + scope + L"/AppData' AND (" + names +
              L") ORDER BY System.DateModified DESC");
     {
         Result records;
@@ -122,7 +131,7 @@ std::vector<std::wstring> IndexedFiles(const std::vector<std::wstring>& spelling
                 if (FAILED(Call(records.Object(), L"Fields", DISPATCH_PROPERTYGET, {}, &fields.value))) break;
                 if (FAILED(Call(fields.Object(), L"Item", DISPATCH_PROPERTYGET, {Number(0)}, &field.value))) break;
                 if (SUCCEEDED(Call(field.Object(), L"Value", DISPATCH_PROPERTYGET, {}, &path.value)) && path.value.vt == VT_BSTR && path.value.bstrVal)
-                    paths.push_back(path.value.bstrVal);
+                    paths.push_back(PathOfUrl(path.value.bstrVal));
                 if (FAILED(Call(records.Object(), L"MoveNext", DISPATCH_METHOD, {}, nullptr))) break;
             }
             Call(records.Object(), L"Close", DISPATCH_METHOD, {}, nullptr);

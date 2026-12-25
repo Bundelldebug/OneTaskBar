@@ -88,6 +88,9 @@ public:
     // The dock pins were changed (a menu): read them again.
     void ReloadPins();
     // What the start piece does (the native Start menu); without it the piece opens the Windows Start menu.
+    // What a corner of the screen can do, as saved in HotCornerTopLeft and its like.
+    enum Corner { kCornerNone, kCornerDesktop, kCornerOverview, kCornerStart, kCornerSearch, kCornerNotices, kCornerQuick, kCornerLock, kCornerScreenOff, kCornerCount };
+    void RunCorner(int action);
     void SetStartAction(std::function<void()> action) { startAction = std::move(action); }
     bool StartContains(POINT screen) const;
     // What the search button does (the native search); without it the button opens Windows search.

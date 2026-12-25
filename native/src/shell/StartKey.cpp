@@ -7,6 +7,7 @@
 #include <string>
 
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 #include "shell/AdminSupport.h"
 
 namespace otb {
@@ -22,6 +23,8 @@ ULONGLONG volumeKeyAt = 0;
 bool takeStart = true, takeSearch = true, fullscreenActive = false;
 bool solo = false, searchHeld = false, taskView = false, tabHeld = false, dockKeys = false;
 DWORD digitHeld = 0;
+bool lockKeys = false;
+int corners[4] = {};
 // WindowSwitchGesture: whether the strip is up, whether Alt has been used for it, and the keys whose release is ours.
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
 
@@ -207,6 +210,13 @@ void StartKey::SystemChord(WORD key) {
     SendInput(4, inputs, sizeof(INPUT));
 }
 
+void StartKey::SetCorners(const int (&actions)[4]) {
+    std::copy(std::begin(actions), std::end(actions), std::begin(corners));
+    otb_corners_set(target, notice, kCorner, corners);
+}
+
+void StartKey::SetLockKeys(bool enabled) { lockKeys = enabled; }
+
 void StartKey::SetTaskView(bool enabled) { taskView = enabled; }
 
 void StartKey::SetDockKeys(bool enabled) { dockKeys = enabled; }
@@ -226,9 +236,11 @@ StartKey::StartKey(HWND window, UINT message) {
     switching = altUsed = tabHeld = withheld = false;
     for (bool& key : consumed) key = false;
     hook = SetWindowsHookExW(WH_KEYBOARD_LL, &StartKey::Hook, GetModuleHandleW(nullptr), 0);
+    otb_corners_set(target, notice, kCorner, corners);
 }
 
 StartKey::~StartKey() {
+    otb_corners_set(nullptr, 0, 0, nullptr);
     if (hook) UnhookWindowsHookEx(hook);
     hook = nullptr;
 }
@@ -359,6 +371,7 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
     DWORD key = data->vkCode;
     if (key == VK_VOLUME_UP || key == VK_VOLUME_DOWN || key == VK_VOLUME_MUTE) volumeKeyAt = GetTickCount64();
+    if (lockKeys && !down && (key == VK_CAPITAL || key == VK_NUMLOCK || key == VK_SCROLL)) Post(kLockKey, LPARAM(key));
     if (!(data->flags & LLKHF_INJECTED) && Switch(key, down)) return 1;
     if (Take(key, down, data->scanCode, (data->flags & LLKHF_EXTENDED) != 0)) return 1;
     return CallNextHookEx(nullptr, code, w, l);

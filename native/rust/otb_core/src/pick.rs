@@ -6,7 +6,7 @@ use crate::ffi::{say, wide, OtbText};
 use crate::files::aside;
 use crate::window_ops::otb_may_activate;
 use core::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use windows::core::{w, PCWSTR};
@@ -40,6 +40,9 @@ const PLATE: u32 = 0x1B2430;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+/// The newest word to the user, and its window for the checks. An older one leaves at once.
+static TOLD: AtomicU32 = AtomicU32::new(0);
+static TELLING: AtomicIsize = AtomicIsize::new(0);
 static FOUND: Mutex<String> = Mutex::new(String::new());
 
 // ---- pixels: 0x00RRGGBB, or with alpha in the top byte ----
@@ -545,7 +548,9 @@ fn read_text(shot: &[u32], width: i32, area: RECT) -> windows::core::Result<Stri
 // ---- what came of it ----
 
 /// A pill at the bottom of the screen for a moment; it takes no press.
-fn tell(words: &str, swatch: Option<u32>, near: POINT, milliseconds: u64) {
+pub fn tell(words: &str, swatch: Option<u32>, near: POINT, milliseconds: u64) {
+    let turn = TOLD.fetch_add(1, Ordering::AcqRel) + 1;
+    let newest = || TOLD.load(Ordering::Acquire) == turn;
     let (scale, work) = scale_at(near);
     let font = Font::new(scale);
     let most = ((work.right - work.left) as f32 * 0.6) as i32;
@@ -570,9 +575,11 @@ fn tell(words: &str, swatch: Option<u32>, near: POINT, milliseconds: u64) {
                     let _ = UpdateLayeredWindow(window, None, Some(&at), Some(&SIZE { cx: width, cy: height }), Some(canvas.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
                     std::thread::sleep(Duration::from_millis(16));
                 };
+                TELLING.store(window.0 as isize, Ordering::Release);
                 (1..=8).for_each(|n| show((n * 255 / 8) as u8));
-                std::thread::sleep(Duration::from_millis(milliseconds));
-                (0..8).rev().for_each(|n| show((n * 255 / 8) as u8));
+                (0..milliseconds / 40).take_while(|_| newest()).for_each(|_| std::thread::sleep(Duration::from_millis(40)));
+                (0..8).rev().take_while(|_| newest()).for_each(|n| show((n * 255 / 8) as u8));
+                let _ = TELLING.compare_exchange(window.0 as isize, 0, Ordering::AcqRel, Ordering::Relaxed);
                 let _ = DestroyWindow(window);
             }
         }
@@ -660,6 +667,11 @@ pub extern "C" fn otb_pick_probe(mode: i32, lang: i32) -> bool {
 #[no_mangle]
 pub extern "C" fn otb_pick_window() -> *mut c_void {
     WINDOW.load(Ordering::Acquire) as *mut c_void
+}
+
+#[no_mangle]
+pub extern "C" fn otb_tell_window() -> *mut c_void {
+    TELLING.load(Ordering::Acquire) as *mut c_void
 }
 
 #[no_mangle]

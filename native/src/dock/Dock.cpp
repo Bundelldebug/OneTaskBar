@@ -2728,6 +2728,13 @@ void Dock::LoadDockOptions(auto& settings) {
     middleClick = std::clamp(int(settings["DockMiddleClick"].Number(0)), 0, 2);
     wheelWindows = settings["DockWheelWindows"].Bool(true);
     wheelVolume = settings["DockWheelVolume"].Bool(true);
+    if (!master && replace) {
+        const char* const keys[] = {"HotCornerTopLeft", "HotCornerTopRight", "HotCornerBottomLeft", "HotCornerBottomRight"};
+        int corners[4];
+        for (int i = 0; i < 4; ++i) corners[i] = std::clamp(int(settings[keys[i]].Number(0)), 0, kCornerCount - 1);
+        StartKey::SetCorners(corners);
+        StartKey::SetLockKeys(settings["LockKeyNotice"].Bool(false));
+    }
     if (!master) StartKey::SetDockKeys(replace && settings["DockNumberKeys"].Bool(true));
     style::Reload();
     if (connectedBefore < 0) {

@@ -53,6 +53,14 @@ bool otb_file_list_asked(const wchar_t* text, size_t len);
 OtbText otb_file_list(const wchar_t* text, size_t len);
 OtbText otb_file_list_in(const wchar_t* folder, size_t folder_len, const wchar_t* text, size_t len);
 
+// src/corners.rs: posts `message` (`command`, the corner's action) when the pointer rests in a corner; four actions, 0 for none
+void otb_corners_set(HWND window, uint32_t message, size_t command, const int32_t* actions);
+
+// src/lock_keys.rs: tells how Caps Lock, Num Lock or Scroll Lock now is
+void otb_lock_key(int32_t key, int32_t lang);
+void otb_lock_key_probe(int32_t key, bool on, int32_t lang);
+HWND otb_tell_window();
+
 // src/pin.rs: the newest piece of the screen kept on top
 HWND otb_pin_window();
 
@@ -123,6 +131,8 @@ void otb_step_desktop(int32_t step, size_t mark);
 bool otb_window_tile(HWND window, HWND beside, int32_t count, int32_t index);
 bool otb_window_next_monitor(HWND window);
 bool otb_window_topmost(HWND window);
+int32_t otb_window_opacity(HWND window);
+bool otb_window_set_opacity(HWND window, int32_t hundredths);
 bool otb_window_set_topmost(HWND window, bool on, HWND below);
 int32_t otb_end_task(const HWND* windows, size_t count);
 

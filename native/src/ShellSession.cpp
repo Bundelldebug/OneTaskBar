@@ -1028,6 +1028,11 @@ struct ShellSession {
         auto* days = calendar.get();
         auto* bar = nowBar.get();
         control->dockKey = [owner](int index, bool another) { owner->OpenByNumber(index, another); };
+        control->cornerRest = [owner, keeper = control.get()](int action) {
+            if (StartKey::OverFullscreen()) return;
+            if (action == Dock::kCornerOverview && keeper->taskViewKey) keeper->taskViewKey();
+            else owner->RunCorner(action);
+        };
         control->trayShown = [owner, bar, &top = top, &dockWidgets = dockWidgets, &topWidgets = topWidgets, &topWorldWidgets = topWorldWidgets](bool shown) {
             if (top) top->SetTraySuppressed(shown);
             owner->Conceal(false, shown);

@@ -28,6 +28,8 @@ public:
     std::function<void(int index, bool another)> dockKey;
     // Win+Tab.
     std::function<void()> taskViewKey;
+    // The pointer rests in a corner that does something.
+    std::function<void(int action)> cornerRest;
     // The wallpaper, display or work area changed.
     std::function<void(bool)> desktopChanged;
     std::function<void()> maintainWidgets;

@@ -3,7 +3,7 @@
 use crate::ffi::slice;
 use core::ffi::c_void;
 use windows::core::{w, Owned, BOOL, PCWSTR};
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{COLORREF, ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, TerminateProcess, PROCESS_TERMINATE};
@@ -13,9 +13,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetClassNameW, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    IsZoomed, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_HWNDNEXT, HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, WS_EX_TOPMOST,
+    FindWindowExW, GetClassNameW, GetForegroundWindow, GetLayeredWindowAttributes, GetPropW, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    IsZoomed, RemovePropW, SetLayeredWindowAttributes, SetPropW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_HWNDNEXT, HWND_NOTOPMOST, HWND_TOPMOST, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, WS_EX_LAYERED, WS_EX_TOPMOST,
 };
 
 type Window = *mut c_void;
@@ -241,6 +241,51 @@ pub extern "C" fn otb_window_set_topmost(window: Window, on: bool, below: Window
         (true, false) => HWND(below),
     };
     unsafe { SetWindowPos(HWND(window), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS) }.is_ok()
+}
+
+// ---- seeing through ----
+
+/// Set on a window that was made layered here, so that it is made plain again.
+const SEEN_THROUGH: PCWSTR = w!("OneTaskBar.SeenThrough");
+
+/// How much of a window is seen, in hundredths; 100 for one nobody made paler.
+#[no_mangle]
+pub extern "C" fn otb_window_opacity(window: Window) -> i32 {
+    let (mut alpha, mut flags) = (255u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+    let read = unsafe { GetLayeredWindowAttributes(HWND(window), None, Some(&mut alpha), Some(&mut flags)) }.is_ok();
+    if read && flags.contains(LWA_ALPHA) { (i32::from(alpha) * 100 + 127) / 255 } else { 100 }
+}
+
+/// Lets what lies behind a window show through it. False for a window that draws its own transparency and where Windows
+/// refuses, as for an administrator's window.
+#[no_mangle]
+pub extern "C" fn otb_window_set_opacity(window: Window, hundredths: i32) -> bool {
+    let window = HWND(window);
+    let hundredths = hundredths.clamp(20, 100);
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        let layered = style as u32 & WS_EX_LAYERED.0 != 0;
+        let ours = !GetPropW(window, SEEN_THROUGH).is_invalid();
+        if layered && !ours && GetLayeredWindowAttributes(window, None, None, None).is_err() {
+            return false;
+        }
+        if hundredths == 100 && ours {
+            let _ = RemovePropW(window, SEEN_THROUGH);
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as isize));
+            return GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0;
+        }
+        if !layered {
+            if hundredths == 100 {
+                return true;
+            }
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+            if GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0 {
+                return false;
+            }
+            let _ = SetPropW(window, SEEN_THROUGH, Some(HANDLE(1 as *mut c_void)));
+        }
+        SetLayeredWindowAttributes(window, COLORREF(0), ((hundredths * 255 + 50) / 100) as u8, LWA_ALPHA).is_ok()
+    }
 }
 
 // ---- ending an app ----

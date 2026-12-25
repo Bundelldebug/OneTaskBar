@@ -22,6 +22,9 @@
 #include "shell/DataStore.h"
 #include "ui/Draw.h"
 #include "ui/GlassMenu.h"
+#include <atomic>
+#include <algorithm>
+#include "search/WindowsIndex.h"
 #include "ui/Tip.h"
 
 namespace otb {
@@ -82,6 +85,16 @@ void FeatureChecks::Answers(auto& check, auto& capture) {
 // Text and a colour are taken off a window of this check's own; the pointer's messages go to the picker alone, and
 // nothing reaches the clipboard.
 void FeatureChecks::Picks(auto& check, auto& capture) {
+    // Whatever Windows' index names must be there: its names for display are not paths where the folders are translated.
+    wchar_t home[MAX_PATH]{};
+    GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH);
+    HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const auto indexed = IndexedFiles({L"a"}, home, std::atomic<bool>{false});
+    if (SUCCEEDED(apartment)) CoUninitialize();
+    const auto there = std::count_if(indexed.begin(), indexed.end(), [&](const std::wstring& path) {
+        return _wcsnicmp(path.c_str(), home, wcslen(home)) == 0 && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    });
+    check(indexed.empty() || size_t(there) * 10 >= indexed.size() * 9, ("files of the Windows index are found: " + std::to_string(there) + " of " + std::to_string(indexed.size())).c_str());
     Surface paper(L"One TaskBar · 테스트 종이", true);
     const auto display = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
     paper.UseMonitorDpi(display);
@@ -148,6 +161,16 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
         for (int i = 0; i < 40 && IsWindow(pin); ++i) Pump(25);
         check(!IsWindow(pin) && !otb_pin_window(), "a right click closes it");
     }
+    otb_lock_key_probe(VK_NUMLOCK, false, rust::Lang());
+    Pump(300);
+    const HWND older = otb_tell_window();
+    otb_lock_key_probe(VK_CAPITAL, true, rust::Lang());
+    Pump(300);
+    const HWND newer = otb_tell_window();
+    check(newer && older != newer && !IsWindow(older), "a newer lock key notice takes the place of the older");
+    if (newer) check(SaveProbeWindow(newer, DataFolder() + L"\\lock-key.png"), "picture lock-key");
+    Pump(1600);
+    check(!IsWindow(newer) && !otb_tell_window(), "and leaves by itself");
     if (const HWND none = begin(1)) {
         SendMessageW(none, WM_KEYDOWN, VK_ESCAPE, 0);
         check(end().empty(), "escape picks nothing");
@@ -298,6 +321,12 @@ void FeatureChecks::Windows(auto& check, auto& capture) {
     HWND own[3]{};
     for (int i = 0; i < 3; ++i) own[i] = Own(i ? L"메모" : L"아주 긴 제목을 가진 창은 미리보기에서 끝이 잘려 보입니다", 40 + i * 60);
     Pump(200);
+    const auto plain = [&] { return !(GetWindowLongPtrW(own[0], GWL_EXSTYLE) & WS_EX_LAYERED) && otb_window_opacity(own[0]) == 100; };
+    check(plain() && otb_window_set_opacity(own[0], 60) && otb_window_opacity(own[0]) == 60, "a window is seen through");
+    const GlassMenuItem seen = SeeThroughMenu(own[0], 100);
+    check(seen.children.size() == 7 && seen.children[4].id == 160 && seen.children[4].glyph && !seen.children[0].glyph, "its menu marks how much");
+    check(otb_window_set_opacity(own[0], 5) && otb_window_opacity(own[0]) == 20, "never so little that it is lost");
+    check(otb_window_set_opacity(own[0], 100) && plain(), "and a plain window again");
     ShowWindow(own[2], SW_SHOWMINNOACTIVE);
     const int middle = GetSystemMetrics(SM_CXSCREEN) / 2, low = GetSystemMetrics(SM_CYSCREEN);
     WindowPreviews view;

@@ -738,6 +738,19 @@ extern const Word kNative[] = {
     {L"지금 설정, 고정한 앱, 앱 폴더, 위젯 배치를 백업 파일의 내용으로 바꾸고 One TaskBar를 다시 시작할까요?", L"Replace the current settings, pinned apps, app folders and widgets with those in the backup and restart One TaskBar?", L"現在の設定、ピン留めしたアプリ、アプリフォルダー、ウィジェットの配置をバックアップの内容に置き換えて One TaskBar を再起動しますか？", L"要用备份中的内容替换当前的设置、固定的应用、应用文件夹和小组件布局，并重新启动 One TaskBar 吗？"},
     {L"자동 시작, 언어, 색 모드와 백업", L"Startup, language, color mode and backup", L"自動起動、言語、カラーモードとバックアップ", L"自动启动、语言、颜色模式和备份"},
     {L"중단", L"Stop", L"停止", L"停止"},
+    {L"투명도", L"Opacity", L"不透明度", L"不透明度"},
+    {L"화면 모서리", L"Screen corners", L"画面の角", L"屏幕角落"},
+    {L"왼쪽 위", L"Top left", L"左上", L"左上"},
+    {L"오른쪽 위", L"Top right", L"右上", L"右上"},
+    {L"왼쪽 아래", L"Bottom left", L"左下", L"左下"},
+    {L"오른쪽 아래", L"Bottom right", L"右下", L"右下"},
+    {L"바탕 화면 보기", L"Show desktop", L"デスクトップを表示", L"显示桌面"},
+    {L"전체 창 보기", L"Task view", L"タスクビュー", L"任务视图"},
+    {L"PC 잠그기", L"Lock this PC", L"PC をロック", L"锁定电脑"},
+    {L"화면 끄기", L"Turn off the screen", L"画面をオフ", L"关闭屏幕"},
+    {L"마우스를 모서리에 잠깐 대면 실행합니다. 전체 화면 앱에서는 동작하지 않습니다", L"Rest the pointer in the corner for a moment. Not over a full-screen app", L"ポインターを角に少し置くと実行します。全画面アプリでは動作しません", L"将指针在角落停留片刻即可执行。全屏应用中不生效"},
+    {L"Caps Lock · Num Lock 상태 알림", L"Caps Lock and Num Lock notice", L"Caps Lock・Num Lock の状態表示", L"Caps Lock · Num Lock 状态提示"},
+    {L"키를 누르면 켜졌는지 꺼졌는지 화면 아래에 잠깐 표시합니다", L"Shows for a moment whether the key is on or off", L"キーを押すとオンかオフかを少しの間表示します", L"按键后短暂显示其开启或关闭状态"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

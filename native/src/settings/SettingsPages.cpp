@@ -567,6 +567,16 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"앱에서 휠로 창 전환", L"앱 아이콘 위에서 휠을 돌리면 그 앱의 창을 차례로 앞으로 가져옵니다. 데스크톱 전환 버튼 위에서는 가상 데스크톱을 바꿉니다", "DockWheelWindows", true));
     rows.push_back(Pref(writer, L"상태 영역에서 휠로 음량 조절", L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다", "DockWheelVolume", true));
     rows.push_back(Pref(writer, L"Win+숫자로 앱 열기", L"Win+1은 작업표시줄의 첫 번째 앱, Win+0은 열 번째 앱입니다. Shift를 함께 누르면 새 창을 엽니다", "DockNumberKeys", true));
+    rows.push_back(Pref(writer, L"Caps Lock · Num Lock 상태 알림", L"키를 누르면 켜졌는지 꺼졌는지 화면 아래에 잠깐 표시합니다", "LockKeyNotice", false));
+    rows.push_back(Heading(L"화면 모서리"));
+    const std::pair<const wchar_t*, const char*> corners[] = {{L"왼쪽 위", "HotCornerTopLeft"}, {L"오른쪽 위", "HotCornerTopRight"}, {L"왼쪽 아래", "HotCornerBottomLeft"}, {L"오른쪽 아래", "HotCornerBottomRight"}};
+    for (const auto& [title, key] : corners) {
+        Block corner = Combo(title, {L"사용 안 함", L"바탕 화면 보기", L"전체 창 보기", L"시작 화면", L"검색", L"알림", L"빠른 설정", L"PC 잠그기", L"화면 끄기"},
+                             [writer, key = std::string(key)] { return std::clamp(writer.prefs().Int(key.c_str(), 0), 0, 8); }, [writer, key = std::string(key)](int value) { writer.Set(key.c_str(), value); });
+        if (key == corners[0].second) corner.detail = L"마우스를 모서리에 잠깐 대면 실행합니다. 전체 화면 앱에서는 동작하지 않습니다";
+        corner.size = 15;
+        rows.push_back(corner);
+    }
     rows.push_back(Heading(L"로그인"));
     rows.push_back(Toggle(L"로그인 시 자동 시작", L"현재 사용자 로그인 작업으로 지연 없이 실행합니다",
                           [] { return toggles::On(L"startup") ? 1 : 0; },

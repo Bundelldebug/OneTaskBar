@@ -2,6 +2,7 @@
 #include "gfx/FrameClock.h"
 
 #include "shell/AdminSupport.h"
+#include "core/RustFeatures.h"
 #include "shell/AdminTrust.h"
 #include "shell/Recovery.h"
 #include "shell/Takeover.h"
@@ -84,6 +85,10 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
             if (taskViewKey) taskViewKey();
         } else if (wParam == StartKey::kDockApp) {
             if (dockKey) dockKey(int(lParam & 0xFF), (lParam & 0x100) != 0);
+        } else if (wParam == StartKey::kCorner) {
+            if (cornerRest) cornerRest(int(lParam));
+        } else if (wParam == StartKey::kLockKey) {
+            otb_lock_key(int(lParam), rust::Lang());
         } else if (wParam >= StartKey::kSwitchCycle) {
             if (switchKey) switchKey(int(wParam), int(lParam));
         } else if (startKey) {

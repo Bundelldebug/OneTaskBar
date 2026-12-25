@@ -20,6 +20,10 @@ namespace otb {
 // picture has no margins; too many for the screen come in pages with ‹ › keys. A press on a tile brings that window
 // forward; leaving the button and the popup closes it after 180 ms. Windows that go away leave the popup and a resized
 // one gets its new shape (checked every 700 ms while it shows).
+struct GlassMenuItem;
+// How much of a window is seen: ids `first` + the hundredths (dock/DockInput.cpp).
+GlassMenuItem SeeThroughMenu(HWND window, int first);
+
 class WindowPreviews {
 public:
     WindowPreviews();

@@ -17,11 +17,15 @@ public:
     // kSwitchType: a letter, digit or space typed while the switcher is up (lParam the lower-case character), to
     // narrow its cards by name; kSwitchErase: Backspace.
     // kDockApp: Win+1 to Win+0, lParam the app's place in the dock and 0x100 for one more window (Shift).
-    enum Command { kStart, kSearch, kDockApp, kSwitchCycle, kSwitchFinish, kSwitchNavigate, kTaskView, kSwitchType, kSwitchErase };
+    enum Command { kStart, kSearch, kDockApp, kSwitchCycle, kSwitchFinish, kSwitchNavigate, kTaskView, kSwitchType, kSwitchErase, kCorner, kLockKey };
     // Win+Tab is taken (and posted as kTaskView) only while this is on.
     static void SetTaskView(bool enabled);
     // Whether Win+number opens the dock's apps (DockNumberKeys); else Windows' own taskbar takes them.
     static void SetDockKeys(bool enabled);
+    // What resting the pointer in a corner does (top left, top right, bottom left, bottom right; Dock::RunCorner), posted
+    // as kCorner; and whether Caps Lock and its like are told (kLockKey, lParam the key).
+    static void SetCorners(const int (&actions)[4]);
+    static void SetLockKeys(bool enabled);
     // Win+Ctrl+<key>, the virtual desktop shortcuts, marked so the hook leaves them alone.
     static bool DesktopChord(WORD key);
     // Which of the Windows key and Win+S open this app's screens; the others reach Windows (NativeStartKey, NativeSearch).
