@@ -1,5 +1,21 @@
 # Shared handoff
 
+## Improvement loop, from 2026-12-25 (active)
+
+Owner started an endless improvement loop. Rules, in the owner's words: (1) every version adds at least four features; (2) added features are written in Rust; (3) improving an existing feature counts as half a feature; (4) a full debugging and optimization pass counts as one feature and is allowed once in two versions. Each version is committed, installed on this PC and recorded here. Not published: the owner has not asked for that yet. Next build code after the last one below.
+
+### 10.0.0 A1B1 (4 features + 1 improvement, no debugging pass), 2026-12-25
+Commit 98adc61, installed SHA256 94188CAEFF27C8A8B157CB19269F07C0007DA084B54BA38DC8C498D12F175B61 (`.qa-data/loop-a1b1/applied`).
+- `power_plan.rs`: "30분 뒤 종료", "오후 11시에 절전", "종료 취소" in the search. Counts down as its own live activity beside a timer; Windows gives 60 s notice of a shutdown or restart; a plan more than 60 s late (the PC slept) is dropped. Quitting One TaskBar drops the plan too.
+- `sites.rs`: "유튜브 고양이", "지도 강남역", "번역 hello" and others open that site's search. An app with that name wins.
+- `layouts.rs`: "창 배치 저장 [이름]" / "창 배치 복원 [이름]", also in the Start button's menu (unnamed). `window-layouts.json` keeps program, window class, a hash of the title and the place; 12 names at most. Only windows that are still open are moved.
+- `chance.rs`: "주사위 2", "동전", "뽑기 치킨, 피자", "랜덤 1-100", "로또".
+- Improvement: timer cards say 일시정지 / 계속 / 취소 instead of 앱 열기 / 숨기기.
+- Not tried for real: a shutdown, restart or sleep that falls due, restoring other apps' windows, opening a site, a second monitor.
+
+### Next: A1B2
+A debugging and optimization pass is available (1). Ideas not yet checked against the code: typed text snippets for the clipboard panel, which program uses a port or the most memory, a colour picker on the screen, notification history search, a folder's contents from a dock pin, sound output per app, automatic window layout per monitor set.
+
 ## Native 10.0.0 A1A9 stable published, README updated, 2026-12-25
 
 Owner: put it on GitHub and update the README, keeping the version, download and license badges. Published https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A9 (latest, unsigned) from b63cc24; the downloaded assets match the checksums. The same exe is installed here, SHA256 9F3892B2D12981B265169BC6445A0B813B8EB663374CB6FD8B675546ED544C19.

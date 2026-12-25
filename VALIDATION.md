@@ -1,5 +1,12 @@
 # Validation
 
+## Native 10.0.0 A1B1 development, 2026-12-25
+
+Installed 94188CAEFF27C8A8B157CB19269F07C0007DA084B54BA38DC8C498D12F175B61 (source 98adc61). Private reports in `.qa-data/loop-a1b1`.
+- `cargo test`: 45 pass (9 new).
+- On these bytes, UI 95: `features` (32 checks), `oriel`, `live-cards`, `reference-ui`, `loc`, `data`, `start-key`, `thread-lifetime` exit 0. On the preceding build, which lacks only the new timer card buttons: `features` at UI 100, `apps`. Pictures of the new answers and both cards looked at.
+- Not run: the full mode list, normal panel sessions, runtime measurement, a real shutdown, restart or sleep, other apps' windows being restored, a second monitor.
+
 ## Native 10.0.0 A1A9 release, 2026-12-25
 
 SHA256 9F3892B2D12981B265169BC6445A0B813B8EB663374CB6FD8B675546ED544C19 (code 2bdad73, tag b63cc24). Private reports in `.qa-data/a1a9n-release`.
