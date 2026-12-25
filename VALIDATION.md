@@ -6,6 +6,7 @@
 - `cargo test`: 81 pass, 1 ignored. 111 isolated runs (11 modes at UI 95, 50 at UI 95 and 100): all exit 0. A contact sheet of the settings pages was looked at.
 - Installed app at rest, 30 s, share of 16 logical processors: 0.071 %, private bytes 183 MiB, taken about half a minute after its start. A1B6 read 0.045 % and A1B4 0.064 %; single samples, no improvement claim, the difference is not explained.
 - `DwmSetWindowAttribute` with a border colour returned S_OK for a window of another process started for this; how it looks there was not seen.
+- Before publication, same exe, three more 30 s samples at rest: 0.064, 0.093 and 0.11 % (the last from thread times of the app alone, after two minutes without input), private bytes 187 MiB. A1A9 was recorded at 0.080 and 0.083 %, 196 to 201 MiB. No regression seen, nothing changed for it.
 - Not run: real mouse and keyboard input, a second monitor, an administrator window.
 
 ## Native 10.0.0 A1B9 development, 2026-12-25

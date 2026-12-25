@@ -1,5 +1,13 @@
 # Shared handoff
 
+## Native 10.0.0 A1C1 stable published, 2026-12-26
+
+Owner: publish it as a stable version. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C1 (latest, unsigned) from 3586828; the downloaded assets match the checksums. The packaged exe is the one that was checked and is installed here, SHA256 3A0D22C419D482C6DB635A93FCADB51BDD550EC37F282FC8C3F542C6A40222C9.
+- Package `dist/native-A1C1-20261226-stable-r2`: 16 files, setup and zip agree, Defender found nothing. The first package lacked the notices of the Rust crates; `THIRD_PARTY_NOTICES.txt` has them now. A1A9 was published without them.
+- `main` was not updated, so the GitHub front page still describes A1A9 and the build workflow there still builds A1A9. No issue was commented on or closed.
+- Not run: a real install or update from the setup.
+- Next: no task pending.
+
 ## Improvement loop, 2026-12-25 to 2026-12-26 (ended with A1C1)
 
 Owner started an endless improvement loop. Rules, in the owner's words: (1) every version adds at least four features; (2) added features are written in Rust; (3) improving an existing feature counts as half a feature; (4) a full debugging and optimization pass counts as one feature and is allowed once in two versions. Each version is committed, installed on this PC and recorded here. Local only: the owner decided on 2026-12-25 that nothing of the loop is pushed or published until they say so. Next build code after the last one below.
@@ -79,7 +87,7 @@ Commit b996628, installed SHA256 3A0D22C419D482C6DB635A93FCADB51BDD550EC37F282FC
 - Not tried by hand in A1B8 to A1C1: real mouse and keyboard use of any of it, muting a real microphone, typing into another program, a taken-away monitor, other programs' windows in the grid.
 
 ### The loop has ended
-Owner, 2026-12-25: "개선은 A1C1까지만 하자". No next version is planned. All loop versions are local: nothing was pushed or published. Ask before either.
+Owner, 2026-12-25: "개선은 A1C1까지만 하자". No next version is planned. A1C1 was then published at the owner's request, see above.
 
 ## Native 10.0.0 A1A9 stable published, README updated, 2026-12-25
 
