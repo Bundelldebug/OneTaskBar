@@ -43,7 +43,20 @@ void otb_layout_probe(const HWND* windows, size_t count, const int32_t* rects);
 bool otb_money_loading();
 void otb_money_probe();
 
-// src/pick.rs: text (mode 0) or a colour (mode 1) off the screen, copied; the probe keeps it to itself
+// src/snippets.rs: texts under names in the file `path`; an answer of kind Snippet, or none
+OtbAnswer otb_snippet_answer(const wchar_t* path, size_t path_len, const wchar_t* query, size_t query_len, int32_t lang);
+bool otb_snippet_keep(const wchar_t* path, size_t path_len, const wchar_t* name, size_t name_len, const wchar_t* text, size_t text_len);
+bool otb_snippet_remove(const wchar_t* path, size_t path_len, const wchar_t* name, size_t name_len);
+
+// src/file_lists.rs: large, recent or received files instead of a search
+bool otb_file_list_asked(const wchar_t* text, size_t len);
+OtbText otb_file_list(const wchar_t* text, size_t len);
+OtbText otb_file_list_in(const wchar_t* folder, size_t folder_len, const wchar_t* text, size_t len);
+
+// src/pin.rs: the newest piece of the screen kept on top
+HWND otb_pin_window();
+
+// src/pick.rs: text (mode 0), a colour (1), a piece kept on top (2) or a size (3) off the screen; the probe copies nothing
 void otb_pick_start(int32_t mode, int32_t lang);
 bool otb_pick_probe(int32_t mode, int32_t lang);
 HWND otb_pick_window();
@@ -157,6 +170,18 @@ inline std::wstring Take(OtbText text) {
     std::wstring made(text.ptr ? text.ptr : L"", text.len);
     otb_text_free(text);
     return made;
+}
+
+// The texts of such a list.
+inline std::vector<std::wstring> Parted(OtbText list) {
+    std::vector<std::wstring> texts;
+    const std::wstring all = Take(list);
+    for (size_t at = 0; at < all.size();) {
+        const std::wstring text = all.c_str() + at;
+        at += text.size() + 1;
+        if (!text.empty()) texts.push_back(text);
+    }
+    return texts;
 }
 
 inline int Lang() { return static_cast<int>(loc::Which()); }

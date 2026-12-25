@@ -1,4 +1,4 @@
-//! "글자 추출", "색 추출": takes text or a colour off the screen. The screen stands still while something is picked; the
+//! "글자 추출", "색 추출", "화면 고정", "화면 자": takes text, a colour, a piece or a size off the screen. The screen stands still while something is picked; the
 //! picture stays in this process. Text is read by Windows' own reader (Windows.Media.Ocr), on this PC.
 
 use crate::clip::otb_copy_text;
@@ -32,6 +32,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const TEXT: i32 = 0;
+const COLOUR: i32 = 1;
+const PIN: i32 = 2;
+const RULER: i32 = 3;
 const ACCENT: u32 = 0x2F7FE0;
 const PLATE: u32 = 0x1B2430;
 
@@ -42,17 +45,17 @@ static FOUND: Mutex<String> = Mutex::new(String::new());
 // ---- pixels: 0x00RRGGBB, or with alpha in the top byte ----
 
 /// A picture GDI draws into and this code reads and writes.
-struct Canvas {
-    dc: HDC,
+pub struct Canvas {
+    pub dc: HDC,
     bitmap: HBITMAP,
     old: HGDIOBJ,
     bits: *mut u32,
-    width: i32,
-    height: i32,
+    pub width: i32,
+    pub height: i32,
 }
 
 impl Canvas {
-    fn new(width: i32, height: i32) -> Option<Canvas> {
+    pub fn new(width: i32, height: i32) -> Option<Canvas> {
         if width <= 0 || height <= 0 {
             return None;
         }
@@ -73,7 +76,7 @@ impl Canvas {
         unsafe { core::slice::from_raw_parts(self.bits, (self.width * self.height) as usize) }
     }
 
-    fn pixels_mut(&mut self) -> &mut [u32] {
+    pub fn pixels_mut(&mut self) -> &mut [u32] {
         unsafe { core::slice::from_raw_parts_mut(self.bits, (self.width * self.height) as usize) }
     }
 
@@ -118,7 +121,7 @@ impl Drop for Canvas {
     }
 }
 
-fn mix(under: u32, over: u32, much: f32) -> u32 {
+pub fn mix(under: u32, over: u32, much: f32) -> u32 {
     let part = |shift: u32| {
         let (a, b) = ((under >> shift & 255) as f32, (over >> shift & 255) as f32);
         ((a + (b - a) * much + 0.5) as u32) << shift
@@ -127,14 +130,14 @@ fn mix(under: u32, over: u32, much: f32) -> u32 {
 }
 
 /// How far a point is outside a rounded box; negative inside.
-fn beyond(x: f32, y: f32, r: RECT, radius: f32) -> f32 {
+pub fn beyond(x: f32, y: f32, r: RECT, radius: f32) -> f32 {
     let (cx, cy) = ((r.left + r.right) as f32 / 2., (r.top + r.bottom) as f32 / 2.);
     let dx = (x - cx).abs() - (r.right - r.left) as f32 / 2. + radius;
     let dy = (y - cy).abs() - (r.bottom - r.top) as f32 / 2. + radius;
     dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius
 }
 
-fn inside(distance: f32) -> f32 {
+pub fn inside(distance: f32) -> f32 {
     (0.5 - distance).clamp(0., 1.)
 }
 
@@ -221,6 +224,10 @@ struct Pick {
     done: Option<RECT>, // what was picked: a box, or one point
 }
 
+fn size_words(area: RECT) -> String {
+    format!("{} × {}", area.right - area.left, area.bottom - area.top)
+}
+
 fn ordered(a: POINT, b: POINT) -> RECT {
     RECT { left: a.x.min(b.x), top: a.y.min(b.y), right: a.x.max(b.x), bottom: a.y.max(b.y) }
 }
@@ -257,7 +264,7 @@ impl Pick {
         let base = core::mem::take(&mut self.base);
         self.canvas.copy(&base, before);
         self.base = base;
-        let now = if self.mode == TEXT { self.draw_box() } else { self.draw_glass() };
+        let now = if self.mode == COLOUR { self.draw_glass() } else { self.draw_box() };
         self.dirty = self.canvas.clip(now);
         both(before, self.dirty)
     }
@@ -278,9 +285,22 @@ impl Pick {
             ] {
                 self.canvas.lay(side, ACCENT, |_, _| 1.);
             }
-            return around;
+            if self.mode != RULER {
+                return around;
+            }
+            let words = size_words(area);
+            let (width, height) = pill_size(self.canvas.dc, &self.font, &words, false, self.scale, 2000);
+            let at = self.beside(width, height);
+            draw_pill(&mut self.canvas, &self.font, &words, None, self.scale, at);
+            return both(around, at);
         }
-        let words = say(self.lang, ["글자가 있는 곳을 끌어서 고르세요 · Esc 취소", "Drag over the text · Esc to cancel", "文字の範囲をドラッグ · Esc で中止", "拖动选择文字区域 · Esc 取消"]);
+        let words = if self.mode == PIN {
+            say(self.lang, ["고정할 곳을 끌어서 고르세요 · Esc 취소", "Drag over the piece to keep · Esc to cancel", "固定する範囲をドラッグ · Esc で中止", "拖动选择要置顶的区域 · Esc 取消"])
+        } else if self.mode == RULER {
+            say(self.lang, ["잴 곳을 끌어서 고르세요 · Esc 취소", "Drag over what to measure · Esc to cancel", "測る範囲をドラッグ · Esc で中止", "拖动选择要测量的区域 · Esc 取消"])
+        } else {
+            say(self.lang, ["글자가 있는 곳을 끌어서 고르세요 · Esc 취소", "Drag over the text · Esc to cancel", "文字の範囲をドラッグ · Esc で中止", "拖动选择文字区域 · Esc 取消"])
+        };
         let (width, height) = pill_size(self.canvas.dc, &self.font, words, false, self.scale, 2000);
         let at = self.beside(width, height);
         draw_pill(&mut self.canvas, &self.font, words, None, self.scale, at);
@@ -367,7 +387,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         WM_MOUSEMOVE => pick.moved(window, point(l)),
         WM_LBUTTONDOWN => {
             pick.moved(window, point(l));
-            if pick.mode == TEXT {
+            if pick.mode != COLOUR {
                 pick.from = Some(pick.cursor);
                 SetCapture(window);
                 pick.moved(window, point(l));
@@ -375,12 +395,15 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         }
         WM_LBUTTONUP => {
             pick.moved(window, point(l));
-            if pick.mode != TEXT {
+            if pick.mode == COLOUR {
                 let at = pick.cursor;
                 end(pick, Some(RECT { left: at.x, top: at.y, right: at.x + 1, bottom: at.y + 1 }));
             } else if let Some(from) = pick.from.take() {
                 let area = ordered(from, pick.cursor);
-                if area.right - area.left >= 8 && area.bottom - area.top >= 8 {
+                // A line can be measured; the others need some room.
+                let least = if pick.mode == RULER { 0 } else { 8 };
+                let (wide, high) = (area.right - area.left, area.bottom - area.top);
+                if wide >= least && high >= least && wide.max(high) >= 3 {
                     end(pick, Some(area));
                 } else {
                     // A press without a drag picks nothing: the hint comes back.
@@ -394,10 +417,10 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             let step = |x: i32, y: i32| POINT { x: pick.cursor.x + x, y: pick.cursor.y + y };
             if code == VK_ESCAPE.0 {
                 end(pick, None);
-            } else if code == VK_RETURN.0 && pick.mode != TEXT {
+            } else if code == VK_RETURN.0 && pick.mode == COLOUR {
                 let at = pick.cursor;
                 end(pick, Some(RECT { left: at.x, top: at.y, right: at.x + 1, bottom: at.y + 1 }));
-            } else if pick.mode != TEXT {
+            } else if pick.mode == COLOUR {
                 let to = match code {
                     c if c == VK_LEFT.0 => step(-1, 0),
                     c if c == VK_RIGHT.0 => step(1, 0),
@@ -436,7 +459,7 @@ fn darker(shot: &[u32]) -> Vec<u32> {
 fn choose(mode: i32, lang: i32, probe: bool) -> Option<(Pick, RECT)> {
     let (origin, canvas) = screen()?;
     let shot = canvas.pixels().to_vec();
-    let base = if mode == TEXT { darker(&shot) } else { shot.clone() };
+    let base = if mode == TEXT || mode == PIN { darker(&shot) } else { shot.clone() };
     let mut cursor = POINT::default();
     let _ = unsafe { GetCursorPos(&mut cursor) };
     let scale = scale_at(cursor).0;
@@ -571,6 +594,21 @@ fn work(mode: i32, lang: i32, probe: bool) {
                 Ok(_) => (String::new(), say(lang, ["읽을 수 있는 글자가 없습니다", "No text found there", "読み取れる文字がありません", "没有可识别的文字"]).into(), None),
                 Err(_) => (String::new(), say(lang, ["Windows의 글자 인식을 쓸 수 없습니다", "Windows can’t read text on this PC", "Windows の文字認識を使えません", "无法使用 Windows 文字识别"]).into(), None),
             }
+        } else if mode == RULER {
+            let size = size_words(area);
+            (size.clone(), format!("{size} {}", say(lang, ["복사됨", "copied", "をコピーしました", "已复制"])), None)
+        } else if mode == PIN {
+            let (width, height) = (area.right - area.left, area.bottom - area.top);
+            let row = |y: i32| ((area.top + y) * pick.canvas.width + area.left) as usize;
+            let piece: Vec<u32> = (0..height).flat_map(|y| pick.shot[row(y)..row(y) + width as usize].iter().map(|p| p & 0xFFFFFF)).collect();
+            let at = POINT { x: area.left + pick.origin.x, y: area.top + pick.origin.y };
+            let kept = crate::pin::keep(piece, width, height, at, pick.scale);
+            let words = if kept {
+                say(lang, ["고정했습니다 · 오른쪽 클릭으로 닫기", "Kept on top · right-click to close", "固定しました · 右クリックで閉じる", "已置顶 · 右键单击关闭"])
+            } else {
+                say(lang, ["더 고정할 수 없습니다", "No more can be kept", "これ以上固定できません", "无法再置顶"])
+            };
+            (String::new(), words.into(), None)
         } else {
             let colour = pick.colour();
             let code = format!("#{colour:06X}");
@@ -606,7 +644,7 @@ fn start(mode: i32, lang: i32, probe: bool) -> bool {
     started
 }
 
-/// Mode 0 reads text, 1 takes a colour. One at a time.
+/// Mode 0 reads text, 1 takes a colour, 2 keeps a piece on top, 3 measures. One at a time.
 #[no_mangle]
 pub extern "C" fn otb_pick_start(mode: i32, lang: i32) {
     start(mode, lang, false);

@@ -9,8 +9,8 @@ use windows::Win32::Globalization::{
     FindNLSStringEx, LCMapStringEx, FIND_FROMSTART, LCMAP_LINGUISTIC_CASING, LCMAP_LOWERCASE, LCMAP_UPPERCASE, LINGUISTIC_IGNORECASE,
 };
 use windows::Win32::Graphics::Gdi::{BITMAPINFOHEADER, BI_RGB};
-use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::Shell::DROPFILES;
 
@@ -18,6 +18,12 @@ use windows::Win32::UI::Shell::DROPFILES;
 struct Clipboard;
 
 impl Clipboard {
+    /// To read from: what it holds stays.
+    fn take_as_is() -> Option<Clipboard> {
+        unsafe { OpenClipboard(None).ok()? };
+        Some(Clipboard)
+    }
+
     fn take() -> Option<Clipboard> {
         unsafe { OpenClipboard(None).ok()? };
         let open = Clipboard;
@@ -48,6 +54,22 @@ impl Clipboard {
 impl Drop for Clipboard {
     fn drop(&mut self) {
         let _ = unsafe { CloseClipboard() };
+    }
+}
+
+/// The text the clipboard holds.
+pub fn text_now() -> Option<String> {
+    let _clipboard = Clipboard::take_as_is()?;
+    unsafe {
+        let data = GetClipboardData(CF_UNICODETEXT.0.into()).ok()?;
+        let memory = HGLOBAL(data.0);
+        let at = GlobalLock(memory) as *const u16;
+        if at.is_null() {
+            return None;
+        }
+        let text = crate::ffi::filled(slice(at, GlobalSize(memory) / 2));
+        let _ = GlobalUnlock(memory);
+        Some(text)
     }
 }
 

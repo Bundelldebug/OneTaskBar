@@ -2347,6 +2347,8 @@ bool Dock::OpenStartMenu() {
     std::vector<GlassMenuItem> entries = {{1, L"One TaskBar 설정", "home"}};
     entries.push_back({5, L"화면 글자 복사", "smart-select"});
     entries.push_back({6, L"화면 색 추출", "dock-theme"});
+    entries.push_back({7, L"화면 조각 고정", "pin"});
+    entries.push_back({8, L"화면에서 크기 재기", "screenshot"});
     entries.push_back({3, L"창 배치 저장", "window"});
     entries.push_back({4, L"창 배치 복원", "window"});
     if (replace) entries.push_back({2, L"윈도우 작업표시줄 복구", "window"});
@@ -2357,7 +2359,7 @@ bool Dock::OpenStartMenu() {
     menuOpen = false;
     if (choice == 1) {
         if (openAppSettings) openAppSettings();
-    } else if (choice == 5 || choice == 6) {
+    } else if (choice >= 5 && choice <= 8) {
         otb_pick_start(choice - 5, rust::Lang());
     } else if (choice == 3 || choice == 4) {
         search::Command layout;

@@ -35,6 +35,8 @@ pub enum Kind {
     Money,
     /// `task` a layouts::Task, `copy` its name; the C++ side asks layouts for the words.
     Layout,
+    /// `task` a snippets::Task, `copy` its text, `due` its name.
+    Snippet,
 }
 
 /// What Enter does and the card shows. `copy` is what is copied (the reminder's title, the QR code's text).
@@ -541,7 +543,7 @@ fn qr_code(query: &str) -> Option<Answer> {
 
 /// What this PC does at once (files::Task). Only the whole question: "lock" yes, "lock screen settings" no.
 fn pc_task(text: &str, lang: i32) -> Option<Answer> {
-    const SAID: [(&str, [&str; 4]); 7] = [
+    const SAID: [(&str, [&str; 4]); 9] = [
         ("잠금|pc 잠금|화면 잠금|잠그기|lock|lock pc|ロック|锁定", ["PC 잠그기", "Lock this PC", "この PC をロック", "锁定此电脑"]),
         ("절전|절전 모드|잠자기|sleep|スリープ|睡眠", ["절전 모드로 전환", "Put this PC to sleep", "スリープにする", "进入睡眠状态"]),
         ("화면 끄기|모니터 끄기|화면끄기|screen off|turn off screen|画面を消す|画面オフ|关闭屏幕", ["화면 끄기", "Turn off the screen", "画面を消す", "关闭屏幕"]),
@@ -549,6 +551,8 @@ fn pc_task(text: &str, lang: i32) -> Option<Answer> {
         ("휴지통 비우기|휴지통비우기|empty recycle bin|empty trash|ごみ箱を空にする|清空回收站", ["휴지통 비우기", "Empty the Recycle Bin", "ごみ箱を空にする", "清空回收站"]),
         ("글자 추출|화면 글자 복사|텍스트 추출|글자 복사|글자 인식|ocr|copy text from screen|文字認識|文字识别", ["화면에서 글자 복사", "Copy text off the screen", "画面から文字をコピー", "从屏幕复制文字"]),
         ("색 추출|색상 추출|색 뽑기|스포이드|스포이트|화면 색 추출|color picker|colour picker|pick color|カラーピッカー|取色|取色器", ["화면에서 색 추출", "Pick a colour off the screen", "画面から色を取得", "从屏幕取色"]),
+        ("화면 고정|화면 조각 고정|화면 핀|pin screen|pin screenshot|画面を固定|固定截图", ["화면 조각을 위에 고정", "Keep a piece of the screen on top", "画面の一部を手前に固定", "将屏幕片段置顶"]),
+        ("화면 자|눈금자|길이 재기|크기 재기|ruler|measure|定規|标尺", ["화면에서 크기 재기", "Measure on the screen", "画面上で測る", "在屏幕上测量"]),
     ];
     let task = SAID.iter().position(|(words, _)| words.split('|').any(|word| word == text))?;
     Some(Answer { kind: Kind::Pc, task: task as i32, words: say(lang, SAID[task].1).into(), ..Default::default() })
@@ -609,7 +613,7 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
 }
 
 /// Shown while nothing is typed, in the four languages.
-pub const EXAMPLES: [[&str; 4]; 13] = [
+pub const EXAMPLES: [[&str; 4]; 15] = [
     ["도쿄 시간", "time in tokyo", "東京 時間", "东京 时间"],
     ["30평", "100 km/h", "100 km/h", "100 km/h"],
     ["타이머 10분", "timer 10 min", "timer 10 min", "timer 10 min"],
@@ -617,6 +621,8 @@ pub const EXAMPLES: [[&str; 4]; 13] = [
     ["유튜브 고양이", "youtube cats", "youtube 猫", "youtube 猫"],
     ["100달러", "100 eur", "100 usd", "100 usd"],
     ["글자 추출", "ocr", "ocr", "ocr"],
+    ["화면 고정", "pin screen", "画面を固定", "固定截图"],
+    ["화면 자", "ruler", "定規", "标尺"],
     ["창 배치 저장", "save window layout", "ウィンドウ配置を保存", "保存窗口布局"],
     ["100일 후", "100 days later", "100日後", "100天后"],
     ["비밀번호 16", "password 16", "パスワード 16", "密码 16"],
@@ -636,6 +642,16 @@ pub struct OtbAnswer {
     copy: OtbText,
     due: OtbText,
     words: OtbText,
+}
+
+impl OtbAnswer {
+    pub fn none() -> OtbAnswer {
+        OtbAnswer { kind: 0, conversion: 0, task: 0, colour: 0, value: 0., seconds: 0., copy: OtbText::EMPTY, due: OtbText::EMPTY, words: OtbText::EMPTY }
+    }
+
+    pub fn snippet(task: i32, name: String, text: String, words: String) -> OtbAnswer {
+        OtbAnswer { kind: Kind::Snippet as i32, task, copy: text.into(), due: name.into(), words: words.into(), ..OtbAnswer::none() }
+    }
 }
 
 /// # Safety
@@ -716,7 +732,7 @@ mod tests {
 
     #[test]
     fn pc_commands() {
-        for (index, query) in ["잠금", "Sleep", "화면 끄기", "휴지통", "휴지통 비우기", "글자 추출", "색 추출"].iter().enumerate() {
+        for (index, query) in ["잠금", "Sleep", "화면 끄기", "휴지통", "휴지통 비우기", "글자 추출", "색 추출", "화면 고정", "화면 자"].iter().enumerate() {
             let made = ask(query);
             assert_eq!((made.kind, made.task as usize), (Kind::Pc, index), "{query}");
         }

@@ -1,0 +1,181 @@
+//! A piece of the screen kept above the other windows: dragged about, larger or smaller with the wheel, paler with
+//! Ctrl and the wheel, gone with a right click, a double click or Esc.
+
+use crate::files::aside;
+use crate::pick::{beyond, inside, mix, Canvas};
+use core::ffi::c_void;
+use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
+use windows::core::w;
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
+    TranslateMessage, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION, IDC_SIZEALL, MSG, SW_SHOWNA, ULW_ALPHA, WM_CLOSE, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+
+/// Each keeps a thread and its picture.
+const MOST: i32 = 12;
+static KEPT: AtomicI32 = AtomicI32::new(0);
+static LAST: AtomicIsize = AtomicIsize::new(0);
+
+struct Pin {
+    piece: Vec<u32>,
+    width: i32,
+    height: i32,
+    scale: f32, // of the screen, for the corners
+    size: f32,
+    alpha: f32,
+    rest: i32, // of a wheel's small steps
+}
+
+impl Pin {
+    fn shown(&self) -> (i32, i32) {
+        ((self.width as f32 * self.size).round().max(1.) as i32, (self.height as f32 * self.size).round().max(1.) as i32)
+    }
+
+    /// The picture at its size with round corners and a thin edge.
+    fn draw(&self) -> Option<Canvas> {
+        let (width, height) = self.shown();
+        let mut canvas = Canvas::new(width, height)?;
+        let whole = RECT { left: 0, top: 0, right: width, bottom: height };
+        let radius = (10. * self.scale).min(width.min(height) as f32 / 4.);
+        let at = |x: i32, y: i32| self.piece[(y.clamp(0, self.height - 1) * self.width + x.clamp(0, self.width - 1)) as usize];
+        let same = self.size == 1.;
+        for y in 0..height {
+            for x in 0..width {
+                let colour = if same {
+                    at(x, y)
+                } else {
+                    let (fx, fy) = (((x as f32 + 0.5) / self.size - 0.5).max(0.), ((y as f32 + 0.5) / self.size - 0.5).max(0.));
+                    let (x0, y0) = (fx as i32, fy as i32);
+                    mix(mix(at(x0, y0), at(x0 + 1, y0), fx.fract()), mix(at(x0, y0 + 1), at(x0 + 1, y0 + 1), fx.fract()), fy.fract())
+                };
+                let far = beyond(x as f32 + 0.5, y as f32 + 0.5, whole, radius);
+                let much = inside(far);
+                let edged = mix(colour, 0xFFFFFF, 0.55 * inside(-far - 1.5));
+                canvas.pixels_mut()[(y * width + x) as usize] = mix(0, edged, much) | ((much * 255. + 0.5) as u32) << 24;
+            }
+        }
+        Some(canvas)
+    }
+
+    fn show(&self, window: HWND, at: POINT) {
+        let Some(canvas) = self.draw() else { return };
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: (self.alpha * 255.) as u8, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
+        let size = SIZE { cx: canvas.width, cy: canvas.height };
+        let _ = unsafe { UpdateLayeredWindow(window, None, Some(&at), Some(&size), Some(canvas.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA) };
+    }
+
+    /// About its middle, never too small to take hold of or larger than is of use.
+    fn resized(&mut self, steps: i32) {
+        let least = (48. / self.width.min(self.height) as f32).clamp(0.05, 1.);
+        let most = (3000. / self.width.max(self.height) as f32).clamp(1., 6.);
+        self.size = (self.size * 1.1f32.powi(steps)).clamp(least, most);
+        if (self.size - 1.).abs() < 0.04 {
+            self.size = 1.;
+        }
+    }
+}
+
+unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let Some(pin) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Pin).as_mut() else { return DefWindowProcW(window, message, w, l) };
+    match message {
+        // Windows itself moves it, as by a title bar.
+        WM_NCHITTEST => return LRESULT(HTCAPTION as isize),
+        WM_MOUSEWHEEL => {
+            let steps = crate::window_ops::otb_wheel_notches(&mut pin.rest, i32::from((w.0 >> 16) as u16 as i16));
+            if steps == 0 {
+                return LRESULT(0);
+            }
+            let mut at = RECT::default();
+            let _ = GetWindowRect(window, &mut at);
+            if w.0 & 0x8 != 0 {
+                pin.alpha = (pin.alpha + steps as f32 * 0.1).clamp(0.2, 1.);
+            } else {
+                pin.resized(steps);
+            }
+            let (width, height) = pin.shown();
+            pin.show(window, POINT { x: (at.left + at.right - width) / 2, y: (at.top + at.bottom - height) / 2 });
+        }
+        WM_NCRBUTTONUP | WM_NCLBUTTONDBLCLK | WM_CLOSE => PostQuitMessage(0),
+        WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => PostQuitMessage(0),
+        _ => return DefWindowProcW(window, message, w, l),
+    }
+    LRESULT(0)
+}
+
+fn live(mut pin: Box<Pin>, at: POINT) {
+    unsafe {
+        let Ok(instance) = GetModuleHandleW(None) else { return };
+        let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance.into(), hCursor: LoadCursorW(None, IDC_SIZEALL).unwrap_or_default(), lpszClassName: w!("OneTaskBar.Native.Pin"), ..Default::default() };
+        RegisterClassW(&class);
+        let style = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+        let Ok(window) = CreateWindowExW(style, class.lpszClassName, w!("One TaskBar"), WS_POPUP, at.x, at.y, pin.width, pin.height, None, None, Some(instance.into()), None) else { return };
+        SetWindowLongPtrW(window, GWLP_USERDATA, &mut *pin as *mut Pin as isize);
+        pin.show(window, at);
+        let _ = ShowWindow(window, SW_SHOWNA);
+        LAST.store(window.0 as isize, Ordering::Release);
+        let mut message = MSG::default();
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        let _ = LAST.compare_exchange(window.0 as isize, 0, Ordering::AcqRel, Ordering::Relaxed);
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        let _ = DestroyWindow(window);
+    }
+}
+
+/// Shows `piece` where it was taken from. False when there are too many already.
+pub fn keep(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32) -> bool {
+    if KEPT.fetch_add(1, Ordering::AcqRel) >= MOST {
+        KEPT.fetch_sub(1, Ordering::AcqRel);
+        return false;
+    }
+    let pin = Box::new(Pin { piece, width, height, scale, size: 1., alpha: 1., rest: 0 });
+    let started = aside("screen pin", move || {
+        live(pin, POINT { x: at.x, y: at.y });
+        KEPT.fetch_sub(1, Ordering::AcqRel);
+    });
+    if !started {
+        KEPT.fetch_sub(1, Ordering::AcqRel);
+    }
+    started
+}
+
+/// For the checks: the newest one's window, null without one.
+#[no_mangle]
+pub extern "C" fn otb_pin_window() -> *mut c_void {
+    LAST.load(Ordering::Acquire) as *mut c_void
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pin(width: i32, height: i32) -> Pin {
+        Pin { piece: vec![0x336699; (width * height) as usize], width, height, scale: 1., size: 1., alpha: 1., rest: 0 }
+    }
+
+    #[test]
+    fn sizes_stay_in_reach() {
+        let mut each = pin(200, 100);
+        each.resized(-50);
+        assert_eq!(each.shown(), (96, 48));
+        each.resized(100);
+        assert_eq!(each.shown(), (1200, 600));
+        let mut small = pin(20, 10);
+        small.resized(-5);
+        assert_eq!(small.shown(), (20, 10));
+    }
+
+    #[test]
+    fn round_corners() {
+        let mut canvas = pin(80, 60).draw().unwrap();
+        let pixels = canvas.pixels_mut();
+        assert_eq!((pixels[0] >> 24, pixels[30 * 80 + 40]), (0, 0xFF336699));
+    }
+}

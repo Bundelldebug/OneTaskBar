@@ -9,10 +9,15 @@
 
 namespace otb::search {
 
+static std::wstring SnippetFile() { return DataFolder() + L"\\snippets.json"; }
+
 static std::wstring LayoutFile() { return DataFolder() + L"\\window-layouts.json"; }
 
 Command ParseCommand(const std::wstring& query) {
-    const OtbAnswer made = otb_answer(query.data(), query.size(), rust::Lang());
+    // A name the user gave comes before the app's own words.
+    const auto snippets = SnippetFile();
+    OtbAnswer made = otb_snippet_answer(snippets.data(), snippets.size(), query.data(), query.size(), rust::Lang());
+    if (!made.kind) made = otb_answer(query.data(), query.size(), rust::Lang());
     Command command;
     command.type = Command::Type(made.kind);
     command.unit = made.conversion != 0;
@@ -29,6 +34,14 @@ Command ParseCommand(const std::wstring& query) {
         command.answer = rust::Take(otb_layout_words(file.data(), file.size(), command.copy.data(), command.copy.size(), command.act, rust::Lang()));
     }
     return command;
+}
+
+bool RunSnippet(const Command& command) {
+    const auto file = SnippetFile();
+    const bool done = command.act == Command::RemoveSnippet ? otb_snippet_remove(file.data(), file.size(), command.due.data(), command.due.size())
+                                                            : otb_snippet_keep(file.data(), file.size(), command.due.data(), command.due.size(), command.copy.data(), command.copy.size());
+    Log("search", done ? "snippets changed" : "snippet not kept");
+    return done;
 }
 
 void RunLayout(const Command& command) {

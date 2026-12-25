@@ -235,7 +235,17 @@ static std::vector<FoundFile> Matches(const std::wstring& raw, const std::atomic
 }
 
 std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool>& cancelled) {
-    auto found = Matches(raw, cancelled);
+    std::vector<FoundFile> found;
+    if (otb_file_list_asked(raw.data(), raw.size())) {
+        for (auto& path : rust::Parted(otb_file_list(raw.data(), raw.size()))) {
+            FoundFile file;
+            file.name = path.substr(path.find_last_of(L'\\') + 1);
+            file.path = std::move(path);
+            found.push_back(std::move(file));
+        }
+    } else {
+        found = Matches(raw, cancelled);
+    }
     for (FoundFile& file : found)
         if (!cancelled) file.facts = otb_file_facts(file.path.data(), file.path.size());
     return found;

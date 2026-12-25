@@ -124,6 +124,30 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
     } else {
         check(false, "the colour picker opens");
     }
+    if (const HWND size = begin(3)) {
+        SendMessageW(size, WM_LBUTTONDOWN, MK_LBUTTON, at(200, 200));
+        SendMessageW(size, WM_MOUSEMOVE, MK_LBUTTON, at(500, 260));
+        capture(size, L"pick-size");
+        SendMessageW(size, WM_LBUTTONUP, 0, at(500, 260));
+        check(end() == L"300 × 60", "a size is measured");
+    }
+    if (const HWND piece = begin(2)) {
+        SendMessageW(piece, WM_LBUTTONDOWN, MK_LBUTTON, at(130, 130));
+        SendMessageW(piece, WM_LBUTTONUP, 0, at(530, 230));
+        end();
+        const HWND pin = otb_pin_window();
+        RECT before{}, after{};
+        GetWindowRect(pin, &before);
+        check(pin && before.left == 130 && before.top == 130 && before.right == 530 && before.bottom == 230, "a piece stays where it was taken from");
+        SetWindowPos(pin, HWND_TOPMOST, 500, 420, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        for (int i = 0; i < 3; ++i) SendMessageW(pin, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+        GetWindowRect(pin, &after);
+        check(after.right - after.left > 500 && std::abs((after.left + after.right) / 2 - 700) <= 2, "the wheel enlarges it about its middle");
+        capture(pin, L"pin");
+        SendMessageW(pin, WM_NCRBUTTONUP, 0, 0);
+        for (int i = 0; i < 40 && IsWindow(pin); ++i) Pump(25);
+        check(!IsWindow(pin) && !otb_pin_window(), "a right click closes it");
+    }
     if (const HWND none = begin(1)) {
         SendMessageW(none, WM_KEYDOWN, VK_ESCAPE, 0);
         check(end().empty(), "escape picks nothing");
@@ -185,6 +209,23 @@ void FeatureChecks::Plans(auto& check, auto& capture) {
     search.OpenResult(search.navigation.front());
     check(search.query == L"창 배치 복원 업무" && search.command.answer.find(L"업무") != std::wstring::npos && search.command.act == 1, "saving tells what was kept");
     capture(search.Handle(), L"search-layout");
+    search.OpenWith(L"상용구 회사 주소 = 서울특별시 중구 세종대로 110");
+    search.OpenResult(search.navigation.front());
+    check(search.query == L"회사 주소" && search.command.type == search::Command::Snippet && search.command.copy == L"서울특별시 중구 세종대로 110", "a snippet comes back by its name");
+    capture(search.Handle(), L"search-snippet");
+    search.OpenWith(L"상용구 삭제 회사 주소");
+    search.OpenResult(search.navigation.front());
+    search.OpenWith(L"회사 주소");
+    check(search.command.type == search::Command::None, "and is gone once removed");
+    const std::wstring folder = DataFolder() + L"\\lists", asked = L"큰 파일";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    for (int i = 1; i <= 3; ++i)
+        if (FILE* file = _wfopen((folder + L"\\" + std::to_wstring(i) + L".txt").c_str(), L"wb")) {
+            std::fwrite(std::string(size_t(i * 100), 'a').data(), 1, size_t(i * 100), file);
+            std::fclose(file);
+        }
+    const auto largest = rust::Parted(otb_file_list_in(folder.data(), folder.size(), asked.data(), asked.size()));
+    check(largest.size() == 3 && largest.front() == folder + L"\\3.txt" && largest.back() == folder + L"\\1.txt", "large files come first");
     search.HideNow();
 }
 
