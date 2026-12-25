@@ -26,6 +26,9 @@ constexpr UINT kSchedule = WM_APP + 3;
 constexpr UINT_PTR kChangeTimer = 1;
 constexpr UINT kDebounceMs = 1200;
 constexpr ULONGLONG kRefreshCooldownMs = 5000;
+// Windows also tells of changes that leave the list as it was, some of them every few seconds. After one of those the
+// next is looked at no sooner than this; opening the app screen reads the list at once all the same.
+constexpr ULONGLONG kQuietMs = 60000;
 
 std::wstring Lower(std::wstring text) {
     for (auto& c : text) c = wchar_t(std::towlower(c));
@@ -168,10 +171,15 @@ void CatalogRefresh::Apply() {
         installed.push_back(std::move(ref));
     }
     InvalidateDiff();
+    std::vector<std::pair<std::wstring, std::wstring>> seen = rows;
+    for (size_t i = 0; i < seen.size(); ++i) (seen[i].first += L'\n') += apps[i].target + L'\n' + apps[i].folder;
+    unchanged = seen == previousRows;
+    previousRows = std::move(seen);
     bool wrote = data::SaveCatalog(rows);
     wrote = data::ReconcileAppScreen(installed) || wrote;
     if (Setting("GroupAppsByStartMenu")) wrote = Group(true, true) || wrote;
     if (Setting("AutoFolderApps")) wrote = Group(false, true) || wrote;
+    if (unchanged && !wrote) return;
     size_t foldered = std::count_if(apps.begin(), apps.end(), [](const InstalledApp& app) { return !app.folder.empty(); });
     Log("catalog", std::to_string(apps.size()) + " apps, " + std::to_string(foldered) + " in Start folders, windows " + (Setting("GroupAppsByStartMenu") ? "on" : "off") +
                        ", auto " + (Setting("AutoFolderApps") ? "on" : "off") + (data::Writable() ? "" : ", read only") + (wrote ? ", files updated" : ""));
@@ -205,7 +213,12 @@ LRESULT CALLBACK CatalogRefresh::Procedure(HWND window, UINT message, WPARAM w, 
         return 0;
     }
     if (message == kShellChange && self) {
-        SetTimer(window, kChangeTimer, kDebounceMs, nullptr);
+        ULONGLONG wait = kDebounceMs;
+        if (self->unchanged) {
+            const ULONGLONG since = GetTickCount64() - self->read;
+            if (since + kDebounceMs < kQuietMs) wait = kQuietMs - since;
+        }
+        SetTimer(window, kChangeTimer, UINT(wait), nullptr);
         return 0;
     }
     if (message == WM_TIMER && w == kChangeTimer && self) {

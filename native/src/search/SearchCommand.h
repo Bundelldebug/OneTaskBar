@@ -15,17 +15,19 @@ namespace otb::search {
 //   address: "내 ip", "my ip"
 //   qr:     "qr https://example.com", "큐알 안녕하세요"
 //   power:  "30분 뒤 종료", "오후 11시에 절전", "종료 취소"
+//   money:  "100달러", "5000엔 원으로", "환율 유로"
+//   pick:   "글자 추출", "색 추출" (off the screen)
 //   web:    "유튜브 고양이", "지도 강남역", "번역 hello"
 //   chance: "주사위", "동전", "뽑기 치킨, 피자", "랜덤 1-100", "로또"
 //   layout: "창 배치 저장", "창 배치 복원 업무"
 //   focus:  "집중", "집중 25", "focus 50"
 struct Command {
-    enum Type { None, Sum, Timer, Focus, Pc, Date, Reminder, Colour, Password, Address, Qr, Power, Web, Chance, Layout };
-    enum Task { Lock, Sleep, ScreenOff, RecycleBin, EmptyBin };
+    enum Type { None, Sum, Timer, Focus, Pc, Date, Reminder, Colour, Password, Address, Qr, Power, Web, Chance, Money, Layout };
+    enum Task { Lock, Sleep, ScreenOff, RecycleBin, EmptyBin, PickText, PickColour };
     int act = 0;          // Power: what to do after `seconds` (none: call it off); Layout: 0 save, 1 restore
     Type type = None;
     double value = 0;     // Sum: the result
-    bool unit = false;    // Sum: a conversion
+    bool unit = false;    // Sum: a conversion; Money: the rates are on their way
     Task task = Lock;     // Pc: what to do
     double seconds = 0;   // Timer / Focus: the length
     int colour = -1;      // Colour: 0xRRGGBB

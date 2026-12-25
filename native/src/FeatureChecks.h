@@ -10,6 +10,7 @@ struct FeatureChecks {
 
 private:
     static void Answers(auto& check, auto& capture);
+    static void Picks(auto& check, auto& capture);
     static void Plans(auto& check, auto& capture);
     static void Clipboard(auto& check, auto& capture);
     static void Calendar(auto& capture);

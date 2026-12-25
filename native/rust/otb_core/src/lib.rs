@@ -17,6 +17,8 @@ pub mod jump_list;
 pub mod layouts;
 pub mod menu;
 pub mod meter;
+pub mod money;
+pub mod pick;
 pub mod power_plan;
 pub mod qr;
 pub mod sites;

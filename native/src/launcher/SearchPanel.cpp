@@ -42,7 +42,7 @@ namespace {
 // the title 17 semibold with 16 below.
 constexpr float kLeft = 24, kTop = 20, kBottom = 16, kHeader = 36, kHeaderGap = 12, kFieldHeight = 44, kFieldGap = 10;
 constexpr float kCardRadius = 28, kCardPadding = 16, kCardGap = 12, kTitleSize = 17, kTitleGap = 16;
-constexpr UINT_PTR kBlinkTimer = 77, kFileTimer = 78;
+constexpr UINT_PTR kBlinkTimer = 77, kFileTimer = 78, kMoneyTimer = 79;
 constexpr UINT kFilesMessage = WM_APP + 61;
 constexpr int kAnswerId = 9500;
 constexpr int kAppIds = 2000, kSettingIds = 3000, kRecentIds = 4000, kRecentRemoveIds = 5000, kWebId = 6000, kFileIds = 7000, kPictureIds = 8000, kWindowIds = 9000, kTryIds = 10000;
@@ -171,6 +171,8 @@ void SearchPanel::Rebuild() {
     bool changed = trimmed != query;
     query = trimmed;
     command = search::ParseCommand(query);
+    if (command.type == search::Command::Money && command.unit) SetTimer(surface.Handle(), kMoneyTimer, 150, nullptr);
+    else KillTimer(surface.Handle(), kMoneyTimer);
     qr.assign(command.type == search::Command::Qr ? 64 * 64 : 0, 0);
     qrSide = qr.empty() ? 0 : otb_qr_make(command.copy.data(), command.copy.size(), qr.data(), qr.size());
     selected = -1;
@@ -537,6 +539,7 @@ const wchar_t* SearchPanel::AnswerTitle() const {
     case Command::Power: return L"전원 예약";
     case Command::Web: return L"사이트에서 검색";
     case Command::Chance: return L"뽑기";
+    case Command::Money: return L"환율";
     case Command::Layout: return command.act ? L"창 배치 복원" : L"창 배치 저장";
     default: return L"집중";
     }
@@ -552,6 +555,7 @@ const wchar_t* SearchPanel::AnswerHint() const {
     case Command::Qr: return L"Enter: 그림 복사";
     case Command::Power: return command.seconds > 0 ? L"Enter: 예약" : L"Enter: 실행";
     case Command::Web: return L"Enter: 열기";
+    case Command::Money: return command.value > 0 ? L"Enter: 결과 복사" : L"";
     case Command::Layout: return command.act ? L"Enter: 복원" : L"Enter: 저장";
     default: return L"Enter: 결과 복사";
     }
@@ -616,8 +620,8 @@ void SearchPanel::DrawEditChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F&
         Label(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(bounds.left + 212, bounds.bottom - 44, bounds.right - 20, bounds.bottom - 12), soft, false);
         return;
     }
-    static const char* const tasks[] = {"lock", "moon", "power", "folder", "close"};
-    const char* glyph = command.type == search::Command::Power ? "power" : command.type == search::Command::Web ? "internet" : command.type == search::Command::Chance ? "shuffle" : command.type == search::Command::Layout ? "window" : command.type == search::Command::Pc ? tasks[command.task] : command.type == search::Command::Date ? "calendar" : command.type == search::Command::Reminder ? "notification" : command.type == search::Command::Password ? "lock" : command.type == search::Command::Address ? "network" : command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
+    static const char* const tasks[] = {"lock", "moon", "power", "folder", "close", "smart-select", "dock-theme"};
+    const char* glyph = command.type == search::Command::Power ? "power" : command.type == search::Command::Web ? "internet" : command.type == search::Command::Chance ? "shuffle" : command.type == search::Command::Money ? "repeat" : command.type == search::Command::Layout ? "window" : command.type == search::Command::Pc ? tasks[command.task] : command.type == search::Command::Date ? "calendar" : command.type == search::Command::Reminder ? "notification" : command.type == search::Command::Password ? "lock" : command.type == search::Command::Address ? "network" : command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
     const auto center = D2D1::Point2F(bounds.left + 26, (bounds.top + bounds.bottom) / 2);
     if (command.type == search::Command::Colour) {
         Com<ID2D1SolidColorBrush> swatch;
@@ -891,7 +895,8 @@ void SearchPanel::OpenResult(int id) {
         Render();
     } else if (id == kAnswerId) {
         const search::Command chosen = command;
-        if (chosen.type == search::Command::Sum) {
+        if (chosen.type == search::Command::Money && chosen.value <= 0) return;
+        if (chosen.type == search::Command::Sum || chosen.type == search::Command::Money) {
             std::wstring text = search::FormatNumber(chosen.value);
             text.erase(std::remove(text.begin(), text.end(), L','), text.end());
             Launch([text] { shell::CopyText(text); }, query);
@@ -920,7 +925,10 @@ void SearchPanel::OpenResult(int id) {
         } else if (chosen.type == search::Command::Layout) {
             Launch([chosen] { search::RunLayout(chosen); }, query);
         } else if (chosen.type == search::Command::Pc) {
-            Launch([task = chosen.task] { otb_pc_task(task); }, query);
+            Launch([task = chosen.task] {
+                if (task >= search::Command::PickText) otb_pick_start(task - search::Command::PickText, rust::Lang());
+                else otb_pc_task(task);
+            }, query);
         } else if (chosen.type != search::Command::None) {
             Launch([chosen] { activity::oriel::StartCountdown(chosen.seconds, chosen.type == search::Command::Focus); }, query);
         }
@@ -1140,6 +1148,12 @@ bool SearchPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (w == kBlinkTimer) {
             if (surface.Visible() && field.Focused()) Render();
             else if (!surface.Visible()) KillTimer(window, kBlinkTimer);
+            return true;
+        }
+        if (w == kMoneyTimer) {
+            if (otb_money_loading()) return true;
+            Rebuild();
+            Render();
             return true;
         }
         if (w == kFileTimer) {

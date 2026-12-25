@@ -3,7 +3,7 @@
 
 use crate::dates::{self, Day};
 use crate::ffi::{say, string, OtbText};
-use crate::{chance, layouts, power_plan, qr, sites};
+use crate::{chance, layouts, money, power_plan, qr, sites};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
@@ -31,6 +31,8 @@ pub enum Kind {
     /// `copy` is the page.
     Web,
     Chance,
+    /// `conversion` while the rates are on their way; `value` 0 without them.
+    Money,
     /// `task` a layouts::Task, `copy` its name; the C++ side asks layouts for the words.
     Layout,
 }
@@ -539,15 +541,27 @@ fn qr_code(query: &str) -> Option<Answer> {
 
 /// What this PC does at once (files::Task). Only the whole question: "lock" yes, "lock screen settings" no.
 fn pc_task(text: &str, lang: i32) -> Option<Answer> {
-    const SAID: [(&str, [&str; 4]); 5] = [
+    const SAID: [(&str, [&str; 4]); 7] = [
         ("잠금|pc 잠금|화면 잠금|잠그기|lock|lock pc|ロック|锁定", ["PC 잠그기", "Lock this PC", "この PC をロック", "锁定此电脑"]),
         ("절전|절전 모드|잠자기|sleep|スリープ|睡眠", ["절전 모드로 전환", "Put this PC to sleep", "スリープにする", "进入睡眠状态"]),
         ("화면 끄기|모니터 끄기|화면끄기|screen off|turn off screen|画面を消す|画面オフ|关闭屏幕", ["화면 끄기", "Turn off the screen", "画面を消す", "关闭屏幕"]),
         ("휴지통|recycle bin|trash|ごみ箱|回收站", ["휴지통 열기", "Open the Recycle Bin", "ごみ箱を開く", "打开回收站"]),
         ("휴지통 비우기|휴지통비우기|empty recycle bin|empty trash|ごみ箱を空にする|清空回收站", ["휴지통 비우기", "Empty the Recycle Bin", "ごみ箱を空にする", "清空回收站"]),
+        ("글자 추출|화면 글자 복사|텍스트 추출|글자 복사|글자 인식|ocr|copy text from screen|文字認識|文字识别", ["화면에서 글자 복사", "Copy text off the screen", "画面から文字をコピー", "从屏幕复制文字"]),
+        ("색 추출|색상 추출|색 뽑기|스포이드|스포이트|화면 색 추출|color picker|colour picker|pick color|カラーピッカー|取色|取色器", ["화면에서 색 추출", "Pick a colour off the screen", "画面から色を取得", "从屏幕取色"]),
     ];
     let task = SAID.iter().position(|(words, _)| words.split('|').any(|word| word == text))?;
     Some(Answer { kind: Kind::Pc, task: task as i32, words: say(lang, SAID[task].1).into(), ..Default::default() })
+}
+
+fn exchange(text: &str, lang: i32) -> Option<Answer> {
+    let made = money::answer(text, lang)?;
+    let plain = |conversion: bool, words: [&str; 4]| Answer { kind: Kind::Money, conversion, words: say(lang, words).into(), ..Default::default() };
+    Some(match made {
+        money::Reply::Loading => plain(true, ["환율을 불러오는 중…", "Getting the rates…", "為替レートを取得中…", "正在获取汇率…"]),
+        money::Reply::Failed => plain(false, ["환율을 불러오지 못했습니다", "Couldn’t get the rates", "為替レートを取得できません", "无法获取汇率"]),
+        money::Reply::Done { value, words } => Answer { kind: Kind::Money, value, words, ..Default::default() },
+    })
 }
 
 /// A plan for later, the windows' places, or chance.
@@ -584,6 +598,7 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
         .or_else(|| password(text))
         .or_else(|| address(text))
         .or_else(|| convert(text))
+        .or_else(|| exchange(text, lang))
         .or_else(|| dates::answer(text, today, lang).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
         .or_else(|| sites::look(query, lower, lang).map(|(words, copy)| Answer { kind: Kind::Web, words, copy, ..Default::default() }))
         .or_else(|| {
@@ -594,12 +609,14 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
 }
 
 /// Shown while nothing is typed, in the four languages.
-pub const EXAMPLES: [[&str; 4]; 11] = [
+pub const EXAMPLES: [[&str; 4]; 13] = [
     ["도쿄 시간", "time in tokyo", "東京 時間", "东京 时间"],
     ["30평", "100 km/h", "100 km/h", "100 km/h"],
     ["타이머 10분", "timer 10 min", "timer 10 min", "timer 10 min"],
     ["30분 뒤 종료", "shut down in 30 min", "シャットダウン 23:30", "关机 23:30"],
     ["유튜브 고양이", "youtube cats", "youtube 猫", "youtube 猫"],
+    ["100달러", "100 eur", "100 usd", "100 usd"],
+    ["글자 추출", "ocr", "ocr", "ocr"],
     ["창 배치 저장", "save window layout", "ウィンドウ配置を保存", "保存窗口布局"],
     ["100일 후", "100 days later", "100日後", "100天后"],
     ["비밀번호 16", "password 16", "パスワード 16", "密码 16"],
@@ -655,6 +672,7 @@ mod tests {
     use super::*;
 
     fn ask(query: &str) -> Answer {
+        crate::money::otb_money_probe();
         answer(query, Day { year: 2026, month: 12, day: 25 }, 0)
     }
 
@@ -698,7 +716,7 @@ mod tests {
 
     #[test]
     fn pc_commands() {
-        for (index, query) in ["잠금", "Sleep", "화면 끄기", "휴지통", "휴지통 비우기"].iter().enumerate() {
+        for (index, query) in ["잠금", "Sleep", "화면 끄기", "휴지통", "휴지통 비우기", "글자 추출", "색 추출"].iter().enumerate() {
             let made = ask(query);
             assert_eq!((made.kind, made.task as usize), (Kind::Pc, index), "{query}");
         }

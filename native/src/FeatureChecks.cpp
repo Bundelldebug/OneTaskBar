@@ -60,11 +60,13 @@ HWND Own(const wchar_t* title, int x) {
 }  // namespace
 
 void FeatureChecks::Answers(auto& check, auto& capture) {
+    otb_money_probe();
     SearchPanel search;
     const std::pair<const wchar_t*, const wchar_t*> asked[] = {
         {L"", L"search-empty"}, {L"30평", L"search-unit"}, {L"도쿄 시간", L"search-city"}, {L"100일 후", L"search-date"}, {L"#1F7558", L"search-colour"},
         {L"qr https://example.com", L"search-qr"}, {L"비밀번호 20", L"search-password"}, {L"잠금", L"search-pc"}, {L"할 일 내일 우유 사기", L"search-reminder"},
-        {L"30분 뒤 종료", L"search-power"}, {L"유튜브 고양이", L"search-web"}, {L"뽑기 치킨, 피자, 족발", L"search-chance"}, {L"창 배치 복원", L"search-layout-none"}};
+        {L"30분 뒤 종료", L"search-power"}, {L"유튜브 고양이", L"search-web"}, {L"뽑기 치킨, 피자, 족발", L"search-chance"}, {L"창 배치 복원", L"search-layout-none"},
+        {L"100달러", L"search-money"}, {L"글자 추출", L"search-pick"}};
     for (const auto& [text, name] : asked) {
         search.OpenWith(text);
         capture(search.Handle(), name);
@@ -75,6 +77,57 @@ void FeatureChecks::Answers(auto& check, auto& capture) {
     check(search.FoundWindows() == 2, "open windows are found by their titles");
     capture(search.Handle(), L"search-windows");
     search.HideNow();
+}
+
+// Text and a colour are taken off a window of this check's own; the pointer's messages go to the picker alone, and
+// nothing reaches the clipboard.
+void FeatureChecks::Picks(auto& check, auto& capture) {
+    Surface paper(L"One TaskBar · 테스트 종이", true);
+    const auto display = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    paper.UseMonitorDpi(display);
+    paper.Place(120, 120, 720, 240);
+    paper.Draw([](ID2D1DeviceContext* context) {
+        context->Clear(D2D1::ColorF(0x1F7558));
+        draw::VerbatimLabel(context, L"회의는 2026년 1월 5일", 30, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(24, 10, 460, 80), D2D1::ColorF(1, 1, 1));
+    });
+    paper.Show();
+    Pump(500);
+    const POINT origin{GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)};
+    const auto at = [&](int x, int y) { return MAKELPARAM(x - origin.x, y - origin.y); };
+    const auto begin = [&](int mode) {
+        if (!otb_pick_probe(mode, rust::Lang())) return HWND(nullptr);
+        for (int i = 0; i < 40 && !otb_pick_window(); ++i) Pump(50);
+        return otb_pick_window();
+    };
+    const auto end = [] {
+        for (int i = 0; i < 100 && otb_pick_busy(); ++i) Pump(50);
+        return rust::Take(otb_pick_found());
+    };
+    if (const HWND text = begin(0)) {
+        SendMessageW(text, WM_MOUSEMOVE, 0, at(130, 130));
+        capture(text, L"pick-text-hint");
+        SendMessageW(text, WM_LBUTTONDOWN, MK_LBUTTON, at(130, 125));
+        SendMessageW(text, WM_MOUSEMOVE, MK_LBUTTON, at(830, 260));
+        capture(text, L"pick-text");
+        SendMessageW(text, WM_LBUTTONUP, 0, at(830, 260));
+        const auto found = end();
+        check(found.find(L"2026") != found.npos, ("text is read off the screen: " + Narrow(found)).c_str());
+    } else {
+        check(false, "the text picker opens");
+    }
+    if (const HWND colour = begin(1)) {
+        SendMessageW(colour, WM_MOUSEMOVE, 0, at(700, 330));
+        capture(colour, L"pick-colour");
+        SendMessageW(colour, WM_LBUTTONUP, 0, at(700, 330));
+        const auto found = end();
+        check(found == L"#1F7558", ("a colour is taken off the screen: " + Narrow(found)).c_str());
+    } else {
+        check(false, "the colour picker opens");
+    }
+    if (const HWND none = begin(1)) {
+        SendMessageW(none, WM_KEYDOWN, VK_ESCAPE, 0);
+        check(end().empty(), "escape picks nothing");
+    }
 }
 
 // A plan is made, called off and falls due without the PC being touched; windows' places are kept, and only this
@@ -296,6 +349,7 @@ bool FeatureChecks::Run(std::string& report) {
         const auto ground = Ground();
         Answers(check, capture);
         Plans(check, capture);
+        Picks(check, capture);
         Clipboard(check, capture);
         Calendar(capture);
         Stash(check, capture);

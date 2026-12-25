@@ -39,6 +39,17 @@ int32_t otb_layout_save(const wchar_t* path, size_t path_len, const wchar_t* nam
 void otb_layout_restore(const wchar_t* path, size_t path_len, const wchar_t* name, size_t name_len);
 void otb_layout_probe(const HWND* windows, size_t count, const int32_t* rects);
 
+// src/money.rs: the rates for a question about money are still on their way
+bool otb_money_loading();
+void otb_money_probe();
+
+// src/pick.rs: text (mode 0) or a colour (mode 1) off the screen, copied; the probe keeps it to itself
+void otb_pick_start(int32_t mode, int32_t lang);
+bool otb_pick_probe(int32_t mode, int32_t lang);
+HWND otb_pick_window();
+bool otb_pick_busy();
+OtbText otb_pick_found();
+
 // src/qr.rs
 int32_t otb_qr_make(const wchar_t* text, size_t len, uint8_t* out, size_t room);
 bool otb_qr_copy(const wchar_t* text, size_t len);

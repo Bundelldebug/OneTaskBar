@@ -47,6 +47,8 @@ private:
     std::map<std::wstring, std::pair<std::wstring, std::wstring>> previousApps;
     std::mutex pendingLock;
     std::vector<std::wstring> pendingInvalidations;
+    std::vector<std::pair<std::wstring, std::wstring>> previousRows;
+    bool unchanged = false;  // the last read found the list as it was
     ULONGLONG read = 0;
     bool reading = false;
     bool pendingForce = false;

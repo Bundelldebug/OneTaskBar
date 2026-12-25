@@ -10,6 +10,29 @@ namespace otb {
 
 namespace {
 std::mutex gate;
+
+// The log keeps its last part: past kMost it starts again with the newest kKept of it, once per start.
+constexpr LONGLONG kMost = 4 * 1024 * 1024, kKept = 1024 * 1024;
+
+void Trim(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA facts{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &facts)) return;
+    if ((LONGLONG(facts.nFileSizeHigh) << 32 | facts.nFileSizeLow) <= kMost) return;
+    FILE* file = _wfopen(path.c_str(), L"rb");
+    if (!file) return;
+    std::string end(size_t(kKept), '\0');
+    end.resize(_fseeki64(file, -kKept, SEEK_END) == 0 ? std::fread(end.data(), 1, end.size(), file) : 0);
+    std::fclose(file);
+    // From the first whole line on.
+    const auto line = end.find('\n');
+    if (line == std::string::npos) return;
+    const std::wstring whole = path + L".tmp";
+    file = _wfopen(whole.c_str(), L"wb");
+    if (!file) return;
+    const size_t size = end.size() - line - 1;
+    const bool written = std::fwrite(end.data() + line + 1, 1, size, file) == size;
+    if (std::fclose(file) != 0 || !written || !MoveFileExW(whole.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(whole.c_str());
+}
 }
 
 std::string Narrow(const std::wstring& text) {
@@ -46,7 +69,11 @@ std::wstring DataFolder() {
 
 void Log(const std::string& area, const std::string& message) {
     std::lock_guard<std::mutex> lock(gate);
-    static const std::wstring path = DataFolder() + L"\\native.log";
+    static const std::wstring path = [] {
+        auto made = DataFolder() + L"\\native.log";
+        Trim(made);
+        return made;
+    }();
     FILE* file = _wfopen(path.c_str(), L"ab");
     if (!file) return;
     SYSTEMTIME now;
