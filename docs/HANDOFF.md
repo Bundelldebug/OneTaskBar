@@ -13,8 +13,22 @@ Commit 98adc61, installed SHA256 94188CAEFF27C8A8B157CB19269F07C0007DA084B54BA38
 - Improvement: timer cards say 일시정지 / 계속 / 취소 instead of 앱 열기 / 숨기기.
 - Not tried for real: a shutdown, restart or sleep that falls due, restoring other apps' windows, opening a site, a second monitor.
 
-### Next: A1B2
-A debugging and optimization pass is available (1). Ideas not yet checked against the code: typed text snippets for the clipboard panel, which program uses a port or the most memory, a colour picker on the screen, notification history search, a folder's contents from a dock pin, sound output per app, automatic window layout per monitor set.
+### 10.0.0 A1B2 (3 features + the debugging pass), 2026-12-25
+Commit 098c103, was installed as 0A7B0ACED2F059694CAFD11067D55C63F74972F9263C18E5EED3BA8CB8A9BC29 (`.qa-data/loop-a1b2/applied`).
+- `pick.rs`: "글자 추출" (Windows.Media.Ocr, on this PC) and "색 추출", also in the Start button's menu. The screen stands still under an own window; the result is copied.
+- `money.rs`: "100달러", "5000엔 원으로", "환율 유로". European Central Bank rates from api.frankfurter.dev, asked for only when such a question is typed, kept six hours; the question itself is not sent.
+- Debugging: native.log was never cut (13 MB); past 4 MB it now keeps its newest 1 MB at the next start. The app list was read again up to 38 times an hour for shell changes that left it as it was; after such a read the next waits up to 60 s (opening the app screen still reads at once).
+
+### 10.0.0 A1B3 (4 features, no debugging pass), 2026-12-25
+Commit f353128, installed SHA256 638DCB9DE7BF6A91A7ACE040B4EB080D3B0621EF90EFF4B770E9FB16CAD8F3C9 (`.qa-data/loop-a1b3/applied`).
+- `snippets.rs`: "상용구 주소 = 서울시 …", then "주소"; "상용구 이름" keeps what was copied; "상용구 삭제 이름". `snippets.json` beside native.log, plain text, not in the settings backup.
+- `pin.rs`: "화면 고정": a piece of the screen stays on top; drag, wheel for size, Ctrl+wheel for opacity, right click closes.
+- Ruler (`pick.rs` mode 3): "화면 자".
+- `file_lists.rs`: "큰 파일", "최근 파일", "받은 파일" fill the search's file card.
+- Not tried for real by hand: any of the pickers with a mouse, a second monitor with another scale, OCR of other languages.
+
+### Next: A1B4
+Four points; the debugging pass is available again. Prefer places other than the search. Ideas not checked against the code: a timed keep-awake, which program uses a port, a dock pin that opens a folder's contents, window layouts per set of monitors, snippets and layouts in the settings backup, a clipboard entry pinned to the screen.
 
 ## Native 10.0.0 A1A9 stable published, README updated, 2026-12-25
 

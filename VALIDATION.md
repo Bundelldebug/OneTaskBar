@@ -1,5 +1,18 @@
 # Validation
 
+## Native 10.0.0 A1B3 development, 2026-12-25
+
+638DCB9DE7BF6A91A7ACE040B4EB080D3B0621EF90EFF4B770E9FB16CAD8F3C9 (source f353128). Private reports in `.qa-data/loop-a1b3`.
+- `cargo test`: 54 pass. `features` at UI 95 and 100, `loc`, `data`, `apps`, `thread-lifetime`, `reference-ui`, `touch`, `recent-apps`, `oriel` at UI 95 exit 0. Pictures of the ruler, a pinned piece and a snippet looked at.
+- Not run: the full mode list, a runtime measurement, real mouse input on the pickers.
+
+## Native 10.0.0 A1B2 development, 2026-12-25
+
+0A7B0ACED2F059694CAFD11067D55C63F74972F9263C18E5EED3BA8CB8A9BC29 (source 098c103). Private reports in `.qa-data/loop-a1b2`.
+- 111 isolated runs (11 modes without windows at UI 95, 50 modes at UI 95 and 100): all exit 0. The picker reads "회의는 2026년 1월 5일" and #1F7558 off this check's own window. The rate source answered with all 16 currencies (ignored unit test, run by hand).
+- Log: a made-up 6.2 MB log is cut to 1.05 MB from a whole line on; the installed one went from 13.0 to 1.05 MB.
+- Installed app at rest, 30 s, share of 16 logical processors, no media, panels closed: A1B1 0.055 %, A1B2 0.074 and 0.080 %; private bytes about 180 MiB each. Single samples while the PC was in use: no saving is shown. The app list change was not measured.
+
 ## Native 10.0.0 A1B1 development, 2026-12-25
 
 Installed 94188CAEFF27C8A8B157CB19269F07C0007DA084B54BA38DC8C498D12F175B61 (source 98adc61). Private reports in `.qa-data/loop-a1b1`.
