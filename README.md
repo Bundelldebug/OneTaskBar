@@ -12,7 +12,7 @@ C++ · Rust · Win32 · DirectX
 [![Downloads](https://img.shields.io/github/downloads/Bundelldebug/OneTaskBar/total)](https://github.com/Bundelldebug/OneTaskBar/releases)
 [![License](https://img.shields.io/github/license/Bundelldebug/OneTaskBar)](LICENSE)
 
-[**Download stable**](https://github.com/Bundelldebug/OneTaskBar/releases/latest) · [Betas and older versions](https://github.com/Bundelldebug/OneTaskBar/releases) · [한국어](README-ko.md)
+[**Download**](https://github.com/Bundelldebug/OneTaskBar/releases/latest) · [Older versions](https://github.com/Bundelldebug/OneTaskBar/releases) · [한국어](README-ko.md)
 
 <img src="docs/images/hero.jpg" alt="Desktop with the dock, the Start screen and a live activity">
 

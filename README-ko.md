@@ -12,7 +12,7 @@ C++ · Rust · Win32 · DirectX
 [![다운로드 수](https://img.shields.io/github/downloads/Bundelldebug/OneTaskBar/total?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C)](https://github.com/Bundelldebug/OneTaskBar/releases)
 [![라이선스](https://img.shields.io/github/license/Bundelldebug/OneTaskBar?label=%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4)](LICENSE)
 
-[**정식 버전 받기**](https://github.com/Bundelldebug/OneTaskBar/releases/latest) · [베타 및 이전 버전](https://github.com/Bundelldebug/OneTaskBar/releases) · [English](README.md)
+[**다운로드**](https://github.com/Bundelldebug/OneTaskBar/releases/latest) · [이전 버전](https://github.com/Bundelldebug/OneTaskBar/releases) · [English](README.md)
 
 <img src="docs/images/hero.jpg" alt="독, 시작 화면, 라이브 액티비티가 보이는 바탕화면">
 

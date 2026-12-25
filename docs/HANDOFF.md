@@ -6,6 +6,7 @@ Owner: put it on GitHub and update the README, keeping the version, download and
 - `main` was fast-forwarded to the release branch, because GitHub shows its README there. Its only own commit was the merge of pull request 36, whose content was already in.
 - README.md and README-ko.md describe the A1A9 features with four new pictures from the `features` check (sample content). Keep the three badges in both files.
 - The Windows build workflow now builds 10.0.0 A1A9 and installs the Rust GNU toolchain.
+- **Only stable releases from now on (owner, 2026-12-25):** no beta builds or prereleases. The GitHub build no longer compiles a beta, and the README links say so. The app still has its "베타 버전 받기" setting.
 - Next: the open owner checks in the section below; no other task pending.
 
 ## Native 10.0.0 A1A9 development: VeloraBar improvements in Rust, 2026-12-25
