@@ -168,7 +168,7 @@ fn rect_of(window: HWND) -> Option<RECT> {
 }
 
 /// Puts a window there, its shadow outside. False when Windows refuses, as for an administrator's window.
-fn place(window: HWND, to: RECT) -> bool {
+pub fn place(window: HWND, to: RECT) -> bool {
     unsafe {
         if !IsWindow(Some(window)).as_bool() {
             return false;
@@ -189,7 +189,7 @@ fn place(window: HWND, to: RECT) -> bool {
     }
 }
 
-fn work_area(monitor: HMONITOR) -> Option<RECT> {
+pub fn work_area(monitor: HMONITOR) -> Option<RECT> {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool().then_some(info.rcWork)
 }

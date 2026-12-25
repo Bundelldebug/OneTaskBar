@@ -123,6 +123,11 @@ fn open_windows() -> Vec<Open> {
     found
 }
 
+/// The same, only the windows.
+pub fn open_handles() -> Vec<HWND> {
+    open_windows().into_iter().map(|open| open.handle).collect()
+}
+
 /// Which open window goes to which kept place: the same title first, then the same kind of window of the same program.
 fn matched(kept: &[Place], open: &[Place]) -> Vec<(usize, usize)> {
     let mut pairs: Vec<(usize, usize)> = Vec::new();

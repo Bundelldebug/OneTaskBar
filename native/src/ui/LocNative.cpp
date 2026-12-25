@@ -793,6 +793,13 @@ extern const Word kNative[] = {
     {L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다. Ctrl을 누르고 앱 아이콘 위에서 돌리면 그 앱의 음량만 바뀝니다", L"Turn the wheel over the clock and the status icons; a middle click mutes. With Ctrl held over an app's icon, only that app's volume changes", L"時計と状態アイコンの上でホイールを回します。中央クリックでミュートを切り替えます。Ctrl を押しながらアプリのアイコンの上で回すと、そのアプリの音量だけが変わります", L"在时钟和状态图标上滚动滚轮。单击中键可切换静音。按住 Ctrl 在应用图标上滚动，只调节该应用的音量"},
     {L"누른 단축키 표시", L"Show pressed shortcuts", L"押したショートカットを表示", L"显示按下的快捷键"},
     {L"Ctrl, Alt, Win과 함께 누른 키와 기능 키를 화면 아래에 잠깐 표시합니다. 글자만 입력하는 것은 표시하지 않습니다", L"Keys pressed with Ctrl, Alt or Win, and function keys, appear briefly at the bottom of the screen. Plain typing is not shown", L"Ctrl、Alt、Win と一緒に押したキーとファンクションキーを画面下に短く表示します。文字の入力は表示しません", L"在屏幕底部短暂显示与 Ctrl、Alt、Win 一起按下的键以及功能键。不显示普通输入"},
+    {L"열린 창 바둑판 정렬", L"Arrange windows in a grid", L"ウィンドウを格子状に並べる", L"将窗口排成网格"},
+    {L"정렬 전 자리로 되돌리기", L"Undo window grid", L"並べる前の位置に戻す", L"还原窗口排列"},
+    {L"창 테두리 표시", L"Window border", L"ウィンドウの枠", L"窗口边框"},
+    {L"사용 중인 창에 테두리 표시", L"Border around the active window", L"使用中のウィンドウに枠を表示", L"为当前窗口显示边框"},
+    {L"지금 쓰는 창의 가장자리를 파란색으로 표시합니다. 빠른 설정에도 추가할 수 있습니다", L"Marks the edge of the window in use in blue. It can be added to quick settings", L"使用中のウィンドウの縁を青で表示します。クイック設定にも追加できます", L"以蓝色标出当前窗口的边缘。也可添加到快速设置"},
+    {L"Alt를 누르고 끌어 창 옮기기", L"Move windows with Alt and drag", L"Alt を押しながらドラッグでウィンドウを移動", L"按住 Alt 拖动窗口"},
+    {L"창의 아무 곳이나 끌어 옮기고, 오른쪽 버튼으로 끌면 크기를 바꿉니다. Alt와 마우스를 직접 쓰는 프로그램에서는 그 동작을 쓸 수 없게 됩니다", L"Drag any part of a window to move it, or drag with the right button to resize it. Programs that use Alt with the mouse themselves lose that action", L"ウィンドウのどこをドラッグしても移動でき、右ボタンでドラッグするとサイズを変えられます。Alt とマウスを使うプログラムでは、その操作が使えなくなります", L"拖动窗口任意位置即可移动，用右键拖动可调整大小。自身使用 Alt 加鼠标的程序将无法使用该操作"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

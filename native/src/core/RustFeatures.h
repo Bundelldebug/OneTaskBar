@@ -163,6 +163,19 @@ OtbText otb_meter_text(const wchar_t* key, size_t len, bool* high);
 OtbText otb_meter_words(const wchar_t* key, size_t len, int32_t lang);
 void otb_meter_probe(int32_t cpu, int32_t memory, double down, double up);
 
+// src/edge.rs: a coloured edge round the window in use, 0xRRGGBB
+void otb_edge_set(bool wanted, uint32_t colour);
+HWND otb_edge_probe(HWND window);
+
+// src/alt_drag.rs: windows moved and sized with Alt and the mouse
+void otb_alt_drag_set(bool wanted, size_t mark);
+bool otb_alt_drag_probe(HWND window, int32_t x, int32_t y, int32_t to_x, int32_t to_y, bool size);
+
+// src/grid.rs: the windows of the pointer's screen side by side, and back
+void otb_grid(bool undo, int32_t lang);
+bool otb_grid_kept();
+int32_t otb_grid_probe(const HWND* windows, size_t count, bool undo);
+
 // src/keys_shown.rs: the shortcuts pressed, at the bottom of the screen
 void otb_keys_shown_set(bool wanted);
 bool otb_keys_shown_probe(uint32_t held, uint32_t key);  // 1 Ctrl, 2 Alt, 4 Shift, 8 Win

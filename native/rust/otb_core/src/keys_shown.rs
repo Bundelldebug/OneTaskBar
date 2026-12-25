@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const CTRL: u32 = 1;
@@ -28,6 +29,12 @@ fn holder(key: u32) -> u32 {
         0x5B | 0x5C => WIN,
         _ => 0,
     }
+}
+
+/// What is really held. A key let go on the lock screen or over an administrator's window is not told to the hook: from
+/// then on typed letters, a password too, would look like shortcuts.
+fn still(held: u32, down: impl Fn(i32) -> bool) -> u32 {
+    [(CTRL, &[0x11][..]), (ALT, &[0x12]), (SHIFT, &[0x10]), (WIN, &[0x5B, 0x5C])].iter().filter(|(bit, keys)| held & bit != 0 && keys.iter().any(|key| down(*key))).map(|(bit, _)| bit).sum()
 }
 
 fn name(key: u32) -> Option<String> {
@@ -104,7 +111,9 @@ unsafe extern "system" fn pressed(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 LAST.store(0, Ordering::Release);
             // Held down it repeats: said once.
             } else if LAST.swap(facts.vkCode, Ordering::AcqRel) != facts.vkCode {
-                if let Some(words) = words(HELD.load(Ordering::Acquire), facts.vkCode) {
+                let held = still(HELD.load(Ordering::Acquire), |key| GetAsyncKeyState(key) < 0);
+                HELD.store(held, Ordering::Release);
+                if let Some(words) = words(held, facts.vkCode) {
                     show(words);
                 }
             }
@@ -161,6 +170,8 @@ mod tests {
         assert_eq!(words(WIN, 0x25).as_deref(), Some("Win + ←"));
         assert_eq!(words(0, 0x74).as_deref(), Some("F5"));
         assert_eq!(words(CTRL | ALT, 0x2E).as_deref(), Some("Ctrl + Alt + Delete"));
+        // Win was let go where the hook did not see it.
+        assert_eq!((still(WIN | CTRL, |key| key == 0x11), still(WIN, |key| key == 0x5C), still(0, |_| true)), (CTRL, WIN, 0));
         // Typing, capitals and AltGr's letters.
         assert!([(0, 0x41), (SHIFT, 0x41), (CTRL | ALT, 0x51), (0, 0x0D), (CTRL, 0xE5)].iter().all(|(held, key)| words(*held, *key).is_none()));
     }

@@ -571,6 +571,7 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"Caps Lock · Num Lock 상태 알림", L"키를 누르면 켜졌는지 꺼졌는지 화면 아래에 잠깐 표시합니다", "LockKeyNotice", false));
     rows.push_back(Pref(writer, L"Ctrl 두 번으로 마우스 찾기", L"Ctrl 키를 빠르게 두 번 누르면 마우스 위치에 고리가 표시됩니다. 전체 화면 앱에서는 동작하지 않습니다", "FindMouse", false));
     rows.push_back(Pref(writer, L"마우스 클릭 표시", L"클릭한 자리에 고리를 잠깐 그립니다. 왼쪽 버튼은 파란색, 오른쪽 버튼은 주황색입니다. 화면을 녹화하거나 보여 줄 때 씁니다", "ShowClicks", false));
+    rows.push_back(Pref(writer, L"Alt를 누르고 끌어 창 옮기기", L"창의 아무 곳이나 끌어 옮기고, 오른쪽 버튼으로 끌면 크기를 바꿉니다. Alt와 마우스를 직접 쓰는 프로그램에서는 그 동작을 쓸 수 없게 됩니다", "AltDragWindows", false));
     rows.push_back(Pref(writer, L"누른 단축키 표시", L"Ctrl, Alt, Win과 함께 누른 키와 기능 키를 화면 아래에 잠깐 표시합니다. 글자만 입력하는 것은 표시하지 않습니다", "ShowKeys", false));
     rows.push_back(Heading(L"화면 더 어둡게"));
     rows.push_back(Pref(writer, L"화면을 더 어둡게", L"모니터의 가장 낮은 밝기보다 더 어둡게 합니다. 화면 캡처에는 나타나지 않습니다. 빠른 설정에도 추가할 수 있습니다", "ScreenDarker", false));
@@ -585,6 +586,7 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
     rest.size = 15;
     rows.push_back(rest);
     rows.push_back(Heading(L"뒤 창 어둡게"));
+    rows.push_back(Pref(writer, L"사용 중인 창에 테두리 표시", L"지금 쓰는 창의 가장자리를 파란색으로 표시합니다. 빠른 설정에도 추가할 수 있습니다", "ActiveWindowEdge", false));
     rows.push_back(Pref(writer, L"사용 중인 창 뒤를 어둡게", L"지금 쓰는 창 하나만 밝게 두고 나머지 창과 바탕화면을 어둡게 합니다. 빠른 설정에도 추가할 수 있습니다", "DimOthers", false));
     Block dark = Combo(L"어두운 정도", {L"약하게", L"보통", L"진하게"}, [writer] { return std::clamp(writer.prefs().Int("DimOthersLevel", 1), 0, 2); }, [writer](int value) { writer.Set("DimOthersLevel", value); });
     dark.size = 15;

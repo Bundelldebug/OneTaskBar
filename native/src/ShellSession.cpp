@@ -1744,6 +1744,8 @@ struct ShellSession {
         Island::safeAreaChanged = nullptr;
         Island::openOutput = nullptr;
         flight.reset();
+        // The window in use gets its own edge back.
+        otb_edge_set(false, 0);
         displays.reset();
         winupdate::Stop();
         Surface::raised = nullptr;

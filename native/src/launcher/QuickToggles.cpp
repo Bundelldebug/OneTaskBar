@@ -62,6 +62,7 @@ const Spec kSpecs[] = {
     {L"show-clicks", "pref-hover", L"클릭 표시", "ShowClicks", false},
     {L"microphone", "microphone", L"마이크 끄기", nullptr, false},
     {L"show-keys", "pref-numbers", L"단축키 표시", "ShowKeys", false},
+    {L"window-edge", "window", L"창 테두리 표시", "ActiveWindowEdge", false},
     {L"darker", "moon", L"화면 더 어둡게", "ScreenDarker", false},
     {L"dim-others", "moon", L"뒤 창 어둡게", "DimOthers", false},
     {L"cover", "pref-cover", L"큰 미디어 커버", "NowBarLargeCover", false},

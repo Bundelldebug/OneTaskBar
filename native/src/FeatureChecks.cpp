@@ -388,6 +388,45 @@ void FeatureChecks::Windows(auto& check, auto& capture) {
         for (int i = 0; i < 40 && IsWindow(mini); ++i) Pump(25);
         check(!IsWindow(mini) && IsWindow(own[0]), "a right click closes the view and not the window");
     }
+    {
+        // Windows of this check only.
+        std::vector<HWND> three;
+        for (int i = 0; i < 3; ++i) {
+            three.push_back(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"grid", WS_OVERLAPPEDWINDOW, 200 + i * 30, 200 + i * 20, 500, 360, nullptr, nullptr, nullptr, nullptr));
+            ShowWindow(three.back(), SW_SHOWNA);
+        }
+        const auto at = [](HWND window) { RECT rect{}; GetWindowRect(window, &rect); return rect; };
+        const RECT was = at(three[1]);
+        RECT both{};
+        check(otb_grid_probe(three.data(), 3, false) == 3 && otb_grid_kept(), "three windows in a grid");
+        const RECT now = at(three[1]);
+        check(!EqualRect(&was, &now) && now.right - now.left > 0 && !(IntersectRect(&both, &now, &was) && EqualRect(&both, &now)), "moved to its cell");
+        Pump(80);
+        SaveProbeWindow(three[1], DataFolder() + L"\\grid.png");
+        check(otb_grid_probe(three.data(), 3, true) == 3 && !otb_grid_kept(), "and back");
+        Pump(200);
+        const RECT back = at(three[1]);
+        check(EqualRect(&was, &back), "where it was");
+        check(otb_alt_drag_probe(three[0], 300, 300, 340, 280, false), "Alt moves a window");
+        Pump(80);
+        const RECT dragged = at(three[0]);
+        check(dragged.left == 240 && dragged.top == 180 && dragged.right - dragged.left == 500, "by as much as the pointer");
+        check(otb_alt_drag_probe(three[0], 600, 500, 650, 520, true), "and sizes it");
+        Pump(80);
+        const RECT sized = at(three[0]);
+        check(sized.left == 240 && sized.top == 180 && sized.right - sized.left == 550 && sized.bottom - sized.top == 380, "from the nearest corner");
+        otb_edge_set(true, 0x2F7FE0);
+        Pump(300);
+        check(otb_edge_probe(three[2]) == three[2], "the window in use has an edge");
+        check(otb_edge_probe(three[0]) == three[0], "and then the next one");
+        otb_edge_set(false, 0x2F7FE0);
+        Pump(300);
+        check(!otb_edge_probe(nullptr), "none when it is off");
+        otb_alt_drag_set(true, 0x4F54424B);
+        Pump(200);
+        otb_alt_drag_set(false, 0x4F54424B);
+        for (HWND window : three) DestroyWindow(window);
+    }
     otb_keys_shown_set(true);
     check(otb_keys_shown_probe(5, 'T') && !otb_keys_shown_probe(0, 'T') && !otb_keys_shown_probe(4, 'T'), "shortcuts are shown, typing is not");
     Pump(400);
