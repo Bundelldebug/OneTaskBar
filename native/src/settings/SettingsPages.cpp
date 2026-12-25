@@ -570,6 +570,7 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"Win+숫자로 앱 열기", L"Win+1은 작업표시줄의 첫 번째 앱, Win+0은 열 번째 앱입니다. Shift를 함께 누르면 새 창을 엽니다", "DockNumberKeys", true));
     rows.push_back(Pref(writer, L"Caps Lock · Num Lock 상태 알림", L"키를 누르면 켜졌는지 꺼졌는지 화면 아래에 잠깐 표시합니다", "LockKeyNotice", false));
     rows.push_back(Pref(writer, L"Ctrl 두 번으로 마우스 찾기", L"Ctrl 키를 빠르게 두 번 누르면 마우스 위치에 고리가 표시됩니다. 전체 화면 앱에서는 동작하지 않습니다", "FindMouse", false));
+    rows.push_back(Pref(writer, L"마우스 클릭 표시", L"클릭한 자리에 고리를 잠깐 그립니다. 왼쪽 버튼은 파란색, 오른쪽 버튼은 주황색입니다. 화면을 녹화하거나 보여 줄 때 씁니다", "ShowClicks", false));
     rows.push_back(Heading(L"휴식 알림"));
     Block rest = Combo(L"오래 쓰면 쉬라고 알리기", {L"사용 안 함", L"30분마다", L"50분마다", L"90분마다"},
                        [writer] { const int now = writer.prefs().Int("BreakReminder", 0); return now >= 90 ? 3 : now >= 50 ? 2 : now > 0 ? 1 : 0; },

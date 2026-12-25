@@ -775,6 +775,12 @@ extern const Word kNative[] = {
     {L"배터리 알림", L"Battery alerts", L"バッテリーの通知", L"电池提醒"},
     {L"충전되면 알리기", L"Tell when charged to", L"充電されたら知らせる", L"充到后提醒"},
     {L"부족하면 알리기", L"Tell when down to", L"少なくなったら知らせる", L"电量低时提醒"},
+    {L"작은 화면으로 띄우기", L"Show in a small view", L"小さな画面で表示", L"以小窗显示"},
+    {L"화면 밖 창 가져오기", L"Bring back off-screen windows", L"画面の外のウィンドウを戻す", L"找回屏幕外的窗口"},
+    {L"마우스 클릭 표시", L"Show mouse clicks", L"クリックを表示", L"显示鼠标点击"},
+    {L"클릭 표시", L"Show clicks", L"クリック表示", L"显示点击"},
+    {L"클릭한 자리에 고리를 잠깐 그립니다. 왼쪽 버튼은 파란색, 오른쪽 버튼은 주황색입니다. 화면을 녹화하거나 보여 줄 때 씁니다", L"Draws a ring where you click, blue for the left button and orange for the right. For recording or presenting", L"クリックした場所に輪を表示します。左ボタンは青、右ボタンはオレンジです。録画や発表に使います", L"在点击处短暂显示圆环，左键为蓝色，右键为橙色。适用于录屏或演示"},
+    {L"포트", L"Port", L"ポート", L"端口"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

@@ -367,6 +367,34 @@ void FeatureChecks::Windows(auto& check, auto& capture) {
     check(seen.children.size() == 7 && seen.children[4].id == 160 && seen.children[4].glyph && !seen.children[0].glyph, "its menu marks how much");
     check(otb_window_set_opacity(own[0], 5) && otb_window_opacity(own[0]) == 20, "never so little that it is lost");
     check(otb_window_set_opacity(own[0], 100) && plain(), "and a plain window again");
+    MONITORINFO main{sizeof(main)};
+    GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &main);
+    check(!otb_gather_probe(own[1]), "a window on the screen stays where it is");
+    SetWindowPos(own[1], nullptr, -30000, 200, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT found{};
+    check(otb_gather_probe(own[1]) && GetWindowRect(own[1], &found) && found.left >= main.rcWork.left && found.top >= main.rcWork.top && found.right <= main.rcWork.right, "one beside the screens comes back");
+    check(otb_mini_show(own[0]), "a small view opens");
+    for (int i = 0; i < 40 && !otb_mini_window(); ++i) Pump(25);
+    if (const HWND mini = otb_mini_window()) {
+        capture(mini, L"mini");
+        RECT small{}, large{};
+        GetWindowRect(mini, &small);
+        for (int i = 0; i < 3; ++i) SendMessageW(mini, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+        GetWindowRect(mini, &large);
+        const auto shape = [](const RECT& r) { return double(r.right - r.left) / (r.bottom - r.top); };
+        check(large.right - large.left > small.right - small.left && std::abs(shape(large) - shape(small)) < .03, "the wheel enlarges it in its shape");
+        SendMessageW(mini, WM_NCRBUTTONUP, 0, 0);
+        for (int i = 0; i < 40 && IsWindow(mini); ++i) Pump(25);
+        check(!IsWindow(mini) && IsWindow(own[0]), "a right click closes the view and not the window");
+    }
+    otb_clicks_set(true);
+    otb_clicks_probe(500, 420, true);
+    Pump(170);
+    if (const HWND mark = otb_clicks_window()) check(SaveProbeWindow(mark, DataFolder() + L"\\click.png"), "picture click");
+    else check(false, "a press is shown");
+    otb_clicks_set(false);
+    Pump(500);
+    check(!otb_clicks_window(), "and the ring goes");
     otb_dim_set(45);
     for (int i = 0; i < 40 && !otb_dim_window(nullptr); ++i) Pump(25);
     const HWND shade = otb_dim_window(own[1]);

@@ -2351,6 +2351,7 @@ bool Dock::OpenStartMenu() {
     entries.push_back({8, L"화면에서 크기 재기", "screenshot"});
     entries.push_back({3, L"창 배치 저장", "window"});
     entries.push_back({4, L"창 배치 복원", "window"});
+    entries.push_back({9, L"화면 밖 창 가져오기", "second-screen"});
     if (replace) entries.push_back({2, L"윈도우 작업표시줄 복구", "window"});
     POINT at;
     input::PointerPosition(&at);
@@ -2361,6 +2362,8 @@ bool Dock::OpenStartMenu() {
         if (openAppSettings) openAppSettings();
     } else if (choice >= 5 && choice <= 8) {
         otb_pick_start(choice - 5, rust::Lang());
+    } else if (choice == 9) {
+        otb_windows_gather(rust::Lang());
     } else if (choice == 3 || choice == 4) {
         search::Command layout;
         layout.act = choice - 3;
@@ -2735,6 +2738,7 @@ void Dock::LoadDockOptions(auto& settings) {
         StartKey::SetCorners(corners);
         StartKey::SetLockKeys(settings["LockKeyNotice"].Bool(false));
         StartKey::SetFindMouse(settings["FindMouse"].Bool(false));
+        otb_clicks_set(settings["ShowClicks"].Bool(false));
         otb_reminders_set(settings["BreakReminder"].Number(0), settings["BatteryFullAlert"].Number(0), settings["BatteryLowAlert"].Number(0), rust::Lang());
         static const int kDark[] = {25, 45, 65};
         otb_dim_set(settings["DimOthers"].Bool(false) ? kDark[std::clamp(int(settings["DimOthersLevel"].Number(1)), 0, 2)] : 0);

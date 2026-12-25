@@ -36,7 +36,7 @@ namespace {
 constexpr int kVolumeStep = 2;
 constexpr UINT_PTR kDropTimer = 9, kStatusTipTimer = 12;
 constexpr size_t kOwnKeys = 0x4F54424B;  // the mark StartKey's hook leaves alone
-enum MenuId { kSeeThrough = 1500, kManage = 19, kLocation, kTopmost, kNextMonitor, kMinimizeAll, kEndTask, kAppSound, kSideBySide, kRecent = 1999, kRecentFirst, kTaskFirst = 3000 };
+enum MenuId { kMini = 1400, kSeeThrough = 1500, kManage = 19, kLocation, kTopmost, kNextMonitor, kMinimizeAll, kEndTask, kAppSound, kSideBySide, kRecent = 1999, kRecentFirst, kTaskFirst = 3000 };
 enum StatusAction { kMuteSound = 20, kSoundPage, kMixerPage, kNetworkPage, kPowerPage, kDatePage, kCopyDate, kTasks, kUpdatePage };
 
 bool RegularFile(const std::wstring& path) {
@@ -237,6 +237,7 @@ void Dock::AddWindowActions(const Item& item, const std::wstring& program, std::
     const std::wstring name = ProgramOf(item);
     if (const int sound = otb_mute_look(name.data(), name.size(), 250))
         entries.push_back(sound == 2 ? GlassMenuItem{kAppSound, L"이 앱 음소거 해제", "volume"} : GlassMenuItem{kAppSound, L"이 앱 음소거", "mute"});
+    entries.push_back({kMini, L"작은 화면으로 띄우기", "second-screen"});
     if (!IsIconic(item.windows.front())) entries.push_back(SeeThroughMenu(item.windows.front(), kSeeThrough));
     GlassMenuItem manage{kManage, L"창 관리", "window"};
     manage.children.push_back({kTopmost, otb_window_topmost(item.windows.front()) ? L"항상 위에 표시 해제" : L"항상 위에 표시", "pin"});
@@ -301,6 +302,7 @@ bool Dock::RunWindowAction(int choice, const Item& item, const std::wstring& pro
         return true;
     }
     switch (choice) {
+    case kMini: otb_mini_show(item.windows.front()); return true;
     case kLocation: shell::ShowInFolder(program); return true;
     case kTopmost: {
         HWND window = item.windows.front();

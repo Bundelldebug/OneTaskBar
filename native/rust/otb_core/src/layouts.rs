@@ -3,17 +3,19 @@
 use crate::dates::written;
 use crate::ffi::{filled, say, slice, string, OtbText};
 use crate::files::aside;
+use crate::pick::tell;
 use crate::window_ops::app_process;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 use windows::core::{Owned, BOOL, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, SYSTEMTIME};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, POINT, RECT, SYSTEMTIME};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed, SetWindowPlacement,
-    SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_OWNER, HWND_TOP, SWP_NOACTIVATE, SW_MAXIMIZE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EnumWindows, GetClassNameW, GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed, SetWindowPlacement,
+    SetWindowPos, ShowWindow, SystemParametersInfoW, GWL_EXSTYLE, GW_OWNER, HWND_TOP, SPI_GETWORKAREA, SWP_NOACTIVATE, SW_MAXIMIZE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 /// How many names are kept; the oldest goes first.
@@ -273,6 +275,79 @@ pub unsafe extern "C" fn otb_layout_restore(path: *const u16, path_len: usize, n
     });
 }
 
+/// The part of a window one can take hold of is on none of the screens.
+fn lost(rect: &RECT, screens: &[RECT]) -> bool {
+    let bar = RECT { left: rect.left + 40, right: (rect.right - 40).max(rect.left + 41), top: rect.top, bottom: rect.top + 32 };
+    !screens.iter().any(|screen| {
+        let (wide, high) = (bar.right.min(screen.right) - bar.left.max(screen.left), bar.bottom.min(screen.bottom) - bar.top.max(screen.top));
+        wide >= 60.min(bar.right - bar.left) && high >= 12
+    })
+}
+
+unsafe extern "system" fn screen(monitor: HMONITOR, _: HDC, _: *mut RECT, into: LPARAM) -> BOOL {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if GetMonitorInfoW(monitor, &mut info).as_bool() {
+        (*(into.0 as *mut Vec<RECT>)).push(info.rcWork);
+    }
+    true.into()
+}
+
+/// Brings the windows that lie beside the screens back onto the main one, one below the other.
+fn gather(open: Vec<Open>) -> usize {
+    let mut screens: Vec<RECT> = Vec::new();
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(screen), LPARAM(&mut screens as *mut _ as isize)) };
+    let mut work = RECT::default();
+    if screens.is_empty() || unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut work as *mut _ as *mut _), Default::default()) }.is_err() {
+        return 0;
+    }
+    let mut moved = 0;
+    for Open { handle, mut place } in open {
+        let [left, top, right, bottom] = place.rect;
+        // One that fills a screen or is on the taskbar comes back on a screen by itself.
+        if place.state != 0 || !lost(&RECT { left, top, right, bottom }, &screens) {
+            continue;
+        }
+        let (width, height) = ((right - left).min(work.right - work.left), (bottom - top).min(work.bottom - work.top));
+        let step = 48 + 36 * (moved % 8);
+        let (x, y) = ((work.left + step).min(work.right - width), (work.top + step).min(work.bottom - height));
+        place.rect = [x, y, x + width, y + height];
+        put(handle, &place);
+        moved += 1;
+    }
+    moved as usize
+}
+
+fn told(count: usize, lang: i32) -> String {
+    if count == 0 {
+        return say(lang, ["화면 밖에 있는 창이 없습니다", "No window is off the screen", "画面の外にあるウィンドウはありません", "没有屏幕外的窗口"]).into();
+    }
+    say(lang, ["화면 밖에 있던 창 {}개를 가져왔습니다", "Brought back {} windows", "画面の外のウィンドウ {} 個を戻しました", "已找回 {} 个屏幕外的窗口"]).replace("{}", &count.to_string())
+}
+
+#[no_mangle]
+pub extern "C" fn otb_windows_gather(lang: i32) {
+    aside("gather windows", move || {
+        let words = told(gather(open_windows()), lang);
+        let mut near = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut near) };
+        tell(&words, None, near, 2200);
+    });
+}
+
+/// For the checks: only this window of the caller's own.
+///
+/// # Safety
+/// `window` is a window.
+#[no_mangle]
+pub unsafe extern "C" fn otb_gather_probe(window: *mut core::ffi::c_void) -> bool {
+    let mut at = RECT::default();
+    if GetWindowRect(HWND(window), &mut at).is_err() {
+        return false;
+    }
+    let place = Place { program: String::new(), class: String::new(), title: String::new(), state: 0, rect: [at.left, at.top, at.right, at.bottom] };
+    gather(vec![Open { handle: HWND(window), place }]) == 1
+}
+
 /// For the checks: puts these windows of the caller's own process where the layout `name` says. Nothing else is moved.
 ///
 /// # Safety
@@ -299,6 +374,15 @@ mod tests {
         assert_eq!(asked("창 배치 복원 work a", "창 배치 복원 Work A"), Some((Task::Restore, "Work A".into())));
         assert_eq!(asked("save window layout", "Save window layout"), Some((Task::Save, String::new())));
         assert!(asked("창 배치", "창 배치").is_none() && asked("창 배치 저장소", "창 배치 저장소").is_none());
+    }
+
+    #[test]
+    fn off_the_screens() {
+        let at = |left, top| RECT { left, top, right: left + 400, bottom: top + 300 };
+        let screens = [RECT { left: 0, top: 0, right: 1920, bottom: 1040 }, RECT { left: 1920, top: 0, right: 3840, bottom: 1080 }];
+        assert!(!lost(&at(10, 10), &screens) && !lost(&at(1800, 20), &screens) && !lost(&at(-300, 0), &screens) && !lost(&at(-8, -8), &screens));
+        assert!(lost(&at(-2000, 100), &screens) && lost(&at(100, 1075), &screens[..1]) && lost(&at(100, -200), &screens) && lost(&at(5000, 5000), &screens));
+        assert_eq!(told(2, 0), "화면 밖에 있던 창 2개를 가져왔습니다");
     }
 
     #[test]

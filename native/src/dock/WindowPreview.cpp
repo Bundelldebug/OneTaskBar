@@ -285,7 +285,7 @@ void WindowPreviews::RestOverTile(bool hot) {
 
 // The previews go first: their live pictures would lie over the menu.
 void WindowPreviews::TileMenu(HWND source) {
-    enum { kSize = 1, kMinimize, kTop, kOthers, kClose, kLeftHalf, kRightHalf, kSeeThrough = 100 };
+    enum { kSize = 1, kMinimize, kTop, kOthers, kClose, kLeftHalf, kRightHalf, kMini, kSeeThrough = 100 };
     std::vector<HWND> others;
     for (HWND window : sources)
         if (window != source && IsWindow(window)) others.push_back(window);
@@ -301,6 +301,7 @@ void WindowPreviews::TileMenu(HWND source) {
         entries.push_back({kRightHalf, L"오른쪽 절반에 놓기", "chevron"});
     }
     entries.push_back({kTop, top ? L"항상 위에 표시 해제" : L"항상 위에 표시", "pin"});
+    entries.push_back({kMini, L"작은 화면으로 띄우기", "second-screen"});
     if (!low) entries.push_back(SeeThroughMenu(source, kSeeThrough));
     entries.push_back({});
     if (!others.empty()) entries.push_back({kOthers, L"다른 창 모두 닫기", "close"});
@@ -321,6 +322,8 @@ void WindowPreviews::TileMenu(HWND source) {
         ActivateWindow(source);
     } else if (choice == kMinimize) {
         if (!admin::Minimize(source)) ShowWindowAsync(source, SW_MINIMIZE);
+    } else if (choice == kMini) {
+        otb_mini_show(source);
     } else if (choice > kSeeThrough) {
         otb_window_set_opacity(source, choice - kSeeThrough);
     } else if (choice == kTop) {

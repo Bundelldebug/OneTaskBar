@@ -71,6 +71,19 @@ void otb_find_mouse(bool moves);
 bool otb_find_mouse_key(uint32_t key, bool down, uint64_t now);
 HWND otb_find_mouse_window();
 
+// src/mini.rs: a window's live picture in a small one on top; false when there are four already
+bool otb_mini_show(HWND source);
+HWND otb_mini_window();
+
+// src/clicks.rs: a ring at every press of the mouse
+void otb_clicks_set(bool wanted);
+void otb_clicks_probe(int32_t x, int32_t y, bool right);
+HWND otb_clicks_window();
+
+// src/layouts.rs: brings windows that lie beside the screens back onto the main one and says how many
+void otb_windows_gather(int32_t lang);
+bool otb_gather_probe(HWND window);
+
 // src/dim.rs: how dark everything behind the window in use is, in hundredths, 0 for off
 void otb_dim_set(int32_t hundredths);
 HWND otb_dim_window(HWND front);

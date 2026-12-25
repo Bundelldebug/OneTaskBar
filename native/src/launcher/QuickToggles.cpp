@@ -59,6 +59,7 @@ const Spec kSpecs[] = {
     {L"duo", "pref-duo", L"듀오 상태 아이콘", "DuoStatusIcon", false},
     {L"numbers", "pref-numbers", L"밝기·음량 수치", "SliderValueNumbers", false},
     {L"window-drop", "pref-window-drop", L"드래그 분할·팝업", "DockWindowDrop", true},
+    {L"show-clicks", "pref-hover", L"클릭 표시", "ShowClicks", false},
     {L"dim-others", "moon", L"뒤 창 어둡게", "DimOthers", false},
     {L"cover", "pref-cover", L"큰 미디어 커버", "NowBarLargeCover", false},
     {L"charge-sound", "pref-charge-sound", L"충전 연결음", "ChargeSoundEnabled", false},

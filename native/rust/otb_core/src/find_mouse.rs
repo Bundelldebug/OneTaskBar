@@ -57,7 +57,7 @@ static SHOWING: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 /// A ring of `radius` about the middle of the picture, softer to the outside.
-fn ring(canvas: &mut Canvas, radius: f32, thick: f32, much: f32) {
+pub fn ring(canvas: &mut Canvas, radius: f32, thick: f32, much: f32, colour: u32) {
     let (width, middle) = (canvas.width, canvas.width as f32 / 2.);
     for (i, pixel) in canvas.pixels_mut().iter_mut().enumerate() {
         let (x, y) = ((i as i32 % width) as f32 + 0.5 - middle, (i as i32 / width) as f32 + 0.5 - middle);
@@ -65,7 +65,7 @@ fn ring(canvas: &mut Canvas, radius: f32, thick: f32, much: f32) {
         let line = (thick / 2. + 0.5 - far).clamp(0., 1.);
         let glow = 0.35 * (1. - far / (thick * 4.)).clamp(0., 1.).powi(2);
         let alpha = line.max(glow) * much;
-        let part = |shift: u32| (((ACCENT >> shift & 255) as f32 * alpha + 0.5) as u32) << shift;
+        let part = |shift: u32| (((colour >> shift & 255) as f32 * alpha + 0.5) as u32) << shift;
         *pixel = ((alpha * 255. + 0.5) as u32) << 24 | part(16) | part(8) | part(0);
     }
 }
@@ -92,7 +92,7 @@ fn show(moves: bool) {
             // Closes in for the first half, then stays round the pointer and fades.
             let near = if moves { (t * 2.).min(1.) } else { 1. };
             let radius = (24. + 96. * (1. - near).powi(3)) * scale;
-            ring(&mut canvas, radius, 4. * scale, (t * 10.).min(1.) * ((1. - t) * 4.).min(1.));
+            ring(&mut canvas, radius, 4. * scale, (t * 10.).min(1.) * ((1. - t) * 4.).min(1.), ACCENT);
             let _ = GetCursorPos(&mut at);
             let place = POINT { x: at.x - size / 2, y: at.y - size / 2 };
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn the_middle_stays_clear() {
         let mut canvas = Canvas::new(200, 200).unwrap();
-        ring(&mut canvas, 60., 4., 1.);
+        ring(&mut canvas, 60., 4., 1., ACCENT);
         let pixels = canvas.pixels_mut();
         assert_eq!((pixels[100 * 200 + 100], pixels[100 * 200 + 160] >> 24, pixels[0]), (0, 255, 0));
     }

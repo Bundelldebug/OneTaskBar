@@ -23,7 +23,7 @@ namespace otb::search {
 //   layout: "창 배치 저장", "창 배치 복원 업무"
 //   focus:  "집중", "집중 25", "focus 50"
 struct Command {
-    enum Type { None, Sum, Timer, Focus, Pc, Date, Reminder, Colour, Password, Address, Qr, Power, Web, Chance, Money, Layout, Snippet };
+    enum Type { None, Sum, Timer, Focus, Pc, Date, Reminder, Colour, Password, Address, Qr, Power, Web, Chance, Money, Layout, Snippet, Port };
     enum Task { Lock, Sleep, ScreenOff, RecycleBin, EmptyBin, PickText, PickColour, PickPiece, PickSize };
     enum SnippetAct { CopySnippet, AddSnippet, AddCopied, RemoveSnippet, ListSnippets };
     int act = 0;          // Power: what to do after `seconds` (none: call it off); Layout: 0 save, 1 restore; Snippet: a SnippetAct

@@ -3,7 +3,7 @@
 
 use crate::dates::{self, Day};
 use crate::ffi::{say, string, OtbText};
-use crate::{chance, layouts, money, power_plan, qr, sites};
+use crate::{chance, layouts, money, ports, power_plan, qr, sites};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
@@ -37,6 +37,7 @@ pub enum Kind {
     Layout,
     /// `task` a snippets::Task, `copy` its text, `due` its name.
     Snippet,
+    Port,
 }
 
 /// What Enter does and the card shows. `copy` is what is copied (the reminder's title, the QR code's text).
@@ -579,6 +580,9 @@ fn later(text: &str, query: &str, lang: i32) -> Option<Answer> {
     }
     if let Some((task, copy)) = layouts::asked(text, query) {
         return Some(Answer { kind: Kind::Layout, task: task as i32, copy, ..Default::default() });
+    }
+    if let Some(words) = ports::answer(text, lang) {
+        return Some(Answer { kind: Kind::Port, copy: words.clone(), words, ..Default::default() });
     }
     let words = chance::draw(text, tidy(query), lang)?;
     Some(Answer { kind: Kind::Chance, copy: words.clone(), words, ..Default::default() })
