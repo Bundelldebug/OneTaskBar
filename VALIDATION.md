@@ -1,5 +1,18 @@
 # Validation
 
+## Native 10.0.0 A1B5 development, 2026-12-25
+
+B4B51299AFAC3E92BC5FD84B230763D1CEC96227A76F1604D2D7164F4731C103 (source cccbce8). Private reports in `.qa-data/loop-a1b5`.
+- `cargo test`: 63 pass. `features` at UI 95 and 100, and `loc`, `data`, `apps`, `start-key`, `thread-lifetime`, `rows`, `reference-ui`, `touch`, `options`, `preferences`, `linked-apps`, `oriel` at UI 95 exit 0. Pictures of a note, the ring and the settings pages looked at.
+- Not run: the full mode list, a runtime measurement, real keys and mouse.
+
+## Native 10.0.0 A1B4 development, 2026-12-25
+
+650A371505F7BDA4D68920DDE337D22BE5FD0F42248C52E4D860BC9D1F1D3100 (source 70b6685). Private reports in `.qa-data/loop-a1b4`.
+- 111 isolated runs (11 modes at UI 95, 50 at UI 95 and 100): all exit 0. A1B5 was compiled at low priority during part of them.
+- The Windows index on this PC, asked for names with "png": 0 of 30 results were usable before, 30 of 30 after.
+- Installed app at rest, 30 s, share of 16 logical processors: 0.064 %, private bytes 169 MiB. One sample, no comparison.
+
 ## Native 10.0.0 A1B3 development, 2026-12-25
 
 638DCB9DE7BF6A91A7ACE040B4EB080D3B0621EF90EFF4B770E9FB16CAD8F3C9 (source f353128). Private reports in `.qa-data/loop-a1b3`.

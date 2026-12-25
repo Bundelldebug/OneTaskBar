@@ -27,8 +27,23 @@ Commit f353128, installed SHA256 638DCB9DE7BF6A91A7ACE040B4EB080D3B0621EF90EFF4B
 - `file_lists.rs`: "큰 파일", "최근 파일", "받은 파일" fill the search's file card.
 - Not tried for real by hand: any of the pickers with a mouse, a second monitor with another scale, OCR of other languages.
 
-### Next: A1B4
-Four points; the debugging pass is available again. Prefer places other than the search. Ideas not checked against the code: a timed keep-awake, which program uses a port, a dock pin that opens a folder's contents, window layouts per set of monitors, snippets and layouts in the settings backup, a clipboard entry pinned to the screen.
+### 10.0.0 A1B4 (3 features + the debugging pass), 2026-12-25
+Commit 70b6685, was installed as 650A371505F7BDA4D68920DDE337D22BE5FD0F42248C52E4D860BC9D1F1D3100 (`.qa-data/loop-a1b4/applied`).
+- `corners.rs`: resting the pointer in a corner of the screen does something (`HotCornerTopLeft` and the other three, `Dock::Corner`); off by default, not over a full-screen app, not where another monitor goes on.
+- `lock_keys.rs`: Caps Lock / Num Lock / Scroll Lock told at the bottom of the screen (`LockKeyNotice`, off by default).
+- Opacity of a window, 40 to 100 % (`window_ops.rs`), in the dock's app menu and the preview's menu. A window stays so after One TaskBar quits.
+- Debugging: file search dropped nearly every result of the Windows index, because `System.ItemPathDisplay` has translated folder names (`C:\사용자\...`). It asks for `System.ItemUrl` now and leaves out AppData.
+
+### 10.0.0 A1B5 (4 features, no debugging pass), 2026-12-25
+Commit cccbce8, installed SHA256 B4B51299AFAC3E92BC5FD84B230763D1CEC96227A76F1604D2D7164F4731C103 (`.qa-data/loop-a1b5/applied`).
+- `awake.rs`: the keep-awake toggle of the quick settings has times (30 minutes to 4 hours) in its right-click menu and says what is left.
+- `find_mouse.rs`: Ctrl twice shows a ring at the pointer (`FindMouse`, off by default).
+- `dim.rs`: everything behind the window in use is darkened (`DimOthers`, `DimOthersLevel`; also a quick toggle, off by default).
+- `pin.rs` `otb_pin_text`: "화면에 메모로 붙이기" in the clipboard's right-click menu. Notes are gone when the app quits.
+- Not tried by hand in A1B4 and A1B5: a real corner, Caps Lock, Ctrl twice, dimming while switching between real apps, an administrator window, a second monitor.
+
+### Next: A1B6
+Four points; the debugging pass is available again. Prefer places other than the search. Ideas not checked against the code: which program uses a port, a dock pin that opens a folder's contents, window layouts per set of monitors, snippets and layouts in the settings backup, notes that survive a restart.
 
 ## Native 10.0.0 A1A9 stable published, README updated, 2026-12-25
 
