@@ -17,7 +17,7 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, S
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, EndPaint, GdiFlush, GetDC, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ReleaseDC,
     SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CAPTUREBLT, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
-    DIB_RGB_COLORS, DT_CALCRECT, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, HBITMAP, HDC, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ROP_CODE,
+    DIB_RGB_COLORS, DT_CALCRECT, DT_EDITCONTROL, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ROP_CODE,
     SRCCOPY, TRANSPARENT,
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
@@ -35,7 +35,7 @@ const TEXT: i32 = 0;
 const COLOUR: i32 = 1;
 const PIN: i32 = 2;
 const RULER: i32 = 3;
-const ACCENT: u32 = 0x2F7FE0;
+pub const ACCENT: u32 = 0x2F7FE0;
 const PLATE: u32 = 0x1B2430;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -146,10 +146,10 @@ pub fn inside(distance: f32) -> f32 {
 
 // ---- a dark pill with words, and a colour in front of them ----
 
-struct Font(HGDIOBJ);
+pub struct Font(HGDIOBJ);
 
 impl Font {
-    fn new(scale: f32) -> Font {
+    pub fn new(scale: f32) -> Font {
         let height = -(14. * scale).round() as i32;
         Font(unsafe { CreateFontW(height, 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Malgun Gothic")) }.into())
     }
@@ -159,6 +159,35 @@ impl Drop for Font {
     fn drop(&mut self) {
         let _ = unsafe { DeleteObject(self.0) };
     }
+}
+
+/// A text on a plate of its own, in several lines when it is long; the pixels and their size. For at most 2000 letters.
+pub fn paper(words: &str, scale: f32, colour: u32, ink: u32) -> Option<(Vec<u32>, i32, i32)> {
+    let mut text: Vec<u16> = words.trim_end().chars().take(2000).collect::<String>().replace('\t', "    ").encode_utf16().collect();
+    if text.is_empty() {
+        return None;
+    }
+    let (font, side) = (Font::new(scale), (18. * scale) as i32);
+    let how = DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL;
+    let mut size = RECT { right: (360. * scale) as i32, ..Default::default() };
+    let probe = Canvas::new(1, 1)?;
+    unsafe {
+        let old = SelectObject(probe.dc, font.0);
+        DrawTextW(probe.dc, &mut text, &mut size, how | DT_CALCRECT);
+        SelectObject(probe.dc, old);
+    }
+    let (width, height) = (size.right + side * 2, size.bottom.min((640. * scale) as i32) + side * 2);
+    let mut canvas = Canvas::new(width, height)?;
+    canvas.pixels_mut().fill(colour);
+    unsafe {
+        let old = SelectObject(canvas.dc, font.0);
+        SetBkMode(canvas.dc, TRANSPARENT);
+        SetTextColor(canvas.dc, COLORREF((ink & 0xFF) << 16 | ink & 0xFF00 | ink >> 16 & 0xFF));
+        DrawTextW(canvas.dc, &mut text, &mut RECT { left: side, top: side, right: width - side, bottom: height - side }, how);
+        SelectObject(canvas.dc, old);
+        let _ = GdiFlush();
+    }
+    Some((canvas.pixels().iter().map(|pixel| pixel & 0xFFFFFF).collect(), width, height))
 }
 
 fn pill_size(dc: HDC, font: &Font, words: &str, swatch: bool, scale: f32, most: i32) -> (i32, i32) {
@@ -198,7 +227,7 @@ fn draw_pill(canvas: &mut Canvas, font: &Font, words: &str, swatch: Option<u32>,
     }
 }
 
-fn scale_at(point: POINT) -> (f32, RECT) {
+pub fn scale_at(point: POINT) -> (f32, RECT) {
     unsafe {
         let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
         let (mut x, mut y) = (96, 96);

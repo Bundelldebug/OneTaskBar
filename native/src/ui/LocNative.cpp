@@ -751,6 +751,21 @@ extern const Word kNative[] = {
     {L"마우스를 모서리에 잠깐 대면 실행합니다. 전체 화면 앱에서는 동작하지 않습니다", L"Rest the pointer in the corner for a moment. Not over a full-screen app", L"ポインターを角に少し置くと実行します。全画面アプリでは動作しません", L"将指针在角落停留片刻即可执行。全屏应用中不生效"},
     {L"Caps Lock · Num Lock 상태 알림", L"Caps Lock and Num Lock notice", L"Caps Lock・Num Lock の状態表示", L"Caps Lock · Num Lock 状态提示"},
     {L"키를 누르면 켜졌는지 꺼졌는지 화면 아래에 잠깐 표시합니다", L"Shows for a moment whether the key is on or off", L"キーを押すとオンかオフかを少しの間表示します", L"按键后短暂显示其开启或关闭状态"},
+    {L"Ctrl 두 번으로 마우스 찾기", L"Find the pointer with Ctrl twice", L"Ctrl を 2 回押してポインターを探す", L"按两次 Ctrl 查找指针"},
+    {L"Ctrl 키를 빠르게 두 번 누르면 마우스 위치에 고리가 표시됩니다. 전체 화면 앱에서는 동작하지 않습니다", L"Press Ctrl twice quickly to see a ring at the pointer. Not over a full-screen app", L"Ctrl を素早く 2 回押すとポインターの位置に輪を表示します。全画面アプリでは動作しません", L"快速按两次 Ctrl，会在指针处显示圆环。全屏应用中不生效"},
+    {L"뒤 창 어둡게", L"Dim other windows", L"後ろのウィンドウを暗く", L"调暗后方窗口"},
+    {L"사용 중인 창 뒤를 어둡게", L"Dim behind the window in use", L"使用中のウィンドウの後ろを暗く", L"调暗当前窗口后方"},
+    {L"지금 쓰는 창 하나만 밝게 두고 나머지 창과 바탕화면을 어둡게 합니다. 빠른 설정에도 추가할 수 있습니다", L"Only the window in use stays bright. It can be added to quick settings too", L"使用中のウィンドウだけを明るく残します。クイック設定にも追加できます", L"仅当前使用的窗口保持明亮。也可添加到快速设置"},
+    {L"어두운 정도", L"How dark", L"暗さ", L"暗度"},
+    {L"약하게", L"Light", L"弱く", L"较弱"},
+    {L"진하게", L"Dark", L"強く", L"较强"},
+    {L"보통", L"Medium", L"普通", L"适中"},
+    {L"30분", L"30 minutes", L"30 分", L"30 分钟"},
+    {L"1시간", L"1 hour", L"1 時間", L"1 小时"},
+    {L"2시간", L"2 hours", L"2 時間", L"2 小时"},
+    {L"4시간", L"4 hours", L"4 時間", L"4 小时"},
+    {L"끌 때까지", L"Until turned off", L"オフにするまで", L"直到关闭"},
+    {L"화면에 메모로 붙이기", L"Keep on screen as a note", L"画面にメモとして貼る", L"作为便签置顶"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

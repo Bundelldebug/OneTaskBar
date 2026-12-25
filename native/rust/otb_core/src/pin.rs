@@ -1,8 +1,9 @@
 //! A piece of the screen kept above the other windows: dragged about, larger or smaller with the wheel, paler with
 //! Ctrl and the wheel, gone with a right click, a double click or Esc.
 
+use crate::ffi::string;
 use crate::files::aside;
-use crate::pick::{beyond, inside, mix, Canvas};
+use crate::pick::{beyond, inside, mix, paper, scale_at, Canvas};
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
 use windows::core::w;
@@ -11,7 +12,7 @@ use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
     TranslateMessage, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION, IDC_SIZEALL, MSG, SW_SHOWNA, ULW_ALPHA, WM_CLOSE, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
     WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
@@ -146,6 +147,22 @@ pub fn keep(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32) -> 
     started
 }
 
+/// A copied text as a note kept on top, near the pointer; `dark`: the app's dark mode.
+///
+/// # Safety
+/// `text` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_pin_text(text: *const u16, len: usize, dark: bool) -> bool {
+    let mut near = POINT::default();
+    let _ = GetCursorPos(&mut near);
+    let (scale, work) = scale_at(near);
+    let (plate, ink) = if dark { (0x232B36, 0xF4F6F9) } else { (0xFFF6D6, 0x2B2A22) };
+    let Some((piece, width, height)) = paper(&string(text, len), scale, plate, ink) else { return false };
+    let at = |wish: i32, size: i32, low: i32, high: i32| wish.min(high - size - 12).max(low + 12);
+    let place = POINT { x: at(near.x + 16, width, work.left, work.right), y: at(near.y + 16, height, work.top, work.bottom) };
+    keep(piece, width, height, place, scale)
+}
+
 /// For the checks: the newest one's window, null without one.
 #[no_mangle]
 pub extern "C" fn otb_pin_window() -> *mut c_void {
@@ -170,6 +187,14 @@ mod tests {
         let mut small = pin(20, 10);
         small.resized(-5);
         assert_eq!(small.shown(), (20, 10));
+    }
+
+    #[test]
+    fn a_note_grows_with_its_text() {
+        let (small, w1, h1) = paper("메모", 1., 0xFFF6D6, 0x2B2A22).unwrap();
+        let (_, w2, h2) = paper(&"긴 글 ".repeat(80), 1., 0xFFF6D6, 0x2B2A22).unwrap();
+        assert!(w2 > w1 && h2 > h1 * 2 && small.len() == (w1 * h1) as usize);
+        assert!(small[0] == 0xFFF6D6 && small.iter().any(|pixel| pixel & 0xFF < 0x60) && paper(" \n", 1., 0, 0).is_none());
     }
 
     #[test]

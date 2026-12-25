@@ -61,6 +61,23 @@ void otb_lock_key(int32_t key, int32_t lang);
 void otb_lock_key_probe(int32_t key, bool on, int32_t lang);
 HWND otb_tell_window();
 
+// src/awake.rs: minutes, 0 to end it, less than 0 without an end
+bool otb_awake_set(int32_t minutes);
+int32_t otb_awake_left();
+OtbText otb_awake_words(int32_t lang);
+
+// src/find_mouse.rs: a ring about the pointer; every key goes through the second one, true when Ctrl was pressed twice
+void otb_find_mouse(bool moves);
+bool otb_find_mouse_key(uint32_t key, bool down, uint64_t now);
+HWND otb_find_mouse_window();
+
+// src/dim.rs: how dark everything behind the window in use is, in hundredths, 0 for off
+void otb_dim_set(int32_t hundredths);
+HWND otb_dim_window(HWND front);
+
+// a text as a note on top
+bool otb_pin_text(const wchar_t* text, size_t len, bool dark);
+
 // src/pin.rs: the newest piece of the screen kept on top
 HWND otb_pin_window();
 

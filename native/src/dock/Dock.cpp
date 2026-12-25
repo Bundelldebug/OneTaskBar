@@ -2734,6 +2734,9 @@ void Dock::LoadDockOptions(auto& settings) {
         for (int i = 0; i < 4; ++i) corners[i] = std::clamp(int(settings[keys[i]].Number(0)), 0, kCornerCount - 1);
         StartKey::SetCorners(corners);
         StartKey::SetLockKeys(settings["LockKeyNotice"].Bool(false));
+        StartKey::SetFindMouse(settings["FindMouse"].Bool(false));
+        static const int kDark[] = {25, 45, 65};
+        otb_dim_set(settings["DimOthers"].Bool(false) ? kDark[std::clamp(int(settings["DimOthersLevel"].Number(1)), 0, 2)] : 0);
     }
     if (!master) StartKey::SetDockKeys(replace && settings["DockNumberKeys"].Bool(true));
     style::Reload();

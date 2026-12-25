@@ -87,6 +87,8 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
             if (dockKey) dockKey(int(lParam & 0xFF), (lParam & 0x100) != 0);
         } else if (wParam == StartKey::kCorner) {
             if (cornerRest) cornerRest(int(lParam));
+        } else if (wParam == StartKey::kFindMouse) {
+            if (!StartKey::OverFullscreen()) otb_find_mouse(style::Animations());
         } else if (wParam == StartKey::kLockKey) {
             otb_lock_key(int(lParam), rust::Lang());
         } else if (wParam >= StartKey::kSwitchCycle) {

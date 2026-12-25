@@ -9,6 +9,7 @@
 #include <map>
 
 #include "core/Json.h"
+#include "core/RustFeatures.h"
 #include "search/SearchData.h"
 #include "shell/DataStore.h"
 #include "shell/Pins.h"
@@ -58,6 +59,7 @@ const Spec kSpecs[] = {
     {L"duo", "pref-duo", L"듀오 상태 아이콘", "DuoStatusIcon", false},
     {L"numbers", "pref-numbers", L"밝기·음량 수치", "SliderValueNumbers", false},
     {L"window-drop", "pref-window-drop", L"드래그 분할·팝업", "DockWindowDrop", true},
+    {L"dim-others", "moon", L"뒤 창 어둡게", "DimOthers", false},
     {L"cover", "pref-cover", L"큰 미디어 커버", "NowBarLargeCover", false},
     {L"charge-sound", "pref-charge-sound", L"충전 연결음", "ChargeSoundEnabled", false},
     {L"emergency-exit", "pref-emergency-exit", L"긴급 종료 단축키", "EmergencyExit", true},
@@ -80,7 +82,7 @@ const wchar_t* const kPreferred[] = {L"mute", L"theme", L"dnd", L"efficiency", L
 
 Json settings;
 std::map<std::wstring, std::wstring> installed;  // shortcut key -> AppsFolder id
-bool windowsDark = false, startup = false, awake = false;
+bool windowsDark = false, startup = false;
 
 bool Contains(const std::wstring& text, const wchar_t* part) {
     std::wstring a = text, b = part;
@@ -178,7 +180,7 @@ bool toggles::On(const std::wstring& key) {
     if (!spec) return false;
     if (spec->preference) return settings[spec->preference].Bool(spec->standard);
     if (key == L"theme") return Dark();
-    if (key == L"awake") return awake;
+    if (key == L"awake") return otb_awake_left() != 0;
     if (key == L"startup") return startup;
     return false;
 }
@@ -195,6 +197,7 @@ std::wstring toggles::Caption(const std::wstring& key) {
     const Spec* spec = Find(key);
     if (!spec) return L"";
     if (key == L"second-screen" || key == L"storage-share" || key == L"camera-share") return L"연결 안 됨";
+    if (key == L"awake" && otb_awake_left() > 0) return rust::Take(otb_awake_words(rust::Lang()));
     if (spec->preference || key == L"theme" || key == L"awake" || key == L"startup") return On(key) ? L"켜짐" : L"꺼짐";
     return L"";
 }
@@ -217,8 +220,7 @@ std::string toggles::Invoke(const std::wstring& key) {
         return "UITheme";
     }
     if (key == L"awake") {
-        // QuickActions.SetAwake: held by the calling (UI) thread; ends with the process.
-        if (SetThreadExecutionState(awake ? ES_CONTINUOUS : ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)) awake = !awake;
+        otb_awake_set(On(key) ? 0 : -1);
     } else if (key == L"startup") {
         logon::Set(!startup, GetCommandLineW() && wcsstr(GetCommandLineW(), L"--replace") != nullptr);
         startup = logon::Enabled();

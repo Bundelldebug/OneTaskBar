@@ -322,7 +322,7 @@ bool ClipboardPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 
 void ClipboardPanel::Context(int id) {
     if (id < kEntries || id - kEntries >= int(shown.size())) return;
-    enum { kPaste = 1, kCopy, kPin, kDelete, kQr, kShapes = 10 };
+    enum { kPaste = 1, kCopy, kPin, kDelete, kQr, kNote, kShapes = 10 };
     static const wchar_t* const names[] = {L"한 줄로 붙여넣기", L"대문자로 붙여넣기", L"소문자로 붙여넣기"};
     const auto entry = shown[size_t(id - kEntries)];
     std::vector<GlassMenuItem> menu{{kPaste, L"붙여넣기", "clipboard"}, {kCopy, L"복사만 하기", "clipboard"}, {}};
@@ -334,7 +334,8 @@ void ClipboardPanel::Context(int id) {
     }
     // One line that fits the search field: anything else would come out as another code.
     if (showQr && entry.text.size() <= 117 && entry.text.find_first_of(L"\r\n\t") == std::wstring::npos) menu.push_back({kQr, L"QR 코드로 보기", "smart-select"});
-    if (menu.back().id) menu.push_back({});
+    menu.push_back({kNote, L"화면에 메모로 붙이기", "pin"});
+    menu.push_back({});
     menu.push_back({kPin, entry.pinned ? L"고정 해제" : L"고정", "pin"});
     menu.push_back({kDelete, L"삭제", "close"});
     POINT at;
@@ -349,7 +350,8 @@ void ClipboardPanel::Context(int id) {
         return;
     }
     HideNow();
-    if (choice == kQr) showQr(entry.text);
+    if (choice == kNote) otb_pin_text(entry.text.data(), entry.text.size(), style::Dark());
+    else if (choice == kQr) showQr(entry.text);
     else if (choice == kCopy) shell::CopyText(entry.text);
     else clipboard_history::Paste(choice >= kShapes ? shapes[choice - kShapes] : entry.text);
 }

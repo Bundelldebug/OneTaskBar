@@ -18,7 +18,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, WS_EX_LAYERED, WS_EX_TOPMOST,
 };
 
-type Window = *mut c_void;
+pub type Window = *mut c_void;
+
+pub fn class_of(window: HWND) -> String {
+    let mut name = [0u16; 64];
+    let length = unsafe { GetClassNameW(window, &mut name) }.max(0) as usize;
+    String::from_utf16_lossy(&name[..length])
+}
 
 // ---- one window after another ----
 
@@ -294,9 +300,7 @@ pub extern "C" fn otb_window_set_opacity(window: Window, hundredths: i32) -> boo
 pub fn app_process(window: HWND) -> u32 {
     let mut process = 0;
     unsafe {
-        let mut name = [0u16; 64];
-        let length = GetClassNameW(window, &mut name).max(0) as usize;
-        let shown = if String::from_utf16_lossy(&name[..length]) == "ApplicationFrameWindow" {
+        let shown = if class_of(window) == "ApplicationFrameWindow" {
             FindWindowExW(Some(window), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()).unwrap_or_default()
         } else {
             window

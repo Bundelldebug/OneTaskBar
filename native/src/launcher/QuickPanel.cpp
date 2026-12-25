@@ -1200,16 +1200,26 @@ std::wstring QuickPanel::ToggleAt(auto& over) const {
 
 bool QuickPanel::HitTestQuickAction(auto& over) {
     if (!editing) {
+        constexpr int kAwake = 1000;  // and the minutes
         const std::wstring toggle = ToggleAt(over);
         if (toggle.empty()) return true;
         const std::wstring page = SettingsPage(toggle);
         std::vector<GlassMenuItem> entries;
         if (!page.empty()) entries.push_back({1, L"Windows 설정에서 열기", "settings"});
+        if (toggle == L"awake") {
+            static const std::pair<int, const wchar_t*> times[] = {{30, L"30분"}, {60, L"1시간"}, {120, L"2시간"}, {240, L"4시간"}};
+            for (const auto& [minutes, name] : times) entries.push_back({kAwake + minutes, name, "timer"});
+            entries.push_back({kAwake, L"끌 때까지", "window"});
+            entries.push_back({});
+        }
         entries.push_back({2, L"배치 편집", "edit"});
         POINT at;
         input::PointerPosition(&at);
         const int choice = glass_menu::Run(entries, at);
-        if (choice == 1) {
+        if (choice >= kAwake) {
+            otb_awake_set(choice == kAwake ? -1 : choice - kAwake);
+            Render();
+        } else if (choice == 1) {
             Close();
             shell::Open(page);
         } else if (choice == 2) {

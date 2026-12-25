@@ -23,7 +23,7 @@ ULONGLONG volumeKeyAt = 0;
 bool takeStart = true, takeSearch = true, fullscreenActive = false;
 bool solo = false, searchHeld = false, taskView = false, tabHeld = false, dockKeys = false;
 DWORD digitHeld = 0;
-bool lockKeys = false;
+bool lockKeys = false, findMouse = false;
 int corners[4] = {};
 // WindowSwitchGesture: whether the strip is up, whether Alt has been used for it, and the keys whose release is ours.
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
@@ -217,6 +217,8 @@ void StartKey::SetCorners(const int (&actions)[4]) {
 
 void StartKey::SetLockKeys(bool enabled) { lockKeys = enabled; }
 
+void StartKey::SetFindMouse(bool enabled) { findMouse = enabled; }
+
 void StartKey::SetTaskView(bool enabled) { taskView = enabled; }
 
 void StartKey::SetDockKeys(bool enabled) { dockKeys = enabled; }
@@ -371,6 +373,7 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
     DWORD key = data->vkCode;
     if (key == VK_VOLUME_UP || key == VK_VOLUME_DOWN || key == VK_VOLUME_MUTE) volumeKeyAt = GetTickCount64();
+    if (findMouse && otb_find_mouse_key(key, down, GetTickCount64())) Post(kFindMouse);
     if (lockKeys && !down && (key == VK_CAPITAL || key == VK_NUMLOCK || key == VK_SCROLL)) Post(kLockKey, LPARAM(key));
     if (!(data->flags & LLKHF_INJECTED) && Switch(key, down)) return 1;
     if (Take(key, down, data->scanCode, (data->flags & LLKHF_EXTENDED) != 0)) return 1;

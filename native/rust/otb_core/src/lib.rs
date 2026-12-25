@@ -7,14 +7,17 @@ pub mod search;
 // (native/src/core/RustFeatures.h).
 pub mod answers;
 pub mod app_mute;
+pub mod awake;
 pub mod backup;
 pub mod chance;
 pub mod clip;
 pub mod corners;
 pub mod dates;
+pub mod dim;
 pub mod ffi;
 pub mod file_lists;
 pub mod files;
+pub mod find_mouse;
 pub mod jump_list;
 pub mod layouts;
 pub mod lock_keys;

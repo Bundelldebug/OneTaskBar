@@ -568,6 +568,12 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"상태 영역에서 휠로 음량 조절", L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다", "DockWheelVolume", true));
     rows.push_back(Pref(writer, L"Win+숫자로 앱 열기", L"Win+1은 작업표시줄의 첫 번째 앱, Win+0은 열 번째 앱입니다. Shift를 함께 누르면 새 창을 엽니다", "DockNumberKeys", true));
     rows.push_back(Pref(writer, L"Caps Lock · Num Lock 상태 알림", L"키를 누르면 켜졌는지 꺼졌는지 화면 아래에 잠깐 표시합니다", "LockKeyNotice", false));
+    rows.push_back(Pref(writer, L"Ctrl 두 번으로 마우스 찾기", L"Ctrl 키를 빠르게 두 번 누르면 마우스 위치에 고리가 표시됩니다. 전체 화면 앱에서는 동작하지 않습니다", "FindMouse", false));
+    rows.push_back(Heading(L"뒤 창 어둡게"));
+    rows.push_back(Pref(writer, L"사용 중인 창 뒤를 어둡게", L"지금 쓰는 창 하나만 밝게 두고 나머지 창과 바탕화면을 어둡게 합니다. 빠른 설정에도 추가할 수 있습니다", "DimOthers", false));
+    Block dark = Combo(L"어두운 정도", {L"약하게", L"보통", L"진하게"}, [writer] { return std::clamp(writer.prefs().Int("DimOthersLevel", 1), 0, 2); }, [writer](int value) { writer.Set("DimOthersLevel", value); });
+    dark.size = 15;
+    rows.push_back(dark);
     rows.push_back(Heading(L"화면 모서리"));
     const std::pair<const wchar_t*, const char*> corners[] = {{L"왼쪽 위", "HotCornerTopLeft"}, {L"오른쪽 위", "HotCornerTopRight"}, {L"왼쪽 아래", "HotCornerBottomLeft"}, {L"오른쪽 아래", "HotCornerBottomRight"}};
     for (const auto& [title, key] : corners) {

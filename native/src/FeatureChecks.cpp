@@ -23,6 +23,7 @@
 #include "ui/Draw.h"
 #include "ui/GlassMenu.h"
 #include <atomic>
+#include "launcher/QuickToggles.h"
 #include <algorithm>
 #include "search/WindowsIndex.h"
 #include "ui/Tip.h"
@@ -171,6 +172,23 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
     if (newer) check(SaveProbeWindow(newer, DataFolder() + L"\\lock-key.png"), "picture lock-key");
     Pump(1600);
     check(!IsWindow(newer) && !otb_tell_window(), "and leaves by itself");
+    const std::wstring note = L"내일 회의 준비물\n- 노트북과 충전기\n- 지난달 보고서";
+    check(otb_pin_text(note.data(), note.size(), false), "a copied text becomes a note");
+    Pump(400);
+    if (const HWND paper_ = otb_pin_window()) {
+        capture(paper_, L"note");
+        SendMessageW(paper_, WM_NCRBUTTONUP, 0, 0);
+        Pump(200);
+        check(!IsWindow(paper_), "and is closed like a kept piece");
+    }
+    otb_find_mouse(true);
+    Pump(420);
+    if (const HWND mark = otb_find_mouse_window()) check(SaveProbeWindow(mark, DataFolder() + L"\\find-mouse.png"), "picture find-mouse");
+    else check(false, "a ring shows where the pointer is");
+    Pump(900);
+    check(!otb_find_mouse_window(), "the ring leaves by itself");
+    check(otb_awake_set(120) && otb_awake_left() == 120 && toggles::On(L"awake") && toggles::Caption(L"awake").find(L"2") != std::wstring::npos, "the screen is kept on for two hours, and the toggle says so");
+    check(toggles::Invoke(L"awake").empty() && !toggles::On(L"awake"), "a press ends it");
     if (const HWND none = begin(1)) {
         SendMessageW(none, WM_KEYDOWN, VK_ESCAPE, 0);
         check(end().empty(), "escape picks nothing");
@@ -327,6 +345,18 @@ void FeatureChecks::Windows(auto& check, auto& capture) {
     check(seen.children.size() == 7 && seen.children[4].id == 160 && seen.children[4].glyph && !seen.children[0].glyph, "its menu marks how much");
     check(otb_window_set_opacity(own[0], 5) && otb_window_opacity(own[0]) == 20, "never so little that it is lost");
     check(otb_window_set_opacity(own[0], 100) && plain(), "and a plain window again");
+    otb_dim_set(45);
+    for (int i = 0; i < 40 && !otb_dim_window(nullptr); ++i) Pump(25);
+    const HWND shade = otb_dim_window(own[1]);
+    const auto below = [](HWND from, HWND sought) {
+        for (HWND at = GetWindow(from, GW_HWNDNEXT); at; at = GetWindow(at, GW_HWNDNEXT))
+            if (at == sought) return true;
+        return false;
+    };
+    check(shade && IsWindowVisible(shade) && below(own[1], shade) && below(shade, own[0]), "what lies behind the window in use is darkened, and the window is not");
+    otb_dim_set(0);
+    for (int i = 0; i < 40 && IsWindow(shade); ++i) Pump(25);
+    check(!IsWindow(shade), "and light again");
     ShowWindow(own[2], SW_SHOWMINNOACTIVE);
     const int middle = GetSystemMetrics(SM_CXSCREEN) / 2, low = GetSystemMetrics(SM_CYSCREEN);
     WindowPreviews view;
