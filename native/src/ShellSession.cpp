@@ -17,6 +17,7 @@
 #include "custom/InputIndicator.h"
 #include "custom/Power.h"
 #include "custom/FirstRun.h"
+#include "core/RustFeatures.h"
 #include "core/Log.h"
 #include "PanelProbe.h"
 #include "MotionFilm.h"
@@ -1633,6 +1634,10 @@ struct ShellSession {
         ConnectAutoHideAndHud();
         CreateSettings();
         ConnectSettingsState();
+        if (replace) {
+            const std::wstring notes = DataFolder() + L"\\notes.json";
+            if (const int shown = otb_notes_open(notes.data(), notes.size())) Log("notes", std::to_string(shown) + " shown again");
+        }
         ConnectSettingsActions();
         ConnectDockNotices();
         ConnectShortcuts();

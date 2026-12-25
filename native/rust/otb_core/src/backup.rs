@@ -1,4 +1,5 @@
-//! The owner's own arrangement in one file: the settings, the dock's and Start's pins, the app folders and the widgets.
+//! The owner's own arrangement in one file: the settings, the dock's and Start's pins, the app folders, the widgets, the
+//! kept texts and the kept places of windows.
 //! Sign-ins and anything secret stay on this PC, and so do the history lists. The data files themselves are read and
 //! written by the C++ side (shell/DataStore), which knows when they may be.
 
@@ -12,13 +13,15 @@ use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
 
 /// Its name in the backup, its data file and whether it is a list.
-const PARTS: [(&str, &str, bool); 6] = [
+const PARTS: [(&str, &str, bool); 8] = [
     ("settings", "settings.json", false),
     ("dockPins", "dock-pins.json", true),
     ("layout", "layout.json", false),
     ("startPins", "start-pins.json", true),
     ("appFolders", "apps-layout.json", true),
     ("widgets", "desktop-widgets.json", true),
+    ("snippets", "snippets.json", false),
+    ("windowLayouts", "window-layouts.json", false),
 ];
 const APP: &str = "OneTaskBar";
 const LARGEST: u64 = 32 * 1024 * 1024;

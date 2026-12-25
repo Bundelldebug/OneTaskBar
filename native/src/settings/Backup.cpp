@@ -5,24 +5,45 @@
 #include "core/RustFeatures.h"
 #include "shell/DataStore.h"
 
+#include <windows.h>
+
+#include <filesystem>
+#include <fstream>
+
 namespace otb::backup {
 
 namespace {
 
 std::wstring FileName(const char* name, size_t length) { return std::wstring(name, name + length); }
 
+// The native app's own files lie beside its log, not among the C# app's.
+bool Native(const std::wstring& name) { return name == L"snippets.json" || name == L"window-layouts.json"; }
+
+// Through a file beside it, so that it is whole or as it was.
+bool SaveNative(const std::wstring& name, const char* text, size_t size) {
+    const std::wstring path = DataFolder() + L"\\" + name, beside = path + L".part";
+    std::ofstream file(std::filesystem::path(beside), std::ios::binary);
+    file.write(text, std::streamsize(size));
+    file.close();
+    return file.good() && MoveFileExW(beside.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+}
+
 // The data files as the app itself reads and writes them.
 const OtbStore kStore{
     [](const char* name, size_t length, void* into) {
         Json value;
-        if (!data::Load(FileName(name, length), value)) return false;
+        const std::wstring file = FileName(name, length);
+        if (Native(file)) value = Json::ReadFile(DataFolder() + L"\\" + file);
+        else if (!data::Load(file, value)) return false;
         if (value.IsNull()) return true;
         const std::string text = value.Serialize();
         otb_backup_give(into, text.data(), text.size());
         return true;
     },
     [](const char* name, size_t length, const char* text, size_t size) {
-        return data::Save(FileName(name, length), Json::Parse(std::string(text, size)));
+        const std::wstring file = FileName(name, length);
+        if (Native(file)) return SaveNative(file, text, size);
+        return data::Save(file, Json::Parse(std::string(text, size)));
     }};
 
 }  // namespace

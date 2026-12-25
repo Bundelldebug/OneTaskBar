@@ -75,6 +75,13 @@ HWND otb_find_mouse_window();
 void otb_dim_set(int32_t hundredths);
 HWND otb_dim_window(HWND front);
 
+// src/breaks.rs: minutes of use before a rest is suggested, and the battery's marks in hundredths; 0 for off
+void otb_reminders_set(int32_t rest, int32_t full, int32_t empty, int32_t lang);
+void otb_reminder_show(int32_t kind, int32_t value, int32_t lang);  // 0 rest, 1 charged, 2 nearly empty
+bool otb_has_battery();
+
+// the notes kept in this file, shown again; how many
+int32_t otb_notes_open(const wchar_t* path, size_t len);
 // a text as a note on top
 bool otb_pin_text(const wchar_t* text, size_t len, bool dark);
 

@@ -8,6 +8,7 @@
 #include <set>
 #include <string_view>
 
+#include "core/RustFeatures.h"
 #include "launcher/QuickToggles.h"
 #include "desktop/FullscreenTiles.h"
 #include "desktop/WidgetDisplay.h"
@@ -569,6 +570,13 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"Win+숫자로 앱 열기", L"Win+1은 작업표시줄의 첫 번째 앱, Win+0은 열 번째 앱입니다. Shift를 함께 누르면 새 창을 엽니다", "DockNumberKeys", true));
     rows.push_back(Pref(writer, L"Caps Lock · Num Lock 상태 알림", L"키를 누르면 켜졌는지 꺼졌는지 화면 아래에 잠깐 표시합니다", "LockKeyNotice", false));
     rows.push_back(Pref(writer, L"Ctrl 두 번으로 마우스 찾기", L"Ctrl 키를 빠르게 두 번 누르면 마우스 위치에 고리가 표시됩니다. 전체 화면 앱에서는 동작하지 않습니다", "FindMouse", false));
+    rows.push_back(Heading(L"휴식 알림"));
+    Block rest = Combo(L"오래 쓰면 쉬라고 알리기", {L"사용 안 함", L"30분마다", L"50분마다", L"90분마다"},
+                       [writer] { const int now = writer.prefs().Int("BreakReminder", 0); return now >= 90 ? 3 : now >= 50 ? 2 : now > 0 ? 1 : 0; },
+                       [writer](int value) { static const int minutes[] = {0, 30, 50, 90}; writer.Set("BreakReminder", minutes[std::clamp(value, 0, 3)]); if (value) otb_reminder_show(0, minutes[std::clamp(value, 0, 3)], rust::Lang()); });
+    rest.detail = L"쉬지 않고 쓴 시간을 재서 화면 아래에 잠깐 알립니다. 5분 동안 쓰지 않으면 처음부터 다시 재고, 전체 화면 앱을 쓰는 동안에는 기다립니다";
+    rest.size = 15;
+    rows.push_back(rest);
     rows.push_back(Heading(L"뒤 창 어둡게"));
     rows.push_back(Pref(writer, L"사용 중인 창 뒤를 어둡게", L"지금 쓰는 창 하나만 밝게 두고 나머지 창과 바탕화면을 어둡게 합니다. 빠른 설정에도 추가할 수 있습니다", "DimOthers", false));
     Block dark = Combo(L"어두운 정도", {L"약하게", L"보통", L"진하게"}, [writer] { return std::clamp(writer.prefs().Int("DimOthersLevel", 1), 0, 2); }, [writer](int value) { writer.Set("DimOthersLevel", value); });
@@ -1243,7 +1251,33 @@ Section ChargeSound(const Writer& w) {
     return {L"충전 소리", "volume", std::move(rows)};
 }
 
+static void AddBatteryAlerts(auto& writer, auto& rows) {
+    const auto choice = [&](const wchar_t* title, const char* key, std::vector<int> marks, int kind) {
+        std::vector<std::wstring> names{L"사용 안 함"};
+        for (int mark : marks) names.push_back(std::to_wstring(mark) + L"%");
+        Block block = Combo(title, names,
+                            [writer, key = std::string(key), marks] {
+                                const int now = writer.prefs().Int(key.c_str(), 0);
+                                const auto at = std::find(marks.begin(), marks.end(), now);
+                                return at == marks.end() ? 0 : int(at - marks.begin()) + 1;
+                            },
+                            [writer, key = std::string(key), marks, kind](int value) {
+                                const int mark = value > 0 && value <= int(marks.size()) ? marks[size_t(value - 1)] : 0;
+                                writer.Set(key.c_str(), mark);
+                                if (mark) otb_reminder_show(kind, mark, rust::Lang());
+                            });
+        block.size = 15;
+        block.visible = [] { static const bool there = otb_has_battery(); return there; };
+        rows.push_back(block);
+    };
+    rows.push_back(Heading(L"배터리 알림"));
+    rows.back().visible = [] { static const bool there = otb_has_battery(); return there; };
+    choice(L"충전되면 알리기", "BatteryFullAlert", {80, 85, 90, 95, 100}, 1);
+    choice(L"부족하면 알리기", "BatteryLowAlert", {30, 20, 15, 10}, 2);
+}
+
 static Section AddPowerControls(auto& writer, auto& rows) {
+    AddBatteryAlerts(writer, rows);
     // external monitors' backlight through DDC/CI.
     rows.push_back(Heading(L"외장 모니터"));
     rows.push_back(Chips(L"외장 모니터 밝기 조절", {L"자동", L"항상 켜기", L"끄기"}, 3,
@@ -1406,7 +1440,7 @@ Section About(const Writer& w) {
     rows.push_back(Note(L"업데이트는 직접 확인할 때만 GitHub에 접속합니다. 자동으로 확인하거나 정보를 보내지 않습니다.", 15, 10, 15, 4));
     CheckReleaseAnswer(w, rows);
     rows.push_back(Heading(L"백업"));
-    rows.push_back(Note(L"설정, 고정한 앱, 앱 폴더, 위젯 배치를 파일 하나로 저장합니다. 로그인 정보와 사용 기록은 넣지 않습니다.", 15, 6, 15, 4));
+    rows.push_back(Note(L"설정, 고정한 앱, 앱 폴더, 위젯 배치, 저장한 창 배치와 상용구를 파일 하나로 저장합니다. 상용구는 암호화하지 않고 그대로 들어갑니다. 로그인 정보와 사용 기록은 넣지 않습니다.", 15, 6, 15, 4));
     rows.push_back(Buttons({L"설정 백업", L"설정 복원"}, [w](int button) { w.Act(button ? "backup-restore" : "backup-save"); }, 12, 2, 12, 12));
     return AddClassicRemoval(w, rows);
 }
@@ -1509,6 +1543,7 @@ static std::vector<Section> OrderSections(auto& old, auto& pages, auto& places) 
 static std::vector<Section> AssignPageGroups(auto& old, auto& pages) {
     static const Place places[] = {
         {L"데스크톱", L"로그인", PageOrder::General},
+        {L"데스크톱", L"휴식 알림", PageOrder::General},
         {L"소프트웨어 정보", L"언어", PageOrder::General},
         {L"소프트웨어 정보", L"백업", PageOrder::General},
         {L"데스크톱", nullptr, PageOrder::Taskbar},

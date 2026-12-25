@@ -719,7 +719,7 @@ extern const Word kNative[] = {
     {L"메모리 사용률", L"Memory usage", L"メモリ使用率", L"内存使用率"},
     {L"네트워크 속도", L"Network speed", L"ネットワーク速度", L"网络速度"},
     {L"백업", L"Backup", L"バックアップ", L"备份"},
-    {L"설정, 고정한 앱, 앱 폴더, 위젯 배치를 파일 하나로 저장합니다. 로그인 정보와 사용 기록은 넣지 않습니다.", L"Saves your settings, pinned apps, app folders and widget layout in one file. Sign-ins and usage history are left out.", L"設定、ピン留めしたアプリ、アプリのフォルダー、ウィジェットの配置を 1 つのファイルに保存します。ログイン情報と使用履歴は含まれません。", L"将设置、固定的应用、应用文件夹和小组件布局保存为一个文件，不包含登录信息和使用记录。"},
+    {L"설정, 고정한 앱, 앱 폴더, 위젯 배치, 저장한 창 배치와 상용구를 파일 하나로 저장합니다. 상용구는 암호화하지 않고 그대로 들어갑니다. 로그인 정보와 사용 기록은 넣지 않습니다.", L"Saves your settings, pinned apps, app folders, widgets, window layouts and snippets in one file. Snippets go in as plain text. Sign-ins and usage history are left out.", L"設定、ピン留めしたアプリ、アプリのフォルダー、ウィジェット、ウィンドウの配置、定型文を 1 つのファイルに保存します。定型文は暗号化されません。サインイン情報と使用履歴は含みません。", L"将设置、固定的应用、应用文件夹、小组件、窗口布局和短语保存到一个文件。短语以明文保存。不包含登录信息和使用记录。"},
     {L"최근 항목", L"Recent", L"最近使った項目", L"最近使用的项目"},
     {L"이 앱 음소거 해제", L"Unmute this app", L"このアプリのミュートを解除", L"取消此应用静音"},
     {L"이 앱 음소거", L"Mute this app", L"このアプリをミュート", L"将此应用静音"},
@@ -735,7 +735,7 @@ extern const Word kNative[] = {
     {L"소리 설정", L"Sound settings", L"サウンドの設定", L"声音设置"},
     {L"네트워크 설정", L"Network settings", L"ネットワークの設定", L"网络设置"},
     {L"전원 및 배터리 설정", L"Power and battery settings", L"電源とバッテリーの設定", L"电源和电池设置"},
-    {L"지금 설정, 고정한 앱, 앱 폴더, 위젯 배치를 백업 파일의 내용으로 바꾸고 One TaskBar를 다시 시작할까요?", L"Replace the current settings, pinned apps, app folders and widgets with those in the backup and restart One TaskBar?", L"現在の設定、ピン留めしたアプリ、アプリフォルダー、ウィジェットの配置をバックアップの内容に置き換えて One TaskBar を再起動しますか？", L"要用备份中的内容替换当前的设置、固定的应用、应用文件夹和小组件布局，并重新启动 One TaskBar 吗？"},
+    {L"지금 설정, 고정한 앱, 앱 폴더, 위젯 배치, 저장한 창 배치와 상용구를 백업 파일의 내용으로 바꾸고 One TaskBar를 다시 시작할까요?", L"Replace the current settings, pinned apps, app folders, widgets, window layouts and snippets with those in the backup and restart One TaskBar?", L"現在の設定、ピン留めしたアプリ、アプリフォルダー、ウィジェット、ウィンドウの配置、定型文をバックアップの内容に置き換えて One TaskBar を再起動しますか？", L"要用备份中的内容替换当前的设置、固定的应用、应用文件夹、小组件、窗口布局和短语，并重新启动 One TaskBar 吗？"},
     {L"자동 시작, 언어, 색 모드와 백업", L"Startup, language, color mode and backup", L"自動起動、言語、カラーモードとバックアップ", L"自动启动、语言、颜色模式和备份"},
     {L"중단", L"Stop", L"停止", L"停止"},
     {L"투명도", L"Opacity", L"不透明度", L"不透明度"},
@@ -766,6 +766,15 @@ extern const Word kNative[] = {
     {L"4시간", L"4 hours", L"4 時間", L"4 小时"},
     {L"끌 때까지", L"Until turned off", L"オフにするまで", L"直到关闭"},
     {L"화면에 메모로 붙이기", L"Keep on screen as a note", L"画面にメモとして貼る", L"作为便签置顶"},
+    {L"휴식 알림", L"Break reminder", L"休憩の通知", L"休息提醒"},
+    {L"오래 쓰면 쉬라고 알리기", L"Suggest a break after long use", L"長く使ったら休憩を知らせる", L"长时间使用后提醒休息"},
+    {L"30분마다", L"Every 30 minutes", L"30 分ごと", L"每 30 分钟"},
+    {L"50분마다", L"Every 50 minutes", L"50 分ごと", L"每 50 分钟"},
+    {L"90분마다", L"Every 90 minutes", L"90 分ごと", L"每 90 分钟"},
+    {L"쉬지 않고 쓴 시간을 재서 화면 아래에 잠깐 알립니다. 5분 동안 쓰지 않으면 처음부터 다시 재고, 전체 화면 앱을 쓰는 동안에는 기다립니다", L"Counts the time you use the PC without a break and tells you at the bottom of the screen. Five minutes away start it again; it waits while a full-screen app is in use", L"続けて使った時間を測り、画面の下で少しの間知らせます。5 分使わないと最初から測り直し、全画面アプリの使用中は待ちます", L"统计连续使用的时间，并在屏幕底部短暂提示。5 分钟未使用会重新计时，使用全屏应用时会等待"},
+    {L"배터리 알림", L"Battery alerts", L"バッテリーの通知", L"电池提醒"},
+    {L"충전되면 알리기", L"Tell when charged to", L"充電されたら知らせる", L"充到后提醒"},
+    {L"부족하면 알리기", L"Tell when down to", L"少なくなったら知らせる", L"电量低时提醒"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

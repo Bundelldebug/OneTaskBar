@@ -23,6 +23,8 @@
 #include "ui/Draw.h"
 #include "ui/GlassMenu.h"
 #include <atomic>
+#include <filesystem>
+#include <fstream>
 #include "launcher/QuickToggles.h"
 #include <algorithm>
 #include "search/WindowsIndex.h"
@@ -181,6 +183,26 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
         Pump(200);
         check(!IsWindow(paper_), "and is closed like a kept piece");
     }
+    otb_reminder_show(0, 50, rust::Lang());
+    Pump(450);
+    if (const HWND told = otb_tell_window()) check(SaveProbeWindow(told, DataFolder() + L"\\rest.png"), "picture rest");
+    else check(false, "a rest is suggested");
+    otb_reminder_show(2, 15, rust::Lang());
+    Pump(450);
+    if (const HWND told = otb_tell_window()) check(SaveProbeWindow(told, DataFolder() + L"\\battery.png"), "picture battery");
+    const std::wstring book = DataFolder() + L"\\check-notes.json";
+    std::ofstream(std::filesystem::path(book), std::ios::binary) << R"([{"id":7,"text":"kept","x":-90000,"y":200,"size":1.2,"alpha":0.9,"dark":true}])";
+    check(otb_notes_open(book.data(), book.size()) == 1, "a kept note is shown again");
+    Pump(400);
+    RECT back{};
+    const HWND kept = otb_pin_window();
+    check(kept && GetWindowRect(kept, &back) && MonitorFromRect(&back, MONITOR_DEFAULTTONULL), "on a screen that is there");
+    SetWindowPos(kept, nullptr, 300, 300, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SendMessageW(kept, WM_EXITSIZEMOVE, 0, 0);
+    check(Json::ReadFile(book).Items().size() == 1 && Json::ReadFile(book).Items()[0]["x"].Number(0) == 300, "its new place is kept");
+    SendMessageW(kept, WM_NCRBUTTONUP, 0, 0);
+    Pump(200);
+    check(!IsWindow(kept) && Json::ReadFile(book).Items().empty(), "and closed for good");
     otb_find_mouse(true);
     Pump(420);
     if (const HWND mark = otb_find_mouse_window()) check(SaveProbeWindow(mark, DataFolder() + L"\\find-mouse.png"), "picture find-mouse");
@@ -423,13 +445,17 @@ void FeatureChecks::Bar(auto& check, auto& capture) {
 void FeatureChecks::Backup(auto& check) {
     Json before, after;
     const std::wstring file = DataFolder() + L"\\check-backup.json";
+    const std::filesystem::path words = std::filesystem::path(DataFolder()) / L"snippets.json";
+    std::ofstream(words, std::ios::binary) << R"({"home":"Seoul"})";
     bool ok = data::Load(L"settings.json", before) && backup::Save(file);
+    std::ofstream(words, std::ios::binary) << "{}";
     Json changed = before;
     changed.Set("DockSpacing", Json::Of(3.0));
     changed.Set("GoogleTasksClientSecret", Json::Of(std::wstring(L"own")));
     ok = ok && data::Save(L"settings.json", changed) && backup::Restore(file) == backup::Result::kRestored && data::Load(L"settings.json", after);
     check(ok && after["DockSpacing"].Number(12) == before["DockSpacing"].Number(12) && after["GoogleTasksClientSecret"].String() == L"own",
           "a backup comes back, and this PC's own sign-in stays");
+    check(Json::ReadFile(words.wstring())["home"].String() == L"Seoul", "and the kept texts with it");
     check(backup::Restore(LegacyDataFolder() + L"\\settings.json") == backup::Result::kNotBackup, "another file is refused");
 }
 

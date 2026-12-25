@@ -2735,6 +2735,7 @@ void Dock::LoadDockOptions(auto& settings) {
         StartKey::SetCorners(corners);
         StartKey::SetLockKeys(settings["LockKeyNotice"].Bool(false));
         StartKey::SetFindMouse(settings["FindMouse"].Bool(false));
+        otb_reminders_set(settings["BreakReminder"].Number(0), settings["BatteryFullAlert"].Number(0), settings["BatteryLowAlert"].Number(0), rust::Lang());
         static const int kDark[] = {25, 45, 65};
         otb_dim_set(settings["DimOthers"].Bool(false) ? kDark[std::clamp(int(settings["DimOthersLevel"].Number(1)), 0, 2)] : 0);
     }

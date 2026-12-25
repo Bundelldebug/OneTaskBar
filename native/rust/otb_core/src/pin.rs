@@ -3,9 +3,11 @@
 
 use crate::ffi::string;
 use crate::files::aside;
+use crate::notes::{self, Note};
 use crate::pick::{beyond, inside, mix, paper, scale_at, Canvas};
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
@@ -13,7 +15,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION, IDC_SIZEALL, MSG, SW_SHOWNA, ULW_ALPHA, WM_CLOSE, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
+    TranslateMessage, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION, IDC_SIZEALL, MSG, SW_SHOWNA, ULW_ALPHA, WM_CLOSE, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
     WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -30,6 +32,7 @@ struct Pin {
     size: f32,
     alpha: f32,
     rest: i32, // of a wheel's small steps
+    note: Option<Note>, // kept in the file, as a note is
 }
 
 impl Pin {
@@ -70,6 +73,26 @@ impl Pin {
         let _ = unsafe { UpdateLayeredWindow(window, None, Some(&at), Some(&size), Some(canvas.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA) };
     }
 
+    /// Where and how a note is now.
+    fn remember(&mut self, window: HWND) {
+        let (size, alpha) = (self.size, self.alpha);
+        if let Some(note) = &mut self.note {
+            let mut at = RECT::default();
+            if unsafe { GetWindowRect(window, &mut at) }.is_ok() {
+                (note.x, note.y, note.size, note.alpha) = (at.left, at.top, size, alpha);
+                notes::put(note.clone());
+            }
+        }
+    }
+
+    /// The user is done with it.
+    fn leave(&mut self) {
+        if let Some(note) = self.note.take() {
+            notes::remove(note.id);
+        }
+        unsafe { PostQuitMessage(0) };
+    }
+
     /// About its middle, never too small to take hold of or larger than is of use.
     fn resized(&mut self, steps: i32) {
         let least = (48. / self.width.min(self.height) as f32).clamp(0.05, 1.);
@@ -100,9 +123,11 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             }
             let (width, height) = pin.shown();
             pin.show(window, POINT { x: (at.left + at.right - width) / 2, y: (at.top + at.bottom - height) / 2 });
+            pin.remember(window);
         }
-        WM_NCRBUTTONUP | WM_NCLBUTTONDBLCLK | WM_CLOSE => PostQuitMessage(0),
-        WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => PostQuitMessage(0),
+        WM_EXITSIZEMOVE => pin.remember(window),
+        WM_NCRBUTTONUP | WM_NCLBUTTONDBLCLK | WM_CLOSE => pin.leave(),
+        WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => pin.leave(),
         _ => return DefWindowProcW(window, message, w, l),
     }
     LRESULT(0)
@@ -131,12 +156,12 @@ fn live(mut pin: Box<Pin>, at: POINT) {
 }
 
 /// Shows `piece` where it was taken from. False when there are too many already.
-pub fn keep(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32) -> bool {
+pub fn keep(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32, note: Option<Note>) -> bool {
     if KEPT.fetch_add(1, Ordering::AcqRel) >= MOST {
         KEPT.fetch_sub(1, Ordering::AcqRel);
         return false;
     }
-    let pin = Box::new(Pin { piece, width, height, scale, size: 1., alpha: 1., rest: 0 });
+    let pin = Box::new(Pin { piece, width, height, scale, size: note.as_ref().map_or(1., |note| note.size), alpha: note.as_ref().map_or(1., |note| note.alpha), rest: 0, note });
     let started = aside("screen pin", move || {
         live(pin, POINT { x: at.x, y: at.y });
         KEPT.fetch_sub(1, Ordering::AcqRel);
@@ -155,12 +180,31 @@ pub fn keep(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32) -> 
 pub unsafe extern "C" fn otb_pin_text(text: *const u16, len: usize, dark: bool) -> bool {
     let mut near = POINT::default();
     let _ = GetCursorPos(&mut near);
-    let (scale, work) = scale_at(near);
-    let (plate, ink) = if dark { (0x232B36, 0xF4F6F9) } else { (0xFFF6D6, 0x2B2A22) };
-    let Some((piece, width, height)) = paper(&string(text, len), scale, plate, ink) else { return false };
-    let at = |wish: i32, size: i32, low: i32, high: i32| wish.min(high - size - 12).max(low + 12);
-    let place = POINT { x: at(near.x + 16, width, work.left, work.right), y: at(near.y + 16, height, work.top, work.bottom) };
-    keep(piece, width, height, place, scale)
+    let (text, scale, id) = (string(text, len), scale_at(near).0, SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |now| now.as_millis() as u64));
+    let gap = (16. * scale) as i32;
+    let Some(at) = show_note(Note { id, text: text.clone(), x: near.x + gap, y: near.y + gap, size: 1., alpha: 1., dark }) else { return false };
+    notes::put(Note { id, text, x: at.x, y: at.y, size: 1., alpha: 1., dark });
+    true
+}
+
+/// Shows a note where it was, or as near as the screens of today allow.
+fn show_note(mut note: Note) -> Option<POINT> {
+    let (scale, work) = scale_at(POINT { x: note.x, y: note.y });
+    let (plate, ink) = if note.dark { (0x232B36, 0xF4F6F9) } else { (0xFFF6D6, 0x2B2A22) };
+    let (piece, width, height) = paper(&note.text, scale, plate, ink)?;
+    let near = |wish: i32, size: i32, low: i32, high: i32| wish.min(high - (size as f32 * note.size) as i32 - 12).max(low + 12);
+    let at = POINT { x: near(note.x, width, work.left, work.right), y: near(note.y, height, work.top, work.bottom) };
+    (note.x, note.y) = (at.x, at.y);
+    keep(piece, width, height, at, scale, Some(note)).then_some(at)
+}
+
+/// Keeps the notes in this file and shows those it holds.
+///
+/// # Safety
+/// `path` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_notes_open(path: *const u16, len: usize) -> i32 {
+    notes::open(&string(path, len)).into_iter().filter_map(show_note).count() as i32
 }
 
 /// For the checks: the newest one's window, null without one.
@@ -174,7 +218,7 @@ mod tests {
     use super::*;
 
     fn pin(width: i32, height: i32) -> Pin {
-        Pin { piece: vec![0x336699; (width * height) as usize], width, height, scale: 1., size: 1., alpha: 1., rest: 0 }
+        Pin { piece: vec![0x336699; (width * height) as usize], width, height, scale: 1., size: 1., alpha: 1., rest: 0, note: None }
     }
 
     #[test]

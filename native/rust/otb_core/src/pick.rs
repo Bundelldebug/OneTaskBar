@@ -638,7 +638,7 @@ fn work(mode: i32, lang: i32, probe: bool) {
             let row = |y: i32| ((area.top + y) * pick.canvas.width + area.left) as usize;
             let piece: Vec<u32> = (0..height).flat_map(|y| pick.shot[row(y)..row(y) + width as usize].iter().map(|p| p & 0xFFFFFF)).collect();
             let at = POINT { x: area.left + pick.origin.x, y: area.top + pick.origin.y };
-            let kept = crate::pin::keep(piece, width, height, at, pick.scale);
+            let kept = crate::pin::keep(piece, width, height, at, pick.scale, None);
             let words = if kept {
                 say(lang, ["고정했습니다 · 오른쪽 클릭으로 닫기", "Kept on top · right-click to close", "固定しました · 右クリックで閉じる", "已置顶 · 右键单击关闭"])
             } else {

@@ -183,7 +183,7 @@ static std::wstring SaveBackup(SettingsWindow* window) {
 static std::wstring RestoreBackup(SettingsWindow* window, bool replace) {
     const std::wstring path = window ? PickBackup(window, false) : L"";
     if (path.empty()) return L"";
-    const std::wstring question = loc::T(L"지금 설정, 고정한 앱, 앱 폴더, 위젯 배치를 백업 파일의 내용으로 바꾸고 One TaskBar를 다시 시작할까요?");
+    const std::wstring question = loc::T(L"지금 설정, 고정한 앱, 앱 폴더, 위젯 배치, 저장한 창 배치와 상용구를 백업 파일의 내용으로 바꾸고 One TaskBar를 다시 시작할까요?");
     if (MessageBoxW(window->Handle(), question.c_str(), L"One TaskBar", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return L"";
     switch (backup::Restore(path)) {
     case backup::Result::kNotBackup: return L"One TaskBar 백업 파일이 아닙니다";
