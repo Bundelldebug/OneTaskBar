@@ -186,6 +186,8 @@ void SearchPanel::Rebuild() {
             if (windows.size() < 6 && searchtext::Matches(window.title + L" " + ProgramStem(window.executable), query)) windows.push_back(window);
         for (const auto& setting : SearchSettings())
             if (searchtext::Matches(setting.name + L" " + setting.keywords, query)) settings.push_back(&setting);
+        // "구글 드라이브" is an app here before it is a question for a site.
+        if (command.type == search::Command::Web && !apps.empty()) command = {};
     }
     if (changed) {
         // Files are looked for 260 ms after the question stops changing, on a worker thread.
@@ -532,6 +534,10 @@ const wchar_t* SearchPanel::AnswerTitle() const {
     case Command::Password: return L"새 비밀번호";
     case Command::Address: return L"이 PC의 IP 주소";
     case Command::Qr: return L"QR 코드";
+    case Command::Power: return L"전원 예약";
+    case Command::Web: return L"사이트에서 검색";
+    case Command::Chance: return L"뽑기";
+    case Command::Layout: return command.act ? L"창 배치 복원" : L"창 배치 저장";
     default: return L"집중";
     }
 }
@@ -544,6 +550,9 @@ const wchar_t* SearchPanel::AnswerHint() const {
     case Command::Pc: return L"Enter: 실행";
     case Command::Reminder: return L"Enter: 추가";
     case Command::Qr: return L"Enter: 그림 복사";
+    case Command::Power: return command.seconds > 0 ? L"Enter: 예약" : L"Enter: 실행";
+    case Command::Web: return L"Enter: 열기";
+    case Command::Layout: return command.act ? L"Enter: 복원" : L"Enter: 저장";
     default: return L"Enter: 결과 복사";
     }
 }
@@ -608,7 +617,7 @@ void SearchPanel::DrawEditChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F&
         return;
     }
     static const char* const tasks[] = {"lock", "moon", "power", "folder", "close"};
-    const char* glyph = command.type == search::Command::Pc ? tasks[command.task] : command.type == search::Command::Date ? "calendar" : command.type == search::Command::Reminder ? "notification" : command.type == search::Command::Password ? "lock" : command.type == search::Command::Address ? "network" : command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
+    const char* glyph = command.type == search::Command::Power ? "power" : command.type == search::Command::Web ? "internet" : command.type == search::Command::Chance ? "shuffle" : command.type == search::Command::Layout ? "window" : command.type == search::Command::Pc ? tasks[command.task] : command.type == search::Command::Date ? "calendar" : command.type == search::Command::Reminder ? "notification" : command.type == search::Command::Password ? "lock" : command.type == search::Command::Address ? "network" : command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
     const auto center = D2D1::Point2F(bounds.left + 26, (bounds.top + bounds.bottom) / 2);
     if (command.type == search::Command::Colour) {
         Com<ID2D1SolidColorBrush> swatch;
@@ -888,7 +897,8 @@ void SearchPanel::OpenResult(int id) {
             Launch([text] { shell::CopyText(text); }, query);
         } else if (chosen.type == search::Command::Qr) {
             Launch([text = chosen.copy] { otb_qr_copy(text.data(), text.size()); }, query);
-        } else if (chosen.type == search::Command::Date || chosen.type == search::Command::Colour || chosen.type == search::Command::Address) {
+        } else if (chosen.type == search::Command::Date || chosen.type == search::Command::Colour || chosen.type == search::Command::Address ||
+                   chosen.type == search::Command::Chance) {
             Launch([text = chosen.copy] { shell::CopyText(text); }, query);
         } else if (chosen.type == search::Command::Password) {
             Launch([text = chosen.copy] { shell::CopyText(text, true); }, query);
@@ -896,6 +906,19 @@ void SearchPanel::OpenResult(int id) {
             Launch([title = chosen.copy, due = chosen.due] {
                 if (!google_tasks::Add(title, due)) Log("search", "reminder not saved");
             }, query);
+        } else if (chosen.type == search::Command::Power) {
+            Launch([chosen] {
+                if (chosen.seconds > 0) activity::oriel::PlanPower(chosen.seconds, chosen.act);
+                else activity::oriel::CancelPower();
+            }, query);
+        } else if (chosen.type == search::Command::Web) {
+            Launch([page = chosen.copy] { shell::Open(page); }, query);
+        } else if (chosen.type == search::Command::Layout && !chosen.act) {
+            // Stays open and tells what was kept: nothing else would show that it worked.
+            search::RunLayout(chosen);
+            field.SetText(loc::Say(L"창 배치 복원", L"restore window layout", L"ウィンドウ配置を復元", L"恢复窗口布局") + (chosen.copy.empty() ? L"" : L" " + chosen.copy));
+        } else if (chosen.type == search::Command::Layout) {
+            Launch([chosen] { search::RunLayout(chosen); }, query);
         } else if (chosen.type == search::Command::Pc) {
             Launch([task = chosen.task] { otb_pc_task(task); }, query);
         } else if (chosen.type != search::Command::None) {

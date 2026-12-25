@@ -3,7 +3,7 @@
 
 use crate::dates::{self, Day};
 use crate::ffi::{say, string, OtbText};
-use crate::qr;
+use crate::{chance, layouts, power_plan, qr, sites};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
@@ -26,6 +26,13 @@ pub enum Kind {
     Password,
     Address,
     Qr,
+    /// `seconds` from now, `task` a power_plan::Act; 0 seconds call it off.
+    Power,
+    /// `copy` is the page.
+    Web,
+    Chance,
+    /// `task` a layouts::Task, `copy` its name; the C++ side asks layouts for the words.
+    Layout,
 }
 
 /// What Enter does and the card shows. `copy` is what is copied (the reminder's title, the QR code's text).
@@ -43,7 +50,7 @@ pub struct Answer {
 }
 
 /// One small letter for each letter, so that places in the text stay the same.
-fn lower(text: &str) -> String {
+pub fn lower(text: &str) -> String {
     text.chars()
         .map(|c| {
             let mut small = c.to_lowercase();
@@ -232,7 +239,7 @@ pub fn number(value: f64) -> String {
 // ---- lengths of time ----
 
 /// "1시간 30분", "90s", "10 min", "5": in seconds (a bare number is minutes).
-fn length(words: &str) -> Option<f64> {
+pub fn length(words: &str) -> Option<f64> {
     let mut rest = words.trim_start_matches(' ');
     let mut total = None;
     while !rest.is_empty() {
@@ -252,7 +259,7 @@ fn length(words: &str) -> Option<f64> {
     total
 }
 
-fn spoken(seconds: f64, lang: i32) -> String {
+pub fn spoken(seconds: f64, lang: i32) -> String {
     let s = (seconds + 0.5) as i64;
     let mut out = String::new();
     for (amount, unit) in [(s / 3600, ["시간 ", " h ", "時間 ", "小时 "]), (s % 3600 / 60, ["분 ", " min ", "分 ", "分钟 "])] {
@@ -543,6 +550,22 @@ fn pc_task(text: &str, lang: i32) -> Option<Answer> {
     Some(Answer { kind: Kind::Pc, task: task as i32, words: say(lang, SAID[task].1).into(), ..Default::default() })
 }
 
+/// A plan for later, the windows' places, or chance.
+fn later(text: &str, query: &str, lang: i32) -> Option<Answer> {
+    if power_plan::cancels(text) {
+        let words = say(lang, ["예약한 종료 취소", "Call off the planned shutdown", "予約したシャットダウンを取り消す", "取消已预约的关机"]).into();
+        return Some(Answer { kind: Kind::Power, words, ..Default::default() });
+    }
+    if let Some(plan) = power_plan::plan(text, power_plan::seconds_today(), lang, length, spoken) {
+        return Some(Answer { kind: Kind::Power, task: plan.act as i32, seconds: plan.seconds, words: plan.words, ..Default::default() });
+    }
+    if let Some((task, copy)) = layouts::asked(text, query) {
+        return Some(Answer { kind: Kind::Layout, task: task as i32, copy, ..Default::default() });
+    }
+    let words = chance::draw(text, tidy(query), lang)?;
+    Some(Answer { kind: Kind::Chance, copy: words.clone(), words, ..Default::default() })
+}
+
 pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
     // May be longer than the rest.
     if let Some(code) = qr_code(query) {
@@ -554,6 +577,7 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
         return Answer::default();
     }
     pc_task(text, lang)
+        .or_else(|| later(text, query, lang))
         .or_else(|| session(text, lang))
         .or_else(|| reminder(query, today))
         .or_else(|| colour(text))
@@ -561,6 +585,7 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
         .or_else(|| address(text))
         .or_else(|| convert(text))
         .or_else(|| dates::answer(text, today, lang).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
+        .or_else(|| sites::look(query, lower, lang).map(|(words, copy)| Answer { kind: Kind::Web, words, copy, ..Default::default() }))
         .or_else(|| {
             let value = Calc::run(&normalized(text)?)?;
             Some(Answer { kind: Kind::Sum, value, words: format!("= {}", number(value)), ..Default::default() })
@@ -569,10 +594,13 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
 }
 
 /// Shown while nothing is typed, in the four languages.
-pub const EXAMPLES: [[&str; 4]; 8] = [
+pub const EXAMPLES: [[&str; 4]; 11] = [
     ["도쿄 시간", "time in tokyo", "東京 時間", "东京 时间"],
     ["30평", "100 km/h", "100 km/h", "100 km/h"],
     ["타이머 10분", "timer 10 min", "timer 10 min", "timer 10 min"],
+    ["30분 뒤 종료", "shut down in 30 min", "シャットダウン 23:30", "关机 23:30"],
+    ["유튜브 고양이", "youtube cats", "youtube 猫", "youtube 猫"],
+    ["창 배치 저장", "save window layout", "ウィンドウ配置を保存", "保存窗口布局"],
     ["100일 후", "100 days later", "100日後", "100天后"],
     ["비밀번호 16", "password 16", "パスワード 16", "密码 16"],
     ["qr https://example.com", "qr https://example.com", "qr https://example.com", "qr https://example.com"],

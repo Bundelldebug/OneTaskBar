@@ -38,6 +38,12 @@ inline std::function<void()> openStash;
 // Starts a countdown of `seconds` (focus: a focus session), replacing a running one.
 void StartCountdown(double seconds, bool focus);
 void StopCountdown();
+// Shuts down, restarts, sleeps, locks or turns the screen off (RustFeatures.h, power_plan.rs) in `seconds`; beside a
+// running countdown. Calling it off also stops a shutdown Windows gives notice of.
+void PlanPower(double seconds, int act);
+void CancelPower();
+// The plan's rest; 0 without one.
+double PowerLeft();
 
 // Finds a code in a notification's words ("인증번호 482913", "Your code is 482 913"); empty when there is none.
 std::wstring FindCode(const std::wstring& title, const std::wstring& body);

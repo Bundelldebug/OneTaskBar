@@ -9,6 +9,7 @@
 
 #include "core/Json.h"
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 #include "shell/Pins.h"
 
 namespace otb::activity::oriel {
@@ -18,6 +19,7 @@ namespace {
 constexpr double kCodeLife = 180;
 // A finished countdown says so for this long.
 constexpr double kDoneLife = 30;
+constexpr wchar_t kPowerKey[] = L"oriel:power";
 
 struct Code {
     std::wstring key, code, app;
@@ -33,6 +35,13 @@ struct Countdown {
     double total = 0, left = 0;  // seconds; `left` while paused
     ULONGLONG endAt = 0, doneAt = 0;
 } countdown;
+
+struct PowerPlan {
+    bool active = false;
+    int act = 0;
+    double total = 0;
+    ULONGLONG endAt = 0;
+} plan;
 
 std::vector<std::wstring> stash;
 bool stashLoaded = false;
@@ -83,7 +92,7 @@ std::wstring Clock(double seconds) {
 }
 
 bool Live() {
-    if (countdown.active || countdown.done) return true;
+    if (countdown.active || countdown.done || plan.active) return true;
     return !codes.empty();
 }
 
@@ -110,6 +119,13 @@ void Tick() {
         MessageBeep(MB_ICONASTERISK);
     }
     if (countdown.done && Seconds(countdown.doneAt, now) >= kDoneLife) countdown.done = false;
+    if (plan.active && now >= plan.endAt) {
+        plan.active = false;
+        // Long past its time the PC was asleep: its user is back and does not expect it any more.
+        const bool late = now - plan.endAt > 60000, probe = GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) > 0;
+        Log("power", late ? "plan dropped, the PC slept through it" : probe ? "plan due (isolated)" : "plan due");
+        if (!late && !probe) otb_power_run(plan.act, rust::Lang());
+    }
     Pace();
     NotifyChanged();
 }
@@ -253,6 +269,21 @@ std::vector<Item> Items() {
     }
     Item timer;
     if (CurrentCountdown(timer)) items.push_back(std::move(timer));
+    if (plan.active) {
+        Item item;
+        item.kind = Kind::Countdown;
+        item.running = true;
+        item.key = kPowerKey;
+        item.title = rust::Take(otb_power_title(plan.act, rust::Lang()));
+        item.seconds = PowerLeft();
+        item.total = plan.total;
+        item.detail = Clock(item.seconds);
+        item.progress = 1 - item.seconds / std::max(1.0, plan.total);
+        item.label = L"power";
+        item.symbol = "power";
+        item.accent = 0xE5534B;
+        items.push_back(std::move(item));
+    }
     return items;
 }
 
@@ -270,6 +301,7 @@ bool Open(const Item& item) {
         if (openStash) openStash();
         return true;
     }
+    if (item.key == kPowerKey) return true;  // only called off, never paused
     if (item.kind == Kind::Countdown) {
         if (countdown.done) {
             countdown.done = false;
@@ -292,6 +324,9 @@ bool Dismiss(const Item& item) {
         codes.erase(std::remove_if(codes.begin(), codes.end(), [&](const Code& code) { return code.key == item.key; }), codes.end());
     } else if (item.kind == Kind::Stash) {
         StashClear();
+        return true;
+    } else if (item.key == kPowerKey) {
+        CancelPower();
         return true;
     } else if (item.kind == Kind::Countdown) {
         StopCountdown();
@@ -358,6 +393,27 @@ void StopCountdown() {
     Pace();
     NotifyChanged();
 }
+
+void PlanPower(double seconds, int act) {
+    plan = PowerPlan{true, act, std::clamp(seconds, 1.0, 24.0 * 3600), 0};
+    plan.endAt = GetTickCount64() + ULONGLONG(plan.total * 1000);
+    Log("power", "planned act " + std::to_string(act) + " in " + std::to_string(int(plan.total)) + " s");
+    Pace();
+    NotifyChanged();
+}
+
+void CancelPower() {
+    if (!plan.active) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) otb_power_cancel();
+        return;
+    }
+    plan = {};
+    Log("power", "plan called off");
+    Pace();
+    NotifyChanged();
+}
+
+double PowerLeft() { return plan.active ? Seconds(GetTickCount64(), plan.endAt) : 0; }
 
 void Probe(bool show) {
     codes.clear();

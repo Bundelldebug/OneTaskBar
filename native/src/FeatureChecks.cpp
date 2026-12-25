@@ -6,11 +6,13 @@
 #include <functional>
 
 #include "PanelProbe.h"
+#include "activity/OrielActivities.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "core/RustFeatures.h"
 #include "custom/ClipboardPanel.h"
 #include "desktop/CityClock.h"
+#include "dock/LiveActivityDrop.h"
 #include "dock/WindowPreview.h"
 #include "gfx/FrameClock.h"
 #include "launcher/CalendarPanel.h"
@@ -61,7 +63,8 @@ void FeatureChecks::Answers(auto& check, auto& capture) {
     SearchPanel search;
     const std::pair<const wchar_t*, const wchar_t*> asked[] = {
         {L"", L"search-empty"}, {L"30평", L"search-unit"}, {L"도쿄 시간", L"search-city"}, {L"100일 후", L"search-date"}, {L"#1F7558", L"search-colour"},
-        {L"qr https://example.com", L"search-qr"}, {L"비밀번호 20", L"search-password"}, {L"잠금", L"search-pc"}, {L"할 일 내일 우유 사기", L"search-reminder"}};
+        {L"qr https://example.com", L"search-qr"}, {L"비밀번호 20", L"search-password"}, {L"잠금", L"search-pc"}, {L"할 일 내일 우유 사기", L"search-reminder"},
+        {L"30분 뒤 종료", L"search-power"}, {L"유튜브 고양이", L"search-web"}, {L"뽑기 치킨, 피자, 족발", L"search-chance"}, {L"창 배치 복원", L"search-layout-none"}};
     for (const auto& [text, name] : asked) {
         search.OpenWith(text);
         capture(search.Handle(), name);
@@ -71,6 +74,64 @@ void FeatureChecks::Answers(auto& check, auto& capture) {
     search.OpenWith(L"보고서");
     check(search.FoundWindows() == 2, "open windows are found by their titles");
     capture(search.Handle(), L"search-windows");
+    search.HideNow();
+}
+
+// A plan is made, called off and falls due without the PC being touched; windows' places are kept, and only this
+// check's own window is moved.
+void FeatureChecks::Plans(auto& check, auto& capture) {
+    using namespace activity;
+    const auto find = [] {
+        for (const auto& item : oriel::Items())
+            if (item.key == L"oriel:power") return item;
+        return Item{};
+    };
+    oriel::StartCountdown(600, false);
+    oriel::PlanPower(1800, 0);
+    const Item planned = find();
+    Item timer;
+    check(planned.seconds > 1795 && !planned.title.empty() && oriel::CurrentCountdown(timer) && timer.total == 600, "a planned shutdown counts down beside a timer");
+    {
+        LiveActivityDrop card;
+        card.Show(planned, 700);
+        capture(card.Handle(), L"power-card");
+        card.HideNow();
+        Item paused;
+        oriel::CurrentCountdown(paused);
+        oriel::Open(paused);
+        oriel::CurrentCountdown(paused);
+        LiveActivityDrop second;
+        second.Show(paused, 700);
+        capture(second.Handle(), L"timer-card");
+        second.HideNow();
+    }
+    oriel::Open(planned);
+    check(oriel::PowerLeft() > 1790, "a press does not pause it");
+    oriel::Dismiss(planned);
+    check(oriel::PowerLeft() == 0 && find().key.empty() && oriel::CurrentCountdown(timer), "closing its card calls it off and leaves the timer");
+    oriel::StopCountdown();
+    oriel::PlanPower(1, 3);
+    Pump(2600);
+    check(oriel::PowerLeft() == 0 && find().key.empty(), "it is over when its time has come");
+
+    const HWND window = Own(L"창 배치", 80);
+    const int32_t place[4] = {200, 140, 700, 520};
+    RECT now{};
+    otb_layout_probe(&window, 1, place);
+    GetWindowRect(window, &now);
+    check(now.left == 200 && now.top == 140 && now.right == 700 && now.bottom == 520, "a window goes back to its place");
+    ShowWindow(window, SW_MAXIMIZE);
+    otb_layout_probe(&window, 1, place);
+    GetWindowRect(window, &now);
+    check(!IsZoomed(window) && now.left == 200 && now.right == 700, "also a maximized one");
+    DestroyWindow(window);
+
+    SearchPanel search;
+    search.OpenWith(L"창 배치 저장 업무");
+    check(search.command.type == search::Command::Layout && search.command.copy == L"업무", "a layout can have a name");
+    search.OpenResult(search.navigation.front());
+    check(search.query == L"창 배치 복원 업무" && search.command.answer.find(L"업무") != std::wstring::npos && search.command.act == 1, "saving tells what was kept");
+    capture(search.Handle(), L"search-layout");
     search.HideNow();
 }
 
@@ -234,6 +295,7 @@ bool FeatureChecks::Run(std::string& report) {
     {
         const auto ground = Ground();
         Answers(check, capture);
+        Plans(check, capture);
         Clipboard(check, capture);
         Calendar(capture);
         Stash(check, capture);

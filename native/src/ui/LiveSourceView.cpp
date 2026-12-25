@@ -112,6 +112,13 @@ void CollectActions(const activity::Item& item, std::vector<ActionButton>& butto
         buttons.push_back({Action::Close, "close", L"집중 종료", false, true});
         return;
     }
+    if (item.kind == K::Countdown) {
+        // Says what a press does: pause a timer, or call off what was planned.
+        const bool plan = item.label == L"power";
+        if (!plan && item.seconds > 0) buttons.push_back({Action::Open, item.running ? "pause" : "play", item.running ? L"일시정지" : L"계속", false, false, true});
+        buttons.push_back({Action::Close, "close", plan ? L"예약 취소" : item.seconds > 0 ? L"취소" : L"숨기기", false, plan});
+        return;
+    }
     if (auto open = OpenAction(item.kind))
         buttons.push_back(*open);
     else if (custom::CanKeepLive(item.kind))
@@ -186,7 +193,7 @@ void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D
     const UINT accentHex = Accent(item);
     Icon(context, item, D2D1::RectF(box.left + 15, box.top + 15, box.left + 49, box.top + 49));
     // Category/status pill badge at top-right.
-    const std::wstring tag = loc::T(StatusTag(item.kind));
+    const std::wstring tag = loc::T(item.kind == activity::Kind::Countdown && !item.running && item.seconds > 0 ? L"일시정지" : StatusTag(item.kind));
     const float tagW = std::min(110.f, draw::TextWidth(tag, 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 16.f);
     const D2D1_RECT_F tagBox = D2D1::RectF(box.right - 14.f - tagW, box.top + 14.f, box.right - 14.f, box.top + 32.f);
     DrawStatusTag(context, tag, tagBox, accentHex, ink);

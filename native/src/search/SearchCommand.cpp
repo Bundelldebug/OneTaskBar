@@ -4,9 +4,12 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/Log.h"
 #include "core/RustFeatures.h"
 
 namespace otb::search {
+
+static std::wstring LayoutFile() { return DataFolder() + L"\\window-layouts.json"; }
 
 Command ParseCommand(const std::wstring& query) {
     const OtbAnswer made = otb_answer(query.data(), query.size(), rust::Lang());
@@ -14,13 +17,24 @@ Command ParseCommand(const std::wstring& query) {
     command.type = Command::Type(made.kind);
     command.unit = made.conversion != 0;
     command.task = Command::Task(made.task);
+    command.act = made.task;
     command.colour = made.colour;
     command.value = made.value;
     command.seconds = made.seconds;
     command.copy = rust::Take(made.copy);
     command.due = rust::Take(made.due);
     command.answer = rust::Take(made.words);
+    if (command.type == Command::Layout) {
+        const auto file = LayoutFile();
+        command.answer = rust::Take(otb_layout_words(file.data(), file.size(), command.copy.data(), command.copy.size(), command.act, rust::Lang()));
+    }
     return command;
+}
+
+void RunLayout(const Command& command) {
+    const auto file = LayoutFile();
+    if (command.act) otb_layout_restore(file.data(), file.size(), command.copy.data(), command.copy.size());
+    else Log("search", "window layout: " + std::to_string(otb_layout_save(file.data(), file.size(), command.copy.data(), command.copy.size())) + " windows");
 }
 
 std::wstring FormatNumber(double value) { return rust::Take(otb_answer_number(value)); }

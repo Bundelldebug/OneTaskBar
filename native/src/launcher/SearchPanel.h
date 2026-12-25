@@ -84,6 +84,7 @@ private:
     RECT companionSlot{};
     float ViewHeight() const;
     friend struct ReferenceUiChecks;
+    friend struct FeatureChecks;
     void Content(ID2D1DeviceContext* context) override;
     D2D1_RECT_F fieldBox{};
     bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {

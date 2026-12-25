@@ -28,6 +28,17 @@ OtbAnswer otb_answer(const wchar_t* query, size_t len, int32_t lang);
 OtbText otb_answer_number(double value);
 OtbText otb_answer_example(size_t index, int32_t lang);
 
+// src/power_plan.rs: an act (0 shut down, 1 restart, 2 sleep, 3 lock, 4 screen off) done later
+void otb_power_run(int32_t act, int32_t lang);
+void otb_power_cancel();
+OtbText otb_power_title(int32_t act, int32_t lang);
+
+// src/layouts.rs: where the windows are, kept under names in the file `path` (task: 0 save, 1 restore)
+OtbText otb_layout_words(const wchar_t* path, size_t path_len, const wchar_t* name, size_t name_len, int32_t task, int32_t lang);
+int32_t otb_layout_save(const wchar_t* path, size_t path_len, const wchar_t* name, size_t name_len);
+void otb_layout_restore(const wchar_t* path, size_t path_len, const wchar_t* name, size_t name_len);
+void otb_layout_probe(const HWND* windows, size_t count, const int32_t* rects);
+
 // src/qr.rs
 int32_t otb_qr_make(const wchar_t* text, size_t len, uint8_t* out, size_t room);
 bool otb_qr_copy(const wchar_t* text, size_t len);

@@ -4,6 +4,7 @@
 #include "dock/Dock.h"
 #include "shell/SamsungSelect.h"
 #include "launcher/AppMenu.h"
+#include "search/SearchCommand.h"
 #include "search/SettingsCatalog.h"
 #include "shell/Takeover.h"
 #include "dock/DexLayout.h"
@@ -2344,6 +2345,8 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 bool Dock::OpenStartMenu() {
     // The Start button's own menu: the app's settings, and (as the taskbar) a way back to Windows' taskbar.
     std::vector<GlassMenuItem> entries = {{1, L"One TaskBar 설정", "home"}};
+    entries.push_back({3, L"창 배치 저장", "window"});
+    entries.push_back({4, L"창 배치 복원", "window"});
     if (replace) entries.push_back({2, L"윈도우 작업표시줄 복구", "window"});
     POINT at;
     input::PointerPosition(&at);
@@ -2352,6 +2355,10 @@ bool Dock::OpenStartMenu() {
     menuOpen = false;
     if (choice == 1) {
         if (openAppSettings) openAppSettings();
+    } else if (choice == 3 || choice == 4) {
+        search::Command layout;
+        layout.act = choice - 3;
+        search::RunLayout(layout);
     } else if (choice == 2) {
         const int answer = MessageBoxW(nullptr,
                                        loc::Say(L"Windows 작업표시줄을 되돌리고 One TaskBar를 종료할까요?", L"Bring back the Windows taskbar and quit One TaskBar?",

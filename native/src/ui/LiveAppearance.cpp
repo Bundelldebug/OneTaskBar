@@ -27,7 +27,7 @@ void PrepareClock(ID2D1DeviceContext* context) {
 }  // namespace
 
 UINT Accent(const activity::Item& item) {
-    if (item.notice) return item.accent;
+    if (item.notice || (item.kind == activity::Kind::Countdown && item.label == L"power")) return item.accent;
     if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) return 0x625DE0;
     if (!item.icon.empty()) {
         const auto found = iconColours.find(item.icon);

@@ -14,22 +14,29 @@ namespace otb::search {
 //   password: "비밀번호 16", "random password", "password 20"
 //   address: "내 ip", "my ip"
 //   qr:     "qr https://example.com", "큐알 안녕하세요"
+//   power:  "30분 뒤 종료", "오후 11시에 절전", "종료 취소"
+//   web:    "유튜브 고양이", "지도 강남역", "번역 hello"
+//   chance: "주사위", "동전", "뽑기 치킨, 피자", "랜덤 1-100", "로또"
+//   layout: "창 배치 저장", "창 배치 복원 업무"
 //   focus:  "집중", "집중 25", "focus 50"
 struct Command {
-    enum Type { None, Sum, Timer, Focus, Pc, Date, Reminder, Colour, Password, Address, Qr };
+    enum Type { None, Sum, Timer, Focus, Pc, Date, Reminder, Colour, Password, Address, Qr, Power, Web, Chance, Layout };
     enum Task { Lock, Sleep, ScreenOff, RecycleBin, EmptyBin };
+    int act = 0;          // Power: what to do after `seconds` (none: call it off); Layout: 0 save, 1 restore
     Type type = None;
     double value = 0;     // Sum: the result
     bool unit = false;    // Sum: a conversion
     Task task = Lock;     // Pc: what to do
     double seconds = 0;   // Timer / Focus: the length
     int colour = -1;      // Colour: 0xRRGGBB
-    std::wstring copy;    // Date, Colour and Address: what Enter copies; Qr: its text; Reminder: its title
+    std::wstring copy;    // Date, Colour and Address: what Enter copies; Qr: its text; Reminder: its title; Web: the page; Layout: its name
     std::wstring due;     // Reminder: YYYY-MM-DD or empty
     std::wstring answer;  // what the card shows ("= 43.2", "10분 타이머 시작")
 };
 
 Command ParseCommand(const std::wstring& query);
+// Keeps where the windows are, or puts them back.
+void RunLayout(const Command& command);
 // Example `index` in the user's language, shown while nothing is typed; empty past the last one.
 std::wstring Example(size_t index);
 // The number as the card shows it: up to 10 significant digits, grouped thousands, no trailing zeros.

@@ -246,7 +246,7 @@ pub extern "C" fn otb_window_set_topmost(window: Window, on: bool, below: Window
 // ---- ending an app ----
 
 /// The process behind a window: a packaged app's own, not the frame it is shown in. 0 when it is not known.
-fn app_process(window: HWND) -> u32 {
+pub fn app_process(window: HWND) -> u32 {
     let mut process = 0;
     unsafe {
         let mut name = [0u16; 64];
