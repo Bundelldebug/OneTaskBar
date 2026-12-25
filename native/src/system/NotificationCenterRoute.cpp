@@ -216,8 +216,9 @@ bool Open(const Entry& entry, bool press) {
     for (int i = 0; i < 40 && !invoked && GetTickCount64() - began < 2500; ++i) {
         OpenNotificationRoot(entry, press, automation, known, center, opened, invoked, mask, began, again);
     }
-    // Pressed: close what was opened here. A missing or ambiguous entry stays for the user in the Windows centre.
-    if (opened && invoked) {
+    // Pressed, or only looked up: close what was opened here. A missing or ambiguous entry that was to be pressed stays
+    // for the user in the Windows centre.
+    if (opened && (invoked || !press)) {
         Sleep(120);
         if (center && GetAncestor(GetForegroundWindow(), GA_ROOT) == center) shell::WindowsKey('N');
         Sleep(250);  // its closing animation stays unseen

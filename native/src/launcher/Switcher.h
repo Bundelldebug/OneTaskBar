@@ -26,7 +26,7 @@ public:
     WindowSwitcher& operator=(const WindowSwitcher&) = delete;
 
     void Cycle(bool reverse);
-    void Navigate(int key);  // arrows, Home, End
+    void Navigate(int key);  // arrows, Home, End; Delete closes the chosen window
     void Finish(bool commit);
     // Typing while Alt is held (Oriel's Alt+Tab): the cards narrow to the windows whose app name or title match.
     void Type(wchar_t character);
@@ -45,6 +45,7 @@ public:
 
 private:
     friend class ActivationChecks;
+    friend struct FeatureChecks;
     struct Tile {
         HTHUMBNAIL thumbnail = nullptr;
         D2D1_RECT_F card{}, image{};
@@ -63,6 +64,9 @@ private:
     std::wstring NameOf(const AppWindow& window) const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     int HitTile(float x, float y) const;
+    static D2D1_RECT_F CloseKey(const Tile& tile);
+    int HitClose(float x, float y) const;  // the close key of the chosen card, with its index
+    void CloseWindowAt(int index);
     // Oriel's Alt+Tab (its video, frame by frame): the strip narrows or widens to the cards that match instead of
     // jumping, and the chosen card's frame slides from card to card.
     void PlaceStrip();
@@ -76,6 +80,8 @@ private:
     std::vector<AppWindow> all, items;  // every window, and those matching `query`
     std::wstring query;
     std::vector<Tile> tiles;
+    std::vector<HWND> closing;  // asked to close: once is enough
+    bool overClose = false;
     std::vector<CatalogApp> catalog;
     HWND origin = nullptr;
     HHOOK outside = nullptr;

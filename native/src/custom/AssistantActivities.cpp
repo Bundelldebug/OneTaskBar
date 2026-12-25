@@ -1,5 +1,6 @@
 #include "custom/WorkActivities.h"
 #include "custom/AssistantPolicy.h"
+#include "system/AutomationClient.h"
 
 #include <algorithm>
 #include <array>
@@ -144,6 +145,9 @@ bool Answering(IUIAutomation* automation, HWND window, bool agent, Desktop deskt
         cache->AddProperty(UIA_HelpTextPropertyId);
         cache->AddProperty(UIA_ClassNamePropertyId);
     }
+    // Every name and id HasAnsweringButton goes by has one of these in it.
+    if (desktop == Desktop::None)
+        if (auto stops = ButtonsNaming(automation, {L"stop", L"cancel", L"중지", L"중단", L"취소", L"停止"}, {L"stop", L"cancel"})) buttons = std::move(stops);
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return false;
     return HasAnsweringButton(automation, desktop, found);
 }

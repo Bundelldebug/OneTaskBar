@@ -6,9 +6,11 @@
 #include <algorithm>
 
 #include "activity/OrielActivities.h"
+#include "core/RustFeatures.h"
 #include "shell/Icons.h"
 #include "ui/Draw.h"
 #include "ui/FileDrop.h"
+#include "ui/GlassMenu.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
 #include "ui/Material.h"
@@ -46,6 +48,7 @@ void StashPanel::Read() {
     for (const auto& path : paths) {
         Row row;
         row.path = path;
+        row.facts = rust::Take(otb_stash_words(path.data(), path.size(), rust::Lang(), &row.missing));
         row.box = D2D1::RectF(kPad - 4, y, width - kPad + 4, y + kRow);
         row.remove = D2D1::RectF(row.box.right - 38, y + 6, row.box.right - 6, y + kRow - 6);
         rows.push_back(row);
@@ -135,11 +138,12 @@ void StashPanel::Render() {
             if (auto* icon = Icons::Get(context, row.path, int(28 * scale + .5f), row.path, false))
                 context->DrawBitmap(icon, D2D1::RectF(row.box.left + 10, middle - 14, row.box.left + 38, middle + 14), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             else glyphs::Draw(context, "folder", White(.8f), D2D1::Point2F(row.box.left + 24, middle), 16);
-            draw::Label(context, Leaf(row.path), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                        D2D1::RectF(row.box.left + 48, row.box.top + 4, row.remove.left - 4, middle + 2), White(), false);
+            draw::VerbatimLabel(context, Leaf(row.path), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                                D2D1::RectF(row.box.left + 48, row.box.top + 4, row.remove.left - 4, middle + 2), White());
             std::wstring folder = row.path.substr(0, row.path.size() - Leaf(row.path).size());
-            draw::Label(context, folder, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                        D2D1::RectF(row.box.left + 48, middle + 1, row.remove.left - 4, row.box.bottom - 4), White(.5f), false);
+            draw::VerbatimLabel(context, row.facts.empty() ? folder : row.facts + L"  ·  " + folder, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                                D2D1::RectF(row.box.left + 48, middle + 1, row.remove.left - 4, row.box.bottom - 4),
+                                row.missing ? D2D1::ColorF(0xFF8A90, .95f) : White(.5f));
             if (int(i) == hover) glyphs::Draw(context, "close", White(.75f), D2D1::Point2F((row.remove.left + row.remove.right) / 2, middle), 12);
         }
     });
@@ -156,6 +160,40 @@ int StashPanel::Hit(float x, float y, bool& onRemove) const {
         }
     }
     return -1;
+}
+
+void StashPanel::Menu(int index) {
+    enum { kOpen = 1, kFolder, kCopy, kCopyAll, kPath, kTake };
+    const Row row = rows[size_t(index)];
+    std::vector<GlassMenuItem> items;
+    if (!row.missing) items = {{kOpen, L"열기", "window"}, {kFolder, L"파일 위치 열기", "folder"}, {kCopy, L"파일 복사", "clipboard"}};
+    std::vector<std::wstring> present;
+    for (const auto& each : rows)
+        if (!each.missing) present.push_back(each.path);
+    if (present.size() > 1) items.push_back({kCopyAll, L"파일 모두 복사", "clipboard"});
+    items.push_back({kPath, L"경로 복사", "clipboard"});
+    items.push_back({});
+    items.push_back({kTake, L"보관함에서 빼기", "close"});
+    POINT at;
+    GetCursorPos(&at);
+    const int choice = glass_menu::Run(items, at);
+    if (!choice) return;
+    if (choice == kTake) {
+        activity::oriel::StashRemove(row.path);
+        Read();
+        if (rows.empty()) {
+            Hide();
+        } else {
+            Place();
+            Render();
+        }
+        return;
+    }
+    Hide();
+    if (choice == kOpen) shell::Open(row.path);
+    else if (choice == kFolder) shell::ShowInFolder(row.path);
+    else if (choice == kPath) shell::CopyText(row.path);
+    else file_drop::CopyFiles(choice == kCopy ? std::vector<std::wstring>{row.path} : present);
 }
 
 bool StashPanel::InvokeStashAction(const float& x, const float& y) {
@@ -235,6 +273,12 @@ bool StashPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_LBUTTONUP: {
         return InvokeStashAction(x, y);
     }
+    case WM_RBUTTONUP: {
+        bool onRemove = false;
+        const int at = Hit(x, y, onRemove);
+        if (at >= 0 && pressed < 0) Menu(at);
+        return true;
+    }
     case WM_KEYDOWN:
         if (w == VK_ESCAPE) Hide();
         return true;
@@ -253,7 +297,8 @@ LRESULT CALLBACK StashPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN)) {
         RECT box;
         GetWindowRect(hooked->surface.Handle(), &box);
-        if (!PtInRect(&box, reinterpret_cast<MSLLHOOKSTRUCT*>(l)->pt)) PostMessageW(hooked->surface.Handle(), WM_APP + 1, 0, 0);
+        const POINT at = reinterpret_cast<MSLLHOOKSTRUCT*>(l)->pt;
+        if (!PtInRect(&box, at) && !glass_menu::Contains(at)) PostMessageW(hooked->surface.Handle(), WM_APP + 1, 0, 0);
     }
     return CallNextHookEx(nullptr, code, w, l);
 }

@@ -10,6 +10,7 @@
 
 #include "core/Com.h"
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 
 namespace otb::file_drop {
 namespace {
@@ -47,8 +48,8 @@ std::vector<std::wstring> Paths(IDataObject* data) {
 
 class Target : public IDropTarget {
 public:
-    Target(std::function<void(const std::vector<std::wstring>&)> dropped, std::function<void(bool)> hovering)
-        : dropped(std::move(dropped)), hovering(std::move(hovering)) {}
+    Target(std::function<void(const std::vector<std::wstring>&)> dropped, std::function<void(bool)> hovering, std::function<bool(POINT)> over)
+        : dropped(std::move(dropped)), hovering(std::move(hovering)), over(std::move(over)) {}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
         if (id == IID_IUnknown || id == IID_IDropTarget) {
             *out = static_cast<IDropTarget*>(this);
@@ -64,15 +65,15 @@ public:
         if (!left) delete this;
         return left;
     }
-    HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD, POINTL, DWORD* effect) override {
+    HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD, POINTL at, DWORD* effect) override {
         FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
         files = data && data->QueryGetData(&format) == S_OK;
-        *effect = files ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+        *effect = Accepts(at) ? DROPEFFECT_LINK : DROPEFFECT_NONE;
         if (files && hovering) hovering(true);
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL, DWORD* effect) override {
-        *effect = files ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL at, DWORD* effect) override {
+        *effect = Accepts(at) ? DROPEFFECT_LINK : DROPEFFECT_NONE;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DragLeave() override {
@@ -80,9 +81,10 @@ public:
         files = false;
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD, POINTL, DWORD* effect) override {
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD, POINTL at, DWORD* effect) override {
+        const bool here = Accepts(at);
         if (files && hovering) hovering(false);
-        const auto paths = Paths(data);
+        const auto paths = here ? Paths(data) : std::vector<std::wstring>{};
         *effect = paths.empty() ? DROPEFFECT_NONE : DROPEFFECT_LINK;
         files = false;
         if (!paths.empty() && dropped) dropped(paths);
@@ -93,7 +95,9 @@ private:
     std::atomic<ULONG> references{1};
     std::function<void(const std::vector<std::wstring>&)> dropped;
     std::function<void(bool)> hovering;
+    std::function<bool(POINT)> over;
     bool files = false;
+    bool Accepts(POINTL at) const { return files && (!over || over(POINT{at.x, at.y})); }
 };
 
 class Source : public IDropSource {
@@ -128,13 +132,19 @@ std::map<HWND, bool> registered;
 
 }  // namespace
 
-void Accept(HWND window, std::function<void(const std::vector<std::wstring>&)> dropped, std::function<void(bool)> hovering) {
+void Accept(HWND window, std::function<void(const std::vector<std::wstring>&)> dropped, std::function<void(bool)> hovering,
+            std::function<bool(POINT)> over) {
     if (!window || !OleReady() || registered.count(window)) return;
-    auto* target = new Target(std::move(dropped), std::move(hovering));
+    auto* target = new Target(std::move(dropped), std::move(hovering), std::move(over));
     const HRESULT hr = RegisterDragDrop(window, target);
     target->Release();  // the registration holds it
     if (SUCCEEDED(hr)) registered[window] = true;
     else Log("drop", "RegisterDragDrop failed hr=" + std::to_string(hr));
+}
+
+bool CopyFiles(const std::vector<std::wstring>& paths) {
+    const std::wstring all = rust::Joined(paths);
+    return otb_copy_files(all.data(), all.size());
 }
 
 void Forget(HWND window) {

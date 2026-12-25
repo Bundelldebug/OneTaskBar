@@ -26,7 +26,7 @@ bool Complete(const std::wstring& id);
 bool CompleteAt(int index);
 
 // Opens a clean native dialog to add a new reminder title (and optional YYYY-MM-DD due date).
-bool PromptAdd(HWND owner);
+bool PromptAdd(HWND owner, const std::wstring& dueIso = L"");
 
 // Google Tasks OAuth 2.0 PKCE loopback & REST sync API.
 bool Connected();

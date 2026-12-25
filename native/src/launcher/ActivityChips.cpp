@@ -1528,7 +1528,25 @@ void ActivityChips::PaintExpandedChip(auto& local, auto& ground, auto& light, au
     PaintRevealedActions(light, context, item, expansion, box, alpha, atNow, reveal, icon, lastIndex, firstKey);
 }
 
-void ActivityChips::Paint() {
+// While an assistant answers only the bar along its chip's lower edge moves: that strip is drawn, not the whole row.
+void ActivityChips::PaintLoadingBars() {
+    const double now = FrameClock::Paced();
+    bool still = !chips.empty() && leaving.empty() && open < 0 && grow <= 0 && !FrameClock::Instance().Running(&copyAt) && (foldAt < 0 || now - foldAt > .8);
+    D2D1_RECT_F strip{1e6f, 1e6f, 0, 0};
+    for (size_t i = 0; still && i < chips.size() && i < items.size(); ++i) {
+        if (items[i].kind == activity::Kind::PrismOverride) still = false;
+        const auto motion = motions.find(Identity(items[i]));
+        if (motion != motions.end() && (motion->second.appear < 1 || now - motion->second.appearTime < 1)) still = false;
+        if (!live_view::LoadingBar(items[i])) continue;
+        const Box box = Drawn(i);
+        const float left = box.x - host.x, bottom = box.y - host.y + box.h;
+        strip = D2D1::RectF(std::min(strip.left, left + 14), std::min(strip.top, bottom - 5), std::max(strip.right, left + box.w - 14), std::max(strip.bottom, bottom - .5f));
+    }
+    if (still && strip.right > strip.left) Paint(&strip);
+    else Paint();
+}
+
+void ActivityChips::Paint(const D2D1_RECT_F* part) {
     if (chips.empty() && leaving.empty()) return;
     spots.clear();
     auto local = [this](const Box& box) { return D2D1::RectF(box.x - host.x, box.y - host.y, box.x - host.x + box.w, box.y - host.y + box.h); };
@@ -1543,7 +1561,7 @@ void ActivityChips::Paint() {
         input.right = std::max(input.right, box.right);
         input.bottom = std::max(input.bottom, box.bottom);
     };
-    surface->Draw([&](ID2D1DeviceContext* context) {
+    const auto picture = [&](ID2D1DeviceContext* context) {
         // One chip: `full` its whole place, `box` what is drawn of it now; `slot` its index, or -1 for one leaving.
         auto drawChip = [&](const activity::Item& item, D2D1_RECT_F box, float fullRight, float alpha, double since, int slot) {
             DrawChipFace(ground, light, fluid, context, item, box, fullRight, alpha, since, slot);
@@ -1556,7 +1574,12 @@ void ActivityChips::Paint() {
         } foldOrb{[&] { DrawFoldingOrb(local, fluid, now, context); }};
         DrawRestingChips(local, now, join, drawChip);
         PaintExpandedChip(local, ground, light, fluid, join, context, drawChip);
-    });
+    };
+    if (part) {
+        surface->DrawPart(*part, picture);
+        return;
+    }
+    surface->Draw(picture);
     surface->SetInputArea(input);
     bool scrolling = open >= 0 && !folding && (cardTitle.Moving() || cardDetail.Moving());
     UpdateCardScrolling(scrolling);
@@ -2203,8 +2226,10 @@ std::optional<bool> ActivityChips::HandleChipTimer(UINT& message, WPARAM& wParam
         // The expansion spring already paints every frame. Once settled the
         // open loading bar still needs frames between 500 ms activity ticks.
         if (shown && (wParam == 7 || (wParam == kDiscTimer && !cardScrolling)) &&
-            !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime))
-            Paint();
+            !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime)) {
+            if (wParam == kDiscTimer) PaintLoadingBars();
+            else Paint();
+        }
         if (wParam == 3) {
             KillTimer(surface->Handle(), 3);
             if (shown) Paint();

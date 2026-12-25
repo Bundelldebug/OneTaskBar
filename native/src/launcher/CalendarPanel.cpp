@@ -1,4 +1,8 @@
 #include "launcher/CalendarPanel.h"
+#include "core/RustFeatures.h"
+#include "desktop/Holidays.h"
+#include "system/GoogleTasks.h"
+#include "ui/GlassMenu.h"
 #include "ui/Loc.h"
 #include "dock/TopBar.h"
 #include "ui/DockLook.h"
@@ -10,6 +14,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/TouchInput.h"
 
 namespace otb {
 
@@ -31,6 +36,9 @@ int Weekday(int year, int month, int day) {
     if (month < 3) year -= 1;
     return (year + year / 4 - year / 100 + year / 400 + t[month - 1] + day) % 7;
 }
+
+int Key(const SYSTEMTIME& day) { return day.wYear * 10000 + day.wMonth * 100 + day.wDay; }
+OtbDay DayOf(const SYSTEMTIME& day) { return {day.wYear, day.wMonth, day.wDay}; }
 
 bool Same(const SYSTEMTIME& a, int year, int month, int day) { return a.wYear == year && a.wMonth == month && a.wDay == day; }
 
@@ -109,6 +117,75 @@ void CalendarPanel::Load() {
     surface.SetDockGlass(IsOwnedStatusFace());
     GetLocalTime(&today);
     shown = selected = today;
+    due.clear();
+    for (const auto& reminder : google_tasks::List()) {
+        int year = 0, month = 0, day = 0;
+        if (swscanf(reminder.dueIso.c_str(), L"%4d-%2d-%2d", &year, &month, &day) == 3) due[year * 10000 + month * 100 + day].push_back(reminder.title);
+    }
+}
+
+SYSTEMTIME CalendarPanel::DateAt(int index) const {
+    int year = shown.wYear, month = shown.wMonth, day = index - Weekday(year, month, 1) + 1;
+    if (day < 1) {
+        if (--month == 0) month = 12, --year;
+        day += DaysIn(year, month);
+    } else if (day > DaysIn(year, month)) {
+        day -= DaysIn(year, month);
+        if (++month > 12) month = 1, ++year;
+    }
+    return SYSTEMTIME{WORD(year), WORD(month), WORD(Weekday(year, month, day)), WORD(day)};
+}
+
+const std::wstring& CalendarPanel::HolidayOn(const SYSTEMTIME& day) {
+    static const std::wstring none;
+    auto year = holidays.find(day.wYear);
+    if (year == holidays.end()) year = holidays.emplace(day.wYear, HolidaysFor(day.wYear)).first;
+    const auto found = year->second.find(Key(day));
+    return found == year->second.end() ? none : found->second;
+}
+
+const std::vector<std::wstring>* CalendarPanel::DueOn(const SYSTEMTIME& day) const {
+    const auto found = due.find(Key(day));
+    return found == due.end() ? nullptr : &found->second;
+}
+
+void CalendarPanel::Context(int id) {
+    if (id < kDays || id >= kDays + 42) return;
+    enum { kRemind = 1, kCopy };
+    const SYSTEMTIME day = DateAt(id - kDays);
+    POINT at;
+    input::PointerPosition(&at);
+    const int choice = glass_menu::Run({{kRemind, L"이 날에 리마인더 추가", "notification"}, {kCopy, L"날짜 복사", "clipboard"}}, at);
+    if (choice == kCopy) {
+        shell::CopyText(loc::Date(day, L"yyyy년 M월 d일 dddd"));
+        Close();
+    } else if (choice == kRemind) {
+        wchar_t iso[16];
+        swprintf(iso, 16, L"%04d-%02d-%02d", day.wYear, day.wMonth, day.wDay);
+        HideNow();
+        google_tasks::PromptAdd(nullptr, iso);
+    }
+}
+
+void CalendarPanel::Walk(int days) {
+    const OtbDay to = otb_day_walk(DayOf(selected), days);
+    shown = selected = SYSTEMTIME{WORD(to.year), WORD(to.month), WORD(Weekday(to.year, to.month, to.day)), WORD(to.day)};
+    ResetPresses();
+    Render();
+}
+
+bool CalendarPanel::Extra(UINT message, WPARAM w, LPARAM, LRESULT&) {
+    if (message != WM_KEYDOWN) return false;
+    switch (w) {
+    case VK_LEFT: Walk(-1); return true;
+    case VK_RIGHT: Walk(1); return true;
+    case VK_UP: Walk(-7); return true;
+    case VK_DOWN: Walk(7); return true;
+    case VK_PRIOR: Move(-1); return true;
+    case VK_NEXT: Move(1); return true;
+    case VK_HOME: Pressed(kToday); return true;
+    default: return false;
+    }
 }
 
 D2D1_POINT_2F CalendarPanel::Position(float w, float h, float, float, const D2D1_RECT_F& work) {
@@ -152,7 +229,7 @@ void CalendarPanel::Move(int months) {
 }
 
 void CalendarPanel::DrawCalendarCell(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, int& day, bool& isToday, bool& chosen,
-    bool& current, int& column, D2D1_RECT_F& cell) {
+    bool& current, bool red, bool marked, D2D1_RECT_F& cell) {
     // the today and chosen marks are true circles, not ovals.
     float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2);
     float cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
@@ -164,34 +241,47 @@ void CalendarPanel::DrawCalendarCell(ID2D1DeviceContext*& context, D2D1_COLOR_F&
     } else if (chosen) {
         material::Card(context, round, r);
     }
-    D2D1_COLOR_F color = isToday ? Argb(0xFF, 0xF4, 0xF8, 0xF5) : column == 0 ? Argb(0xFF, 0xE6, 0x6B, 0x71) : ink;
+    D2D1_COLOR_F color = isToday ? Argb(0xFF, 0xF4, 0xF8, 0xF5) : red ? Argb(0xFF, 0xE6, 0x6B, 0x71) : ink;
     if (!current) color.a *= .35f;
     Label(context, std::to_wstring(day), 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, cell, color, false);
+    if (!marked) return;
+    // Something is due that day.
+    Com<ID2D1SolidColorBrush> dot;
+    D2D1_COLOR_F mark = isToday ? color : Argb(0xFF, 0x5C, 0x96, 0xFF);
+    if (!current) mark.a *= .45f;
+    context->CreateSolidColorBrush(mark, dot.Put());
+    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy + r - 5), 2, 2), dot.Get());
+}
+
+// "크리스마스 · 7일 후" and, under it, what is due.
+void CalendarPanel::DrawChosenDay(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& soft) {
+    const std::wstring& holiday = HolidayOn(selected);
+    const std::wstring name = holiday.empty() ? loc::Date(selected, L"M월 d일 dddd") : loc::Date(selected, L"M월 d일") + L" " + loc::T(holiday.substr(0, holiday.find(L" · ")));
+    const float middle = (box.top + box.bottom) / 2;
+    const auto* things = DueOn(selected);
+    const auto first = things ? D2D1::RectF(box.left, box.top, box.right, middle) : box;
+    draw::VerbatimLabel(context, name + L"  ·  " + rust::Take(otb_day_summary(DayOf(selected), DayOf(today), rust::Lang())), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, first, ink);
+    if (!things) return;
+    Com<ID2D1SolidColorBrush> dot;
+    context->CreateSolidColorBrush(Argb(0xFF, 0x5C, 0x96, 0xFF), dot.Put());
+    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(box.left + 3, (middle + box.bottom) / 2), 2.5f, 2.5f), dot.Get());
+    const std::wstring more = things->size() > 1 ? L"+" + std::to_wstring(things->size() - 1) : L"";
+    const float tail = more.empty() ? 0 : 28;
+    draw::VerbatimLabel(context, things->front(), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 12, middle, box.right - tail, box.bottom), soft);
+    draw::VerbatimLabel(context, more, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(box.right - tail, middle, box.right, box.bottom), soft);
 }
 
 void CalendarPanel::DrawCalendarGrid(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink, float& top,
     float& right, float& left, D2D1_RECT_F& todayKey) {
     // Seven rows of seven: the names (12, muted), then the days (13; buttons 2 apart, radius 18).
-    float gridTop = top + 54, gridBottom = todayKey.top - 10, cellW = (right - left) / 7, cellH = (gridBottom - gridTop) / 7;
+    float gridTop = top + 54, gridBottom = todayKey.top - 54, cellW = (right - left) / 7, cellH = (gridBottom - gridTop) / 7;
     const wchar_t* names[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
     for (int c = 0; c < 7; ++c)
         Label(context, names[c], 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left + c * cellW, gridTop, left + (c + 1) * cellW, gridTop + cellH), soft, false);
-    int lead = Weekday(shown.wYear, shown.wMonth, 1);
-    int prevMonth = shown.wMonth == 1 ? 12 : shown.wMonth - 1, prevYear = shown.wMonth == 1 ? shown.wYear - 1 : shown.wYear;
-    int nextMonth = shown.wMonth == 12 ? 1 : shown.wMonth + 1, nextYear = shown.wMonth == 12 ? shown.wYear + 1 : shown.wYear;
-    int count = DaysIn(shown.wYear, shown.wMonth), before = DaysIn(prevYear, prevMonth);
     todayCell = D2D1_RECT_F{};
     for (int i = 0; i < 42; ++i) {
-        int year = shown.wYear, month = shown.wMonth, day = i - lead + 1;
-        if (day < 1) {
-            year = prevYear;
-            month = prevMonth;
-            day += before;
-        } else if (day > count) {
-            year = nextYear;
-            month = nextMonth;
-            day -= count;
-        }
+        const SYSTEMTIME date = DateAt(i);
+        int year = date.wYear, month = date.wMonth, day = date.wDay;
         bool current = month == shown.wMonth, isToday = Same(today, year, month, day), chosen = Same(selected, year, month, day);
         int column = i % 7, row = i / 7 + 1;
         D2D1_RECT_F cell = D2D1::RectF(left + column * cellW + 2, gridTop + row * cellH + 2, left + (column + 1) * cellW - 2, gridTop + (row + 1) * cellH - 2);
@@ -199,8 +289,9 @@ void CalendarPanel::DrawCalendarGrid(ID2D1DeviceContext*& context, D2D1_COLOR_F&
             float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2), cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
             todayCell = D2D1::RectF(cx - r, cy - r, cx + r, cy + r);
         }
+        const bool red = column == 0 || !HolidayOn(date).empty(), marked = DueOn(date) != nullptr;
         Press(context, kDays + i, cell, [&] {
-            DrawCalendarCell(context, ink, day, isToday, chosen, current, column, cell);
+            DrawCalendarCell(context, ink, day, isToday, chosen, current, red, marked, cell);
         });
     }
 }
@@ -234,6 +325,7 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
     }, 17);
     });
     RevealRow(context, 2, [&] {
+        DrawChosenDay(context, D2D1::RectF(left + 6, todayKey.top - 48, right - 6, todayKey.top - 8), ink, soft);
         DrawCalendarGrid(context, soft, ink, top, right, left, todayKey);
     });
 }

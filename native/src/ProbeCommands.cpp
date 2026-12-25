@@ -49,6 +49,7 @@
 #include "system/SoftwareUpdate.h"
 #include "system/WallpaperPreset.h"
 #include "search/SettingsCatalog.h"
+#include "FeatureChecks.h"
 #include "PanelProbe.h"
 #include "launcher/AppMenu.h"
 #include "launcher/AppDrawer.h"
@@ -1146,6 +1147,21 @@ int ProbeStartupCheck() {
     return logon::Validate(true) ? 0 : 1;
 }
 
+// --features-test: what the app does beyond its first version's features (FeatureChecks.h).
+int ProbeFeatures() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER", nullptr, 0)) return 2;
+    RoInitialize(RO_INIT_SINGLETHREADED);
+    Graphics::Instance().Create();
+    wc::Compositor::Instance().Create();
+    std::string report;
+    const bool passed = FeatureChecks::Run(report);
+    Icons::Clear();
+    wc::Compositor::Instance().Release();
+    Graphics::Instance().Release();
+    std::ofstream((std::filesystem::path(DataFolder()) / L"native-features-test.txt"), std::ios::binary) << report;
+    return passed ? 0 : 1;
+}
+
 // --start-key-test: the Windows key's sequences, played without sending or reading a key.
 int ProbeStartKeys() {
     std::string report;
@@ -1174,6 +1190,7 @@ std::optional<int> ProbeWindowsAndServices(const std::wstring& arguments) {
     if (arguments.find(L"--island-order-test") != std::wstring::npos) return ProbeIslandOrder();
     if (arguments.find(L"--island-test") != std::wstring::npos) return ProbeIsland();
     if (arguments.find(L"--band-test") != std::wstring::npos) return ProbeBand();
+    if (arguments.find(L"--features-test") != std::wstring::npos) return ProbeFeatures();
     if (arguments.find(L"--start-key-test") != std::wstring::npos) return ProbeStartKeys();
     if (arguments.find(L"--drop-test") != std::wstring::npos) return ProbeDrop();
     if (arguments.find(L"--widgets-test") != std::wstring::npos) return ProbeWidgets();

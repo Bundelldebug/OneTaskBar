@@ -22,8 +22,10 @@ public:
     bool Visible() const { return surface.Visible(); }
 
 private:
+    friend struct FeatureChecks;
     struct Row {
-        std::wstring path;
+        std::wstring path, facts;  // facts: its size, or what else it is
+        bool missing = false;
         D2D1_RECT_F box{}, remove{};
     };
     void Read();
@@ -42,6 +44,7 @@ private:
     bool dropping = false;
     HHOOK outside = nullptr;
 
+    void Menu(int index);
     bool InvokeStashAction(const float& x, const float& y);
     bool MoveStashFile(LPARAM& lParam, const float& scale, const float& x, const float& y);
 };

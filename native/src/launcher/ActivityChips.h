@@ -139,7 +139,9 @@ private:
     Box CardBox() const { return CardBox(open); }
     Box CardBox(int index) const;
     Box Drawn(size_t index) const;
-    void Paint();
+    // `part`: only that piece of the picture is drawn again.
+    void Paint(const D2D1_RECT_F* part = nullptr);
+    void PaintLoadingBars();
     // one drawing at the end of the frame for all its springs (placing the window first if any asked).
     void FrameDraw(bool place);
     bool framePlace = false;

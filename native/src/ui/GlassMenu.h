@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,8 @@ struct GlassMenuItem {
 
 namespace glass_menu {
 int Run(const std::vector<GlassMenuItem>& items, POINT at);
+// The keys on a menu of its own; `shown` may take a picture of it.
+bool CheckKeys(const std::function<void(HWND)>& shown);
 // True while a menu shows and `point` (screen pixels) is on it (LauncherPanel's outside test).
 bool Contains(POINT point);
 // Dismisses a showing menu (Run returns 0); for --panel-probe, which cannot press keys.

@@ -82,6 +82,8 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
     case kKeyMessage:
         if (wParam == StartKey::kTaskView) {
             if (taskViewKey) taskViewKey();
+        } else if (wParam == StartKey::kDockApp) {
+            if (dockKey) dockKey(int(lParam & 0xFF), (lParam & 0x100) != 0);
         } else if (wParam >= StartKey::kSwitchCycle) {
             if (switchKey) switchKey(int(wParam), int(lParam));
         } else if (startKey) {

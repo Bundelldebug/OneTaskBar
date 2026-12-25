@@ -208,7 +208,7 @@ static std::vector<FoundFile> AddMatchingFile(auto& cancelled, auto& result, std
     return result;
 }
 
-std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool>& cancelled) {
+static std::vector<FoundFile> Matches(const std::wstring& raw, const std::atomic<bool>& cancelled) {
     std::vector<FoundFile> result;
     std::wstring query = Trim(raw);
     if (query.empty() || query.size() > 120) return result;
@@ -232,6 +232,13 @@ std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool
         if (!result.empty()) return result;
     }
     return AddMatchingFile(cancelled, result, query, home);
+}
+
+std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool>& cancelled) {
+    auto found = Matches(raw, cancelled);
+    for (FoundFile& file : found)
+        if (!cancelled) file.facts = otb_file_facts(file.path.data(), file.path.size());
+    return found;
 }
 
 bool LooksLikeSite(const std::wstring& raw) {

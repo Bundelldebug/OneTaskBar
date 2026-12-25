@@ -10,6 +10,9 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 
+#include <map>
+#include <mutex>
+
 #include "core/Background.h"
 #include "core/Com.h"
 #include "core/Log.h"
@@ -201,7 +204,20 @@ static void LaunchResolvedApp(const std::wstring& appId, const std::wstring& tar
     const std::function<void(bool)>& completed) {
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     DWORD error = 0;
-    bool started = Start(file, L"", error);
+    // An entry the shell refused once is started by its program at once from then on.
+    static std::mutex gate;
+    static std::map<std::wstring, std::pair<std::wstring, std::wstring>> direct;
+    std::pair<std::wstring, std::wstring> known;
+    {
+        std::lock_guard lock(gate);
+        if (auto at = direct.find(file); at != direct.end()) known = at->second;
+    }
+    bool started = !known.first.empty() && Start(known.first, known.second, error);
+    if (!known.first.empty() && !started) {
+        std::lock_guard lock(gate);
+        direct.erase(file);
+    }
+    if (!started) started = Start(file, L"", error);
     // refused (an app kept in another account's folder is out of reach for the shell's own start):
     // the program its entry or shortcut points at is started directly, with this app's rights.
     if (!started) {
@@ -212,6 +228,10 @@ static void LaunchResolvedApp(const std::wstring& appId, const std::wstring& tar
         DWORD again = 0;
         if (!program.empty() && Start(program, arguments, again)) {
             started = true;
+            {
+                std::lock_guard lock(gate);
+                direct[file] = {program, arguments};
+            }
             Log("launch", "started " + Narrow(program) + " directly");
         } else if (!program.empty()) {
             error = again ? again : error;

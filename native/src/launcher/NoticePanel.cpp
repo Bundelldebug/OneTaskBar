@@ -18,6 +18,7 @@
 #include "ui/Glyphs.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Material.h"
+#include "ui/TouchInput.h"
 #include "custom/Look.h"
 #include "custom/SeenStore.h"
 #include "custom/LiveSources.h"
@@ -555,11 +556,33 @@ void NoticePanel::Menu(int id) {
     std::vector<UINT32> targets = Targets(id);
     if (targets.empty()) return;
     const wchar_t* label = id < kItems && targets.size() > 1 ? L"이 앱의 알림 모두 지우기" : L"삭제";
+    const std::wstring text = TextOf(targets);  // the list may change while the menu is open
+    std::vector<GlassMenuItem> entries;
+    if (!text.empty()) entries.push_back({2, L"내용 복사", "clipboard"});
+    entries.push_back({3, L"Windows 알림 설정", "settings"});
+    entries.push_back({});
+    entries.push_back({1, label, "close"});
     POINT at;
-    GetCursorPos(&at);
-    int choice = glass_menu::Run({{1, label}}, at);
+    input::PointerPosition(&at);
+    int choice = glass_menu::Run(entries, at);
+    if (choice == 2) shell::CopyText(text);
+    if (choice == 3) {
+        Close();
+        shell::Open(L"ms-settings:notifications");
+    }
     if (choice != 1) return;
     for (UINT32 target : targets) feed->Remove(target);
+}
+
+std::wstring NoticePanel::TextOf(const std::vector<UINT32>& targets) const {
+    std::wstring text;
+    for (const auto& item : notices.items) {
+        if (std::find(targets.begin(), targets.end(), item.id) == targets.end()) continue;
+        std::wstring one = item.title;
+        if (!item.body.empty()) one += (one.empty() ? L"" : L"\r\n") + item.body;
+        if (!one.empty()) text += (text.empty() ? L"" : L"\r\n\r\n") + one;
+    }
+    return text;
 }
 
 std::vector<UINT32> NoticePanel::Targets(int id) {

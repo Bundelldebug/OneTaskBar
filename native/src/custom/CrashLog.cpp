@@ -129,7 +129,8 @@ void InstallCrashLog() {
     // Elevated starts get no package identity (no Windows notifications): worth seeing in the log.
     AccountState account = ReadAccount();
     if (account.elevated) AskForDumps();
-    if (account.elevated)
+    // The helper always runs that way, and shares this log.
+    if (account.elevated && std::wstring(GetCommandLineW()).find(L"--admin-helper") == std::wstring::npos)
         Log("app", std::string("running elevated (administrator): Windows notifications need a normal start; ") +
                        (account.fullOnly ? "no limited token (" : "limited token exists (") + (account.builtIn ? "built-in Administrator, " : "") +
                        "EnableLUA=" + std::to_string(account.enableLua) + ", FilterAdministratorToken=" + std::to_string(account.filterAdmin) + ")");

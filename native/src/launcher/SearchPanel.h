@@ -1,4 +1,5 @@
 #pragma once
+#include "shell/AppWindows.h"
 #include "search/SearchCommand.h"
 #include <atomic>
 #include <functional>
@@ -34,10 +35,30 @@ public:
     std::function<RECT()> sourceBounds;
     // Actual compact slot in screen pixels. Empty when the optional companion band is hidden.
     std::function<RECT()> companionBounds;
+    // The checks: these instead of the PC's own windows.
+    void ProbeWindows(std::vector<AppWindow> sample) {
+        open = std::move(sample);
+        Rebuild();
+    }
+    void ProbeFiles(std::vector<FoundFile> sample) {
+        KillTimer(surface.Handle(), 78);  // the file search must not replace them
+        if (fileCancel) *fileCancel = true;
+        ++fileGeneration;
+        files = std::move(sample);
+        filesReady = layoutDirty = true;
+        Render();
+        ResizeToResults();
+    }
+    size_t FoundWindows() const { return windows.size(); }
     static bool CheckCompanionPalette(std::string& report, const std::wstring& folder);
 
 private:
-    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard, kClearRecent, kAnswer };
+    std::vector<uint8_t> qr;  // the answer's code, a byte for each cell; empty for another answer
+    int qrSide = 0;
+    void DrawQr(ID2D1DeviceContext* context, const D2D1_RECT_F& box) const;
+    const wchar_t* AnswerTitle() const;
+    const wchar_t* AnswerHint() const;
+    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kWindow, kPicture, kText, kSeparator, kCard, kClearRecent, kAnswer, kTry };
     struct Item {
         Kind kind;
         int id;  // hit-test id; 0 for decoration
@@ -106,6 +127,7 @@ private:
     SearchHistory history;
     std::vector<const CatalogApp*> apps;
     std::vector<const SearchSetting*> settings;
+    std::vector<AppWindow> open, windows;  // every window when the panel opened, and those the question matches
     std::vector<FoundFile> files;
     bool filesReady = false, filesFailed = false;
     std::wstring query;
@@ -141,6 +163,11 @@ private:
         float& radius);
     void DrawSearchField(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink,
         D2D1_COLOR_F& soft, const float& fieldHeight, float& fieldTop, D2D1_RECT_F& box, auto& brush);
+    void MarkMatch(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& line, const D2D1_COLOR_F& ink) const;
+    void DrawOpenWindow(ID2D1DeviceContext* context, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& soft, float scale, const Item& item, const D2D1_RECT_F& bounds);
+    // The right-click menu of a found file or window.
+    void FileMenu(const FoundFile& file);
+    void WindowMenu(const AppWindow& window);
     void DrawWindowItem(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& scale,
         auto& item, D2D1_RECT_F& bounds, auto& highlight);
     void DrawReferenceEdge(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink, float& scale,

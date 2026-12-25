@@ -8,6 +8,7 @@
 #include <cstring>
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
+#include "ui/Loc.h"
 #include "ui/Material.h"
 #include "ui/Style.h"
 #include "ui/Text.h"
@@ -19,13 +20,15 @@ D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
 
 // PillSlider.DrawValueNumber: the level at the right end of a horizontal slider, dark where the fill covers it.
-void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D1_RECT_F& filled, int value, D2D1_COLOR_F base, const SliderTone* tone = nullptr) {
+void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D1_RECT_F& filled, int value, D2D1_COLOR_F base, const SliderTone* tone = nullptr, bool silent = false) {
     if (!style::ValueNumbers()) return;
     float h = rect.bottom - rect.top, size = std::clamp(h * .25f, 10.f, 16.f);
-    std::wstring label = std::to_wstring(std::clamp(value, 0, 100));
+    // Without sound the bar says so instead of "0".
+    std::wstring label = silent ? loc::Say(L"음소거", L"Muted", L"消音", L"静音") : std::to_wstring(std::clamp(value, 0, 100));
     float half = size * .31f * label.size();
+    if (silent) half = draw::TextWidth(label, size, DWRITE_FONT_WEIGHT_SEMI_BOLD) / 2;
     float cx = rect.right - std::max(h * .34f, half + 9), cy = rect.top + h / 2;
-    D2D1_RECT_F box = D2D1::RectF(cx - 24, rect.top, cx + 24, cy * 2 - rect.top);
+    D2D1_RECT_F box = D2D1::RectF(cx - std::max(24.f, half + 2), rect.top, cx + std::max(24.f, half + 2), cy * 2 - rect.top);
     auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(base, brush.Put());
@@ -111,7 +114,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
             context->PopLayer();
         }
     }
-    if (allowNumber && !vertical) ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, tone ? tone->ink : glass ? material::Text() : ControlWhite(), tone);
+    if (allowNumber && !vertical) ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, tone ? tone->ink : glass ? material::Text() : ControlWhite(), tone, glyph && !strcmp(glyph, "mute"));
     context->PopLayer();
 }
 
@@ -133,7 +136,7 @@ void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int
     float fillRadius = std::min(filled.right - filled.left, filled.bottom - filled.top) / 2;
     brush->SetColor(ControlWhite());
     if (p > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
-    ValueNumber(context, rect, p > 0 ? filled : D2D1::RectF(), value, ControlWhite());
+    ValueNumber(context, rect, p > 0 ? filled : D2D1::RectF(), value, ControlWhite(), nullptr, glyph && !strcmp(glyph, "mute"));
     if (!glyph) return;
     D2D1_POINT_2F centre = D2D1::Point2F(rect.left + h / 2, rect.top + h / 2);
     auto mark = [&](const D2D1_COLOR_F& ink) {

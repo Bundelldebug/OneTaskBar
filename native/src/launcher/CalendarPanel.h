@@ -1,15 +1,20 @@
 #pragma once
 #include <windows.h>
 
+#include <map>
+#include <string>
+#include <vector>
+
 #include "launcher/LauncherPanel.h"
 
 namespace otb {
 class TopBar;
 
-// The calendar (C# CalendarWindow, non-Dex): a 346 x 370 glass panel left of the panel whose clock opened it (the
+// The calendar (C# CalendarWindow, non-Dex): a 346 x 414 glass panel left of the panel whose clock opened it (the
 // notification centre or quick settings), its tops level: "yyyy년 M월" (19 semibold) with previous / next keys, the
 // weekday names and six weeks of days (today on #3478FD, the chosen day on the card face, Sundays red, other months
-// faded), and "오늘" at the bottom.
+// faded), what the
+// chosen day is and what is due on it, and "오늘" at the bottom.
 class CalendarPanel : public LauncherPanel {
 public:
     CalendarPanel();
@@ -17,6 +22,13 @@ public:
     std::function<TopBar*()> clockOwner;
     void RetireClock() { if(IsOwnedStatusFace())HideNow(); }
     static bool CheckTopOrigin(std::string& report);
+    // The checks: `day` chosen while it is `now`, with what is due on which day (yyyymmdd).
+    void ProbeDay(const SYSTEMTIME& day, const SYSTEMTIME& now, std::map<int, std::vector<std::wstring>> sample) {
+        selected = shown = day;
+        today = now;
+        due = std::move(sample);
+        Render();
+    }
     // ShellController.ToggleCalendar: opens beside `anchor` (its window), or closes when it is open.
     void ToggleBeside(HWND anchor, bool fromUpperStatus=false);
     // Under the top bar's clock at the left.
@@ -35,7 +47,7 @@ private:
     D2D1_COLOR_F clockInk{};
 
     void Load() override;
-    D2D1_SIZE_F Preferred() override { return D2D1::SizeF(346, 370); }
+    D2D1_SIZE_F Preferred() override { return D2D1::SizeF(346, 414); }
     bool Mirrors() const override { return false; }
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;
@@ -47,6 +59,18 @@ private:
     }
     void Pressed(int id) override;
     void Move(int months);
+    // The date in cell `index` of the 42 shown.
+    SYSTEMTIME DateAt(int index) const;
+    // The day's public holiday (Holidays.h), or empty. A year is read once.
+    const std::wstring& HolidayOn(const SYSTEMTIME& day);
+    const std::vector<std::wstring>* DueOn(const SYSTEMTIME& day) const;
+    void DrawChosenDay(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& soft);
+    void Context(int id) override;
+    // Arrows walk the days, Page Up and Down the months, Home comes back to today.
+    bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
+    void Walk(int days);
+    std::map<int, std::map<int, std::wstring>> holidays;
+    std::map<int, std::vector<std::wstring>> due;  // the reminders with a date, read when the panel opens
 
     RECT anchor{};
     bool upperStatusAnchor=false;
@@ -59,7 +83,7 @@ private:
     static void CaptureSettledCalendar(auto& check, auto& calendar, int& broadcasts, RECT& projected, auto& ownsPixels,
         auto& calendarImage, auto& clockImage, RECT& end, RECT& actual, RECT& crop);
     void DrawCalendarCell(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, int& day, bool& isToday, bool& chosen,
-        bool& current, int& column, D2D1_RECT_F& cell);
+        bool& current, bool red, bool marked, D2D1_RECT_F& cell);
     void DrawCalendarGrid(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink, float& top, float& right,
         float& left, D2D1_RECT_F& todayKey);
     static void CheckCalendarOrigin(auto& check, auto& settings, auto& bar, auto& calendar, int& requested);

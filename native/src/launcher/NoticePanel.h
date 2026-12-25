@@ -98,6 +98,8 @@ private:
     ID2D1Bitmap* Hero(ID2D1DeviceContext* context, const NotificationFeed::Item& item);
     void OpenItem(const NotificationFeed::Item& item);
     void Menu(int id);
+    // Title and body of these notifications, one per paragraph, as "내용 복사" puts them on the clipboard.
+    std::wstring TextOf(const std::vector<UINT32>& targets) const;
     // The notifications a card stands for (a folded group: all of the app's).
     std::vector<UINT32> Targets(int id);
     // NotificationSwipe (NoticeSwipe.cpp): a card dragged sideways leaves the list or springs back.

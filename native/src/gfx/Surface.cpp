@@ -367,13 +367,13 @@ bool Surface::ReleaseHiddenDrawing() {
     return released;
 }
 
-void Surface::Paint(Layer& layer, const DrawFn& draw) {
+void Surface::Paint(Layer& layer, const DrawFn& draw, const RECT* part) {
     if (!layer.surface || pixelWidth <= 0) return;
     Com<wc::ICompositionDrawingSurfaceInterop> drawing;
     if (FAILED(layer.surface->QueryInterface(wc::IID_DrawingSurfaceInterop, drawing.PutVoid()))) return;
     Com<ID2D1DeviceContext> context;
     POINT offset{};
-    HRESULT hr = drawing->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.PutVoid(), &offset);
+    HRESULT hr = drawing->BeginDraw(part, __uuidof(ID2D1DeviceContext), context.PutVoid(), &offset);
     if (FAILED(hr)) {
         Failed("BeginDraw", hr);
         return;
@@ -381,11 +381,19 @@ void Surface::Paint(Layer& layer, const DrawFn& draw) {
     // BeginDraw can return a reused atlas context: establish raster state before every owner paints.
     context->SetDpi(96, 96);
     context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    if (part) {
+        // The offset is where the part begins.
+        offset.x -= part->left;
+        offset.y -= part->top;
+        context->SetTransform(D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
+        context->PushAxisAlignedClip(D2D1::RectF(float(part->left), float(part->top), float(part->right), float(part->bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
+    }
     // The premultiplied compositor target uses default grayscale text antialiasing.
     // The surface may be part of an atlas, hence the offset; the drawing itself works in DIPs.
     context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
     context->Clear(D2D1::ColorF(0, 0, 0, 0));
     draw(context.Get());
+    if (part) context->PopAxisAlignedClip();
     // A drawing error loses the whole picture: say so.
     hr = drawing->EndDraw();
     if (FAILED(hr)) Failed("EndDraw", hr);
@@ -397,6 +405,12 @@ void Surface::Failed(const char* step, HRESULT hr) {
 }
 
 void Surface::Draw(const DrawFn& draw) { Paint(content, draw); }
+
+void Surface::DrawPart(const D2D1_RECT_F& part, const DrawFn& draw) {
+    const RECT pixels{std::max(0L, LONG(std::floor(part.left * scale))), std::max(0L, LONG(std::floor(part.top * scale))),
+                      std::min(LONG(pixelWidth), LONG(std::ceil(part.right * scale))), std::min(LONG(pixelHeight), LONG(std::ceil(part.bottom * scale)))};
+    if (pixels.right > pixels.left && pixels.bottom > pixels.top) Paint(content, draw, &pixels);
+}
 
 void Surface::DrawPlate(const DrawFn& draw) {
     UpdateBackdrop();

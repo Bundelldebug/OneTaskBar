@@ -256,7 +256,7 @@ static void CreatePromptControls(HWND hwnd, PromptData* d) {
     mk(L"STATIC", loc::T(L"할 일 내용").c_str(), 0, 16, 14, 300, 18, 100);
     d->editTitle = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 36, 308, 26, 101);
     mk(L"STATIC", loc::T(L"마감일 (선택, 예: 2026-12-20)").c_str(), 0, 16, 72, 300, 18, 102);
-    d->editDue = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 94, 160, 26, 103);
+    d->editDue = mk(L"EDIT", d->due.c_str(), WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 94, 160, 26, 103);
     mk(L"BUTTON", loc::T(L"추가").c_str(), WS_TABSTOP | BS_DEFPUSHBUTTON, 174, 134, 72, 28, IDOK);
     mk(L"BUTTON", loc::T(L"취소").c_str(), WS_TABSTOP, 252, 134, 72, 28, IDCANCEL);
     SetFocus(d->editTitle);
@@ -331,7 +331,7 @@ bool CompleteAt(int index) {
     return Complete(items[size_t(index)].id);
 }
 
-bool PromptAdd(HWND owner) {
+bool PromptAdd(HWND owner, const std::wstring& dueIso) {
     static bool registered = false;
     if (!registered) {
         WNDCLASSW wc{};
@@ -344,6 +344,7 @@ bool PromptAdd(HWND owner) {
         registered = true;
     }
     PromptData data;
+    data.due = dueIso;
     RECT scr{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &scr, 0);
     int w = 356, h = 210;

@@ -2,6 +2,7 @@
 #include <atomic>
 #include <string>
 #include <vector>
+#include "core/RustFeatures.h"
 
 namespace otb {
 
@@ -44,6 +45,7 @@ private:
 struct FoundFile {
     std::wstring name, path;
     bool folder = false, picture = false;
+    OtbFileFacts facts{};
 };
 
 // LauncherSearch.Files' walk of Desktop, Documents, Pictures and Downloads (three levels, 6500 entries, 0.9 s, 24

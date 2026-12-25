@@ -36,6 +36,7 @@
 #include "core/Com.h"
 #include "system/AutomationClient.h"
 #include "core/Json.h"
+#include "core/RustFeatures.h"
 #include "core/Log.h"
 #include "core/WorkProfile.h"
 #include "system/DeviceLevels.h"
@@ -211,7 +212,7 @@ bool IsSystemNoiseProcess(const std::wstring& app) {
     return false;
 }
 
-void InUse(const wchar_t* capability, std::vector<Use>& found) {
+void ReadInUse(const wchar_t* capability, std::vector<Use>& found) {
     FILETIME nowFt{};
     GetSystemTimeAsFileTime(&nowFt);
     const ULONGLONG nowTicks = (ULONGLONG(nowFt.dwHighDateTime) << 32) | nowFt.dwLowDateTime;
@@ -243,6 +244,27 @@ void InUse(const wchar_t* capability, std::vector<Use>& found) {
     };
     look(HKEY_CURRENT_USER, root, false);
     look(HKEY_CURRENT_USER, root + L"\\NonPackaged", true);
+}
+
+// The record is read again when Windows says it was written, while something is in use (an old record runs out), and
+// once a minute.
+void InUse(const wchar_t* capability, std::vector<Use>& found) {
+    struct Known {
+        explicit Known(const std::wstring& path) : watch(path) {}
+        rust::KeyWatch watch;
+        std::vector<Use> uses;
+        ULONGLONG read = 0;
+    };
+    // Never let go: the watch lasts as long as the worker.
+    static auto& all = *new std::map<std::wstring, std::unique_ptr<Known>>();
+    auto& known = all[capability];
+    if (!known) known = std::make_unique<Known>(std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\") + capability);
+    if (known->watch.Changed() || !known->uses.empty() || GetTickCount64() - known->read >= 60000) {
+        known->uses.clear();
+        known->read = GetTickCount64();
+        ReadInUse(capability, known->uses);
+    }
+    found.insert(found.end(), known->uses.begin(), known->uses.end());
 }
 
 std::wstring AppName(const std::wstring& app) {
@@ -377,8 +399,9 @@ static std::vector<Download> ReadDownloadEntry(auto& found) {
     return found;
 }
 
-static void ParseDownloadName(auto& found, auto& sql, auto& pair, auto& statement) {
+static void ParseDownloadName(auto& found, auto& sql, auto& pair, auto& statement, bool& rows) {
     while (sql.step(statement) == 100) {
+        rows = true;
         Download item;
         item.path = Wide(reinterpret_cast<const char*>(sql.columnText(statement, 0)));
         std::wstring target = Wide(reinterpret_cast<const char*>(sql.columnText(statement, 1)));
@@ -428,15 +451,22 @@ std::vector<Download> BrowserDownloads() {
         DWORD length = 2084;
         if (FAILED(UrlCreateFromPathW(file.c_str(), address, &length, 0))) continue;
         std::string path = Utf8(address) + "?mode=ro&nolock=1";
+        // Nothing was on its way and nothing was written since: still nothing.
+        static std::map<std::wstring, unsigned long long> empty;
+        const unsigned long long version = otb_sqlite_version(file.data(), file.size());
+        if (auto same = empty.find(file); version && same != empty.end() && same->second == version) continue;
+        bool rows = false, answered = false;
         void* database = nullptr;
         void* statement = nullptr;
         if (sql.open(path.c_str(), &database, 65, nullptr) == 0 &&
             sql.prepare(database, "SELECT current_path, target_path, total_bytes, state FROM downloads WHERE state=0 OR state=2 ORDER BY start_time DESC LIMIT 8", -1,
                         &statement, nullptr) == 0) {
-            ParseDownloadName(found, sql, pair, statement);
+            answered = true;
+            ParseDownloadName(found, sql, pair, statement, rows);
         }
         if (statement) sql.finalize(statement);
         if (database) sql.close(database);
+        empty[file] = answered && !rows ? version : 0;
     }
     return ReadDownloadEntry(found);
 }
@@ -494,8 +524,11 @@ static std::vector<SteamDownload> ParseSteamGame(auto& found, auto& libraries) {
 std::vector<SteamDownload> SteamDownloads() {
     WorkSpan span("steam");
     std::vector<SteamDownload> found;
+    // Steam writes its process id here and 0 when it leaves; without Steam nothing is downloaded.
+    DWORD running = 0, size = sizeof(running);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess", L"pid", RRF_RT_REG_DWORD, nullptr, &running, &size) == ERROR_SUCCESS && !running) return found;
     wchar_t root[MAX_PATH] = L"";
-    DWORD size = sizeof(root);
+    size = sizeof(root);
     if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, root, &size) != ERROR_SUCCESS) return found;
     std::wstring steam = root;
     std::replace(steam.begin(), steam.end(), L'/', L'\\');
@@ -643,6 +676,8 @@ std::map<std::wstring, bool> TaskbarAlerts(IUIAutomation* automation, std::map<s
     cache->AddProperty(UIA_AutomationIdPropertyId);
     cache->AddProperty(UIA_HelpTextPropertyId);
     cache->AddProperty(UIA_ItemStatusPropertyId);
+    // Only the app buttons ("Appid: ...") are looked at.
+    if (auto apps = ButtonsNaming(automation, {}, {L"Appid:"})) buttons = std::move(apps);
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return alerts;
     return InspectTaskbarButton(lastWords, alerts, found);
 }
@@ -801,6 +836,7 @@ bool ClaudeAnswering(IUIAutomation* automation, HWND window) {
     if (FAILED(automation->CreateCacheRequest(cache.Put()))) return false;
     cache->AddProperty(UIA_NamePropertyId);
     Com<IUIAutomationElementArray> found;
+    if (auto stops = ButtonsNaming(automation, {L"stop", L"중지", L"停止"})) buttons = std::move(stops);
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return false;
     int count = 0;
     found->get_Length(&count);

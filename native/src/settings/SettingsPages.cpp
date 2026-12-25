@@ -558,6 +558,15 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
                         "MaximizedBehindDock", false));
     rows.push_back(Pref(writer, L"앱 드래그로 분할·팝업 열기", L"독의 앱을 화면 가장자리로 끌면 분할, 중앙으로 끌면 팝업으로 엽니다. 독 안에서는 순서를 바꿉니다",
                         "DockWindowDrop", true));
+    rows.push_back(Heading(L"마우스와 키보드"));
+    Block middle = Combo(L"앱 가운데 클릭", {L"새 창 열기", L"창 닫기", L"사용 안 함"},
+                         [writer] { return std::clamp(writer.prefs().Int("DockMiddleClick", 0), 0, 2); }, [writer](int value) { writer.Set("DockMiddleClick", value); });
+    middle.detail = L"Shift를 누르고 클릭하면 새 창이 열리고, Ctrl을 누르고 클릭하면 마지막에 쓴 창이 열립니다. 창 미리보기를 가운데 클릭하면 그 창을 닫습니다";
+    middle.size = 15;
+    rows.push_back(middle);
+    rows.push_back(Pref(writer, L"앱에서 휠로 창 전환", L"앱 아이콘 위에서 휠을 돌리면 그 앱의 창을 차례로 앞으로 가져옵니다. 데스크톱 전환 버튼 위에서는 가상 데스크톱을 바꿉니다", "DockWheelWindows", true));
+    rows.push_back(Pref(writer, L"상태 영역에서 휠로 음량 조절", L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다", "DockWheelVolume", true));
+    rows.push_back(Pref(writer, L"Win+숫자로 앱 열기", L"Win+1은 작업표시줄의 첫 번째 앱, Win+0은 열 번째 앱입니다. Shift를 함께 누르면 새 창을 엽니다", "DockNumberKeys", true));
     rows.push_back(Heading(L"로그인"));
     rows.push_back(Toggle(L"로그인 시 자동 시작", L"현재 사용자 로그인 작업으로 지연 없이 실행합니다",
                           [] { return toggles::On(L"startup") ? 1 : 0; },
@@ -720,7 +729,8 @@ static void AddDeviceKeys(auto& writer, auto& rows) {
     expander.children.push_back(Note(L"시계 옆에 최대 4개를 추가합니다. 선택한 순서로 표시됩니다.", 0, 8, 0, 0));
     const wchar_t* const items[][2] = {{L"bluetooth", L"블루투스"}, {L"buds", L"Galaxy Buds"}, {L"calendar", L"달력"}, {L"capture", L"화면 캡처"},
                                        {L"manager", L"작업 관리자"}, {L"settings", L"One TaskBar 설정"}, {L"touch-keyboard", L"터치 키보드"},
-                                       {L"cast", L"캐스트"}, {L"desktop", L"바탕화면 보기"}};
+                                       {L"cast", L"캐스트"}, {L"desktop", L"바탕화면 보기"}, {L"cpu", L"CPU 사용률"},
+                                       {L"memory", L"메모리 사용률"}, {L"network", L"네트워크 속도"}};
     for (const auto& item : items) {
         std::wstring key = item[0];
         expander.children.push_back(Toggle(
@@ -1379,6 +1389,9 @@ Section About(const Writer& w) {
     rows.push_back(Pref(w, L"베타 버전 받기", L"켜면 '업데이트 확인'이 베타(시험판) 릴리스도 찾습니다. 베타는 아직 다듬어지는 중일 수 있습니다", "BetaUpdates", false));
     rows.push_back(Note(L"업데이트는 직접 확인할 때만 GitHub에 접속합니다. 자동으로 확인하거나 정보를 보내지 않습니다.", 15, 10, 15, 4));
     CheckReleaseAnswer(w, rows);
+    rows.push_back(Heading(L"백업"));
+    rows.push_back(Note(L"설정, 고정한 앱, 앱 폴더, 위젯 배치를 파일 하나로 저장합니다. 로그인 정보와 사용 기록은 넣지 않습니다.", 15, 6, 15, 4));
+    rows.push_back(Buttons({L"설정 백업", L"설정 복원"}, [w](int button) { w.Act(button ? "backup-restore" : "backup-save"); }, 12, 2, 12, 12));
     return AddClassicRemoval(w, rows);
 }
 
@@ -1481,6 +1494,7 @@ static std::vector<Section> AssignPageGroups(auto& old, auto& pages) {
     static const Place places[] = {
         {L"데스크톱", L"로그인", PageOrder::General},
         {L"소프트웨어 정보", L"언어", PageOrder::General},
+        {L"소프트웨어 정보", L"백업", PageOrder::General},
         {L"데스크톱", nullptr, PageOrder::Taskbar},
         {L"화면", L"수치와 실행 표시", PageOrder::Taskbar},
         {L"라이브 액티비티", L"작업표시줄 위젯", PageOrder::Taskbar},
@@ -1519,7 +1533,7 @@ static std::vector<Section> AssignPageGroups(auto& old, auto& pages) {
 
 std::vector<Section> Regroup(std::vector<Section> old) {
     static const NewPage pages[PageOrder::Count] = {
-        {L"일반", "settings", L"자동 시작, 언어와 색 모드", L"일반 로그인 자동 시작 언어 다크 라이트 색 모드 general startup language dark light theme"},
+        {L"일반", "settings", L"자동 시작, 언어, 색 모드와 백업", L"일반 백업 복원 backup restore 로그인 자동 시작 언어 다크 라이트 색 모드 general startup language dark light theme"},
         {L"작업표시줄", "desktops", L"독 위치, 크기, 버튼과 시계", L"독 작업표시줄 바탕화면 데스크톱 스타일 위치 크기 여백 정렬 시계 버튼 배경 위젯 하단바 순서 재정렬 dock taskbar desktop style clock lower bar widgets reorder"},
         {L"상단바와 아일랜드", "notification", L"Dynamic Island와 상단 상태 표시줄", L"다이나믹 아일랜드 상단바 상단 상태 표시줄 검은 띠 dynamic island topbar status bar"},
         {L"라이브 액티비티", "play", L"Now Bar와 진행 중인 활동", L"나우바 라이브 액티비티 디스코드 Claude Antigravity ChatGPT Gemini Strata LM Studio OpenCode 빅스비 다운로드 방해 금지 스팀 통화 퀵쉐어 로그인 코드 now bar live activity"},

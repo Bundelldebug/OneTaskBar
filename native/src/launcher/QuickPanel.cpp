@@ -1,4 +1,5 @@
 #include "launcher/QuickPanel.h"
+#include "core/RustFeatures.h"
 #include "shell/SamsungSelect.h"
 
 #include "launcher/ActivityChips.h"
@@ -1180,7 +1181,42 @@ void QuickPanel::Wheel(int delta) {
     return ScrollToggleGroup(delta, over);
 }
 
+std::wstring QuickPanel::SettingsPage(const std::wstring& key) { return rust::Take(otb_toggle_page(key.data(), key.size())); }
+
+std::wstring QuickPanel::ToggleAt(auto& over) const {
+    for (const auto& [name, rect] : memberRects)
+        if (over(rect)) return name;
+    if (contents) return {};
+    for (const auto& slot : Presented()) {
+        auto found = frames.find(slot.key);
+        if (found == frames.end() || !toggles::Find(slot.key)) continue;
+        D2D1_RECT_F rect = found->second.now;
+        rect.top += boardTop - scroll;
+        rect.bottom += boardTop - scroll;
+        if (over(rect)) return slot.key;
+    }
+    return {};
+}
+
 bool QuickPanel::HitTestQuickAction(auto& over) {
+    if (!editing) {
+        const std::wstring toggle = ToggleAt(over);
+        if (toggle.empty()) return true;
+        const std::wstring page = SettingsPage(toggle);
+        std::vector<GlassMenuItem> entries;
+        if (!page.empty()) entries.push_back({1, L"Windows 설정에서 열기", "settings"});
+        entries.push_back({2, L"배치 편집", "edit"});
+        POINT at;
+        input::PointerPosition(&at);
+        const int choice = glass_menu::Run(entries, at);
+        if (choice == 1) {
+            Close();
+            shell::Open(page);
+        } else if (choice == 2) {
+            Pressed(kEdit);
+        }
+        return true;
+    }
     std::wstring key;
     bool inGroup = contents;
     if (contents) {
@@ -1322,7 +1358,7 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     // Edit mode: a right click on a toggle that stands alone offers to put it into the group, on a grouped one to take
     // it out (the C# context menus).
-    if (message == WM_RBUTTONUP && editing && !picking) {
+    if (message == WM_RBUTTONUP && !picking) {
         float x = GET_X_LPARAM(l) / surface.Scale(), y = GET_Y_LPARAM(l) / surface.Scale() - originY;
         auto over = [x, y](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
         return HitTestQuickAction(over);

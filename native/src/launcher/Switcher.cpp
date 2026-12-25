@@ -103,9 +103,31 @@ void WindowSwitcher::Erase() {
 void WindowSwitcher::Navigate(int key) {
     if (!Active()) return;
     int count = int(items.size());
-    if (key == VK_HOME) Choose(0);
+    if (key == VK_DELETE) CloseWindowAt(selected);
+    else if (key == VK_HOME) Choose(0);
     else if (key == VK_END) Choose(count - 1);
     else Choose(Wrap(selected + (key == VK_LEFT || key == VK_UP ? -1 : 1), count));
+}
+
+void WindowSwitcher::CloseWindowAt(int index) {
+    if (index < 0 || index >= int(items.size())) return;
+    HWND window = items[size_t(index)].handle;
+    // A held key, or a window that asks before it closes.
+    if (!IsWindow(window) || std::find(closing.begin(), closing.end(), window) != closing.end()) return;
+    closing.push_back(window);
+    admin::Close(window);
+}
+
+D2D1_RECT_F WindowSwitcher::CloseKey(const Tile& tile) {
+    return D2D1::RectF(tile.card.right - 32, tile.card.top + 8, tile.card.right - 8, tile.card.top + 32);
+}
+
+int WindowSwitcher::HitClose(float x, float y) const {
+    for (const auto& tile : tiles) {
+        const auto box = CloseKey(tile);
+        if (tile.index == selected && x - Shift() >= box.left && x - Shift() < box.right && y >= box.top && y < box.bottom) return tile.index;
+    }
+    return -1;
 }
 
 void WindowSwitcher::ProbeShow() {
@@ -116,6 +138,8 @@ void WindowSwitcher::ProbeShow() {
 void WindowSwitcher::Open(int step, HWND foreground) {
     if (exitElapsed >= 0) RetireStrip();
     query.clear();
+    closing.clear();
+    overClose = false;
     all = ListAppWindows();
     if (all.size() > 256) all.resize(256);
     items = all;
@@ -315,6 +339,19 @@ void WindowSwitcher::DrawSwitcherTile(ID2D1DeviceContext*& context, auto& brush,
         if (auto* icon = Icons::Get(context, source, int(26 * scale + .5f), identity))
             context->DrawBitmap(icon, D2D1::RectF(middle - 13, tile.card.top + 8, middle + 13, tile.card.top + 34), 1,
                                 D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        if (chosen && item.handle) {
+            const auto box = CloseKey(tile);
+            if (overClose) {
+                brush->SetColor(D2D1::ColorF(1, 1, 1, .16f));
+                context->FillRoundedRectangle(D2D1::RoundedRect(box, 12, 12), brush.Get());
+            }
+            glyphs::Draw(context, "close", material::Text(), D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2), 12);
+        }
+        if (item.handle && IsIconic(item.handle)) {
+            // Minimized: the bar of the window button that did it, as in the dock's previews.
+            brush->SetColor(material::Text(.75f));
+            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(middle - 5, tile.card.top + 35, middle + 5, tile.card.top + 37), 1, 1), brush.Get());
+        }
         // Without a thumbnail the icon stands in the preview.
         if (!tile.thumbnail) {
             if (auto* big = Icons::Get(context, source, int(38 * scale + .5f), identity)) {
@@ -501,9 +538,23 @@ bool WindowSwitcher::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
         pointer = now;
         int tile = HitTile(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale);
         if (tile >= 0) Choose(tile);
+        const bool over = HitClose(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale) >= 0;
+        if (over != overClose) {
+            overClose = over;
+            Render();
+        }
         return true;
     }
+    case WM_MBUTTONUP:
+        CloseWindowAt(HitTile(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale));
+        result = 0;
+        return true;
     case WM_LBUTTONUP: {
+        result = 0;
+        if (const int close = HitClose(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale); close >= 0) {
+            CloseWindowAt(close);
+            return true;
+        }
         int tile = HitTile(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale);
         if (tile >= 0) {
             selected = tile;

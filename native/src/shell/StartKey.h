@@ -16,9 +16,12 @@ public:
     // What is posted to `window` as `message` (wParam), with lParam: the reverse flag, the commit flag or the key.
     // kSwitchType: a letter, digit or space typed while the switcher is up (lParam the lower-case character), to
     // narrow its cards by name; kSwitchErase: Backspace.
-    enum Command { kStart, kSearch, kSwitchCycle, kSwitchFinish, kSwitchNavigate, kTaskView, kSwitchType, kSwitchErase };
+    // kDockApp: Win+1 to Win+0, lParam the app's place in the dock and 0x100 for one more window (Shift).
+    enum Command { kStart, kSearch, kDockApp, kSwitchCycle, kSwitchFinish, kSwitchNavigate, kTaskView, kSwitchType, kSwitchErase };
     // Win+Tab is taken (and posted as kTaskView) only while this is on.
     static void SetTaskView(bool enabled);
+    // Whether Win+number opens the dock's apps (DockNumberKeys); else Windows' own taskbar takes them.
+    static void SetDockKeys(bool enabled);
     // Win+Ctrl+<key>, the virtual desktop shortcuts, marked so the hook leaves them alone.
     static bool DesktopChord(WORD key);
     // Which of the Windows key and Win+S open this app's screens; the others reach Windows (NativeStartKey, NativeSearch).
@@ -53,6 +56,7 @@ private:
     static bool TrackHeldKey(bool down, DWORD key, bool modifiers);
     static bool Take(DWORD key, bool down, DWORD scan, bool extended);
     static void HandleTabChord();
+    static bool TakeNumber(DWORD key);
     static bool GiveChord(DWORD key, DWORD scan, bool extended, bool modifiers);
 
     // One key event of a check: the modifiers come with it, not from the keyboard in use.
@@ -64,6 +68,7 @@ private:
     // (name, over a fullscreen window, what the helper can do, the keys, the answers expected, what is posted)
     using PlayRemote = std::function<void(const char*, bool, int, std::initializer_list<CheckedPress>, std::initializer_list<int>, const char*)>;
     static void CheckHelperKeys(const PlayRemote& play);
+    static void CheckDockKeys(const PlayRemote& play);
     static bool CheckOwnKeys(std::string& sent, std::string& report);
 };
 

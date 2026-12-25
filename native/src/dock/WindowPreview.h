@@ -69,6 +69,7 @@ private:
         std::vector<GroupPane> panes;
     };
     friend class Dock;
+    friend struct FeatureChecks;
     void Open();
     void StartMorph(std::vector<Tile> previous, RECT target, float targetWidth);
     void PaintMorph(float t);
@@ -90,6 +91,12 @@ private:
     void PlaceTileThumbnails(Tile& tile);
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     int HitTile(float x, float y, bool& onClose) const;
+    // What can be done with one window (the right button on its tile).
+    void TileMenu(HWND source);
+    // Room before the title for the mark of the window in use, or of a minimized one.
+    static float TitleInset(const Tile& tile);
+    // A rest over a cut title shows it whole.
+    void RestOverTile(bool hot);
 
     Surface surface;
     FluidArrival arrival;  // the Fluid UI's entrance

@@ -1,4 +1,5 @@
 #include "launcher/DetailPanel.h"
+#include "ui/Loc.h"
 #include "gfx/FrameClock.h"
 
 #include <atomic>
@@ -364,6 +365,14 @@ void DetailPanel::AddLevelText(float& actionHeight, auto& add, auto& text) const
     if (level >= 0) {
         double flow = custom::BatteryFlow();
         if (!std::isnan(flow)) flowText = std::wstring(L" · 현재 ") + (connected ? L"충전 " : L"방전 ") + custom::PowerText(flow);
+        // Windows knows how long it lasts a minute or so after unplugging.
+        SYSTEM_POWER_STATUS power{};
+        if (!connected && GetSystemPowerStatus(&power) && power.BatteryLifeTime != DWORD(-1)) {
+            const int minutes = int(power.BatteryLifeTime / 60);
+            wchar_t left[80];
+            swprintf(left, 80, loc::Say(L" · %d시간 %d분 남음", L" · %d h %d min left", L" · 残り%d時間%d分", L" · 剩余%d小时%d分钟"), minutes / 60, minutes % 60);
+            flowText += left;
+        }
     }
     text(level >= 0 ? (connected ? L"전원에 연결되어 있습니다" : L"배터리를 사용하고 있습니다") + flowText : std::wstring(L"배터리가 없는 PC · Windows 전원 관리를 사용합니다"), 12, 10, 10);
     if (level < 0 && desktopWatts > 0) {

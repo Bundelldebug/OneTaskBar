@@ -63,8 +63,6 @@ private:
     float zoom = 1, width = 0, height = 0;
     std::map<int, ButtonPress> presses;
     Tween shown;
-    HWND tip = nullptr;
-    std::wstring tipText;
     HHOOK outside = nullptr;
 
     void DrawTrayImages(ID2D1DeviceContext*& context);

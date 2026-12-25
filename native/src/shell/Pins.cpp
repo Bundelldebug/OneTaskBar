@@ -1,5 +1,6 @@
 #include "shell/Pins.h"
 
+#include <mutex>
 #include <windows.h>
 #include <shlobj.h>
 #include <propkey.h>
@@ -45,6 +46,23 @@ std::vector<Pin> ReadPins(const Json& list) {
 
 static void ReadTaskbarLink(auto& pins, std::wstring& folder, auto& found) {
     std::wstring file = found.cFileName;
+    // A shortcut is opened once and again when it was written; the dock and its widget ask every half minute.
+    struct Known {
+        FILETIME written;
+        DWORD size;
+        Pin pin;
+    };
+    static std::mutex gate;
+    static std::map<std::wstring, Known> links;
+    {
+        std::lock_guard<std::mutex> lock(gate);
+        auto known = links.find(folder + file);
+        if (known != links.end() && CompareFileTime(&known->second.written, &found.ftLastWriteTime) == 0 && known->second.size == found.nFileSizeLow) {
+            pins.push_back(known->second.pin);
+            return;
+        }
+    }
+    bool read = false;
     Pin pin;
     pin.target = folder + file;
     pin.name = file.substr(0, file.size() - 4);
@@ -52,6 +70,7 @@ static void ReadTaskbarLink(auto& pins, std::wstring& folder, auto& found) {
     Com<IPersistFile> stored;
     if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, link.PutVoid())) &&
         SUCCEEDED(link->QueryInterface(IID_IPersistFile, stored.PutVoid())) && SUCCEEDED(stored->Load(pin.target.c_str(), STGM_READ))) {
+        read = true;
         wchar_t path[MAX_PATH * 2] = L"";
         if (SUCCEEDED(link->GetPath(path, ARRAYSIZE(path), nullptr, 0))) pin.executable = path;
         Com<IPropertyStore> properties;
@@ -77,6 +96,10 @@ static void ReadTaskbarLink(auto& pins, std::wstring& folder, auto& found) {
         pin.appId = L"Microsoft.Windows.Explorer";
     }
     pin.key = pin.appId.empty() ? pin.target : pin.appId;
+    if (read) {
+        std::lock_guard<std::mutex> lock(gate);
+        links[folder + file] = Known{found.ftLastWriteTime, found.nFileSizeLow, pin};
+    }
     pins.push_back(std::move(pin));
 }
 
@@ -165,7 +188,12 @@ std::vector<Pin> LoadDockPins() {
         source = "dock-pins.json";
     }
     std::stable_sort(pins.begin(), pins.end(), [](const Pin& a, const Pin& b) { return DockRank(a.key) < DockRank(b.key); });
-    Log("pins", "visible dock pins: " + std::to_string(pins.size()) + " from " + source);
+    // Asked for every half minute: said once, and again when it changes.
+    static std::mutex gate;
+    static std::string said;
+    std::string line = "visible dock pins: " + std::to_string(pins.size()) + " from " + source;
+    std::lock_guard<std::mutex> lock(gate);
+    if (line != said) Log("pins", said = std::move(line));
     return pins;
 }
 

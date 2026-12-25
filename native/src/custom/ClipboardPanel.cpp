@@ -7,11 +7,15 @@
 #include <map>
 #include <thread>
 
+#include "core/RustFeatures.h"
 #include "custom/Look.h"
 #include "ui/Draw.h"
+#include "ui/GlassMenu.h"
 #include "ui/Glyphs.h"
+#include "ui/Loc.h"
 #include "ui/Material.h"
 #include "ui/Style.h"
+#include "ui/TouchInput.h"
 
 namespace otb {
 
@@ -244,7 +248,111 @@ std::wstring Preview(const std::wstring& text) {
 }
 }  // namespace
 
-ClipboardPanel::ClipboardPanel() : LauncherPanel(L"One TaskBar · 클립보드", 30, Style::Rise) {}
+namespace {
+constexpr UINT_PTR kBlink = 93;
+
+std::wstring Link(const std::wstring& text) { return rust::Take(otb_clip_link(text.data(), text.size())); }
+
+bool Blank(const std::wstring& text) { return text.find_first_not_of(L" \t\r\n") == std::wstring::npos; }
+}  // namespace
+
+ClipboardPanel::ClipboardPanel() : LauncherPanel(L"One TaskBar · 클립보드", 30, Style::Rise) {
+    find.redraw = [this] {
+        if (surface.Visible()) Render();
+    };
+    find.changed = [this] {
+        scroll = 0;
+        chosen = -1;
+        Filter();
+        ResetPresses();
+        if (surface.Visible()) Render();
+    };
+}
+
+void ClipboardPanel::Filter() {
+    shown = clipboard_history::Snapshot();
+    const std::wstring asked = Preview(find.Shown());
+    if (!asked.empty()) std::erase_if(shown, [&](const auto& entry) { return rust::Find(entry.text, asked) == std::wstring::npos; });
+}
+
+int ClipboardPanel::Aimed() const { return chosen >= 0 ? chosen : !shown.empty() && !Blank(find.Shown()) ? 0 : -1; }
+
+void ClipboardPanel::Choose(int index) {
+    chosen = shown.empty() ? -1 : std::clamp(index, 0, int(shown.size()) - 1);
+    if (chosen >= 0 && chosen < int(rows.size()) && viewHeight > 0) {
+        const auto row = rows[size_t(chosen)];
+        scroll = std::max(0.f, std::clamp(scroll, std::min(row.x, row.y - viewHeight), row.x));
+    }
+    Render();
+}
+
+bool ClipboardPanel::Back() {
+    if (find.Shown().empty()) return false;
+    find.Clear();
+    return true;
+}
+
+void ClipboardPanel::Leaving() { KillTimer(surface.Handle(), kBlink); }
+
+bool ClipboardPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (message == WM_TIMER) {
+        if (w != kBlink) return false;
+        if (find.Focused()) Render();
+        return true;
+    }
+    if (message == WM_KEYDOWN && !find.Composing()) {
+        if (w == VK_RETURN) {
+            if (Aimed() >= 0) Pressed(kEntries + Aimed());
+            return true;
+        }
+        if (w == VK_DOWN || w == VK_UP) {
+            const int step = w == VK_DOWN ? 1 : -1;
+            Choose(chosen < 0 ? (step > 0 ? 0 : int(shown.size()) - 1) : chosen + step);
+            return true;
+        }
+        if (w == VK_DELETE && chosen >= 0) {
+            const int at = chosen;
+            Pressed(kRemoves + at);
+            Choose(at);
+            return true;
+        }
+    }
+    return find.Message(surface.Handle(), message, w, l, result);
+}
+
+void ClipboardPanel::Context(int id) {
+    if (id < kEntries || id - kEntries >= int(shown.size())) return;
+    enum { kPaste = 1, kCopy, kPin, kDelete, kQr, kShapes = 10 };
+    static const wchar_t* const names[] = {L"한 줄로 붙여넣기", L"대문자로 붙여넣기", L"소문자로 붙여넣기"};
+    const auto entry = shown[size_t(id - kEntries)];
+    std::vector<GlassMenuItem> menu{{kPaste, L"붙여넣기", "clipboard"}, {kCopy, L"복사만 하기", "clipboard"}, {}};
+    std::wstring shapes[3];
+    for (int i = 0; i < 3; ++i) {
+        shapes[i] = rust::Take(otb_clip_shape(entry.text.data(), entry.text.size(), i));
+        const bool useful = shapes[i] != entry.text && (i || entry.text.find(L'\n') != std::wstring::npos);
+        if (useful) menu.push_back({kShapes + i, names[i], "edit"});
+    }
+    // One line that fits the search field: anything else would come out as another code.
+    if (showQr && entry.text.size() <= 117 && entry.text.find_first_of(L"\r\n\t") == std::wstring::npos) menu.push_back({kQr, L"QR 코드로 보기", "smart-select"});
+    if (menu.back().id) menu.push_back({});
+    menu.push_back({kPin, entry.pinned ? L"고정 해제" : L"고정", "pin"});
+    menu.push_back({kDelete, L"삭제", "close"});
+    POINT at;
+    input::PointerPosition(&at);
+    const int choice = glass_menu::Run(menu, at);
+    if (!choice) return;
+    if (choice == kPin || choice == kDelete) {
+        choice == kPin ? clipboard_history::Pin(entry.text) : clipboard_history::Remove(entry.text);
+        Filter();
+        ResetPresses();
+        Render();
+        return;
+    }
+    HideNow();
+    if (choice == kQr) showQr(entry.text);
+    else if (choice == kCopy) shell::CopyText(entry.text);
+    else clipboard_history::Paste(choice >= kShapes ? shapes[choice - kShapes] : entry.text);
+}
 
 void ClipboardPanel::ToggleBeside(HWND window) {
     if (Visible()) {
@@ -266,7 +374,11 @@ void ClipboardPanel::ToggleFromTopCapsule(const RECT& source,TopBar* bar) {
 }
 
 void ClipboardPanel::Load() {
-    shown = clipboard_history::Snapshot();
+    find.Clear();
+    find.Focus(surface.Handle(), true);
+    SetTimer(surface.Handle(), kBlink, TextField::BlinkMilliseconds(), nullptr);
+    chosen = -1;
+    Filter();
     scroll = 0;
 }
 
@@ -287,10 +399,12 @@ D2D1_POINT_2F ClipboardPanel::Position(float w, float h, float, float, const D2D
 
 void ClipboardPanel::DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink, float& top,
     float& left, float& right) {
-    float listTop = top + 50, listBottom = height - 16;
+    float listTop = top + 98, listBottom = height - 16;
     viewHeight = listBottom - listTop;
+    rows.clear();
     if (shown.empty()) {
-        Label(context, L"복사한 항목이 여기에 표시됩니다", 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left, listTop + 50, right, listTop + 90), soft, false);
+        listHeight = 0;
+        Label(context, Blank(find.Shown()) ? L"복사한 항목이 여기에 표시됩니다" : L"검색 결과가 없습니다", 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left, listTop + 50, right, listTop + 90), soft, false);
         return;
     }
     D2D1_RECT_F view = D2D1::RectF(0, listTop, width, listBottom);
@@ -304,14 +418,44 @@ void ClipboardPanel::DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR
         float textHeight = std::min(62.f, TextHeight(text, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, textWidth, 62));
         float cardHeight = std::max(72.f, 12 + textHeight + 6 + 16 + 12);
         D2D1_RECT_F card = D2D1::RectF(left, y, right, y + cardHeight);
+        rows.push_back(D2D1::Point2F(y + scroll - listTop, y + scroll - listTop + cardHeight));
         if (card.bottom > listTop && card.top < listBottom) {
+            const int colour = otb_clip_colour(entry.text.data(), entry.text.size());
+            const float textLeft = card.left + 16 + (colour >= 0 ? 34 : 0);
+            const std::wstring extent = rust::Take(otb_clip_extent(entry.text.data(), entry.text.size(), rust::Lang()));
             Press(context, kEntries + int(i), card, [&] {
                 material::Card(context, card, 22);
-                Label(context, text, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(card.left + 16, card.top + 12, card.left + 16 + textWidth, card.top + 12 + textHeight), ink,
-                      true, true);
+                if (int(i) == Aimed()) {
+                    Com<ID2D1SolidColorBrush> mark;
+                    context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f), mark.Put());
+                    if (mark) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(card, 1, 1), 21, 21), mark.Get(), 2);
+                }
+                if (colour >= 0) {
+                    Com<ID2D1SolidColorBrush> swatch;
+                    context->CreateSolidColorBrush(D2D1::ColorF(UINT32(colour)), swatch.Put());
+                    const auto face = D2D1::RoundedRect(D2D1::RectF(card.left + 16, card.top + 12, card.left + 40, card.top + 36), 8, 8);
+                    context->FillRoundedRectangle(face, swatch.Get());
+                    swatch->SetColor(material::Wash(.5f));
+                    context->DrawRoundedRectangle(face, swatch.Get(), 1);
+                }
+                draw::VerbatimLabel(context, text, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, card.top + 12, card.left + 16 + textWidth, card.top + 12 + textHeight), ink,
+                                    true);
                 Label(context, Ago(entry.time), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                       D2D1::RectF(card.left + 16, card.top + 12 + textHeight + 6, card.right - 50, card.top + 12 + textHeight + 22), soft, false);
+                if (!extent.empty())
+                    draw::VerbatimLabel(context, L"·  " + extent, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                                        D2D1::RectF(card.left + 24 + draw::TextWidth(Ago(entry.time), 11.5f, DWRITE_FONT_WEIGHT_NORMAL), card.top + 12 + textHeight + 6, card.right - 50,
+                                                    card.top + 12 + textHeight + 22),
+                                        soft);
             }, 22);
+            if (!Link(entry.text).empty()) {
+                const float chip = draw::TextWidth(L"링크 열기", 11.5f, DWRITE_FONT_WEIGHT_NORMAL) + 22;
+                const auto open = D2D1::RectF(card.right - 48 - chip, card.bottom - 32, card.right - 48, card.bottom - 8);
+                Press(context, kLinks + int(i), open, [&] {
+                    material::Card(context, open, 12);
+                    Label(context, L"링크 열기", 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, open, ink, false);
+                }, 12);
+            }
             D2D1_RECT_F pin = D2D1::RectF(card.right - 40, card.top + 6, card.right - 10, card.top + 36);
             D2D1_RECT_F remove = D2D1::RectF(card.right - 40, card.top + 36, card.right - 10, card.top + 66);
             Press(context, kPins + int(i), pin, [&] { glyphs::Draw(context, "pin", entry.pinned ? ink : soft, D2D1::Point2F(pin.left + 15, pin.top + 15), 16); });
@@ -335,7 +479,19 @@ void ClipboardPanel::Content(ID2D1DeviceContext* context) {
         material::Card(context, clear, 16);
         Label(context, L"모두 지우기", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, ink, false);
     }, 16);
+    DrawFind(context, D2D1::RectF(left, top + 48, right, top + 86), ink, soft);
     return DrawClipboardCards(context, soft, ink, top, left, right);
+}
+
+void ClipboardPanel::DrawFind(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& soft) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(material::Wash(0x20 / 255.f), brush.Put());
+    const auto shape = D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 18.5f, 18.5f);
+    context->FillRoundedRectangle(shape, brush.Get());
+    brush->SetColor(find.Focused() ? D2D1::ColorF(0x8DB7FF) : D2D1::ColorF(0x7F8B9B, 0x50 / 255.f));
+    context->DrawRoundedRectangle(shape, brush.Get(), 1);
+    glyphs::Draw(context, "search", soft, D2D1::Point2F(box.left + 20, (box.top + box.bottom) / 2), 16);
+    find.Draw(context, D2D1::RectF(box.left + 38, box.top + 2, box.right - 14, box.bottom - 2), 13.5f, ink, L"복사 기록 검색", soft);
 }
 
 void ClipboardPanel::Wheel(int delta) {
@@ -348,6 +504,11 @@ void ClipboardPanel::Wheel(int delta) {
 void ClipboardPanel::Pressed(int id) {
     if (id == kClear) {
         clipboard_history::ClearUnpinned();
+    } else if (id >= kLinks && id - kLinks < int(shown.size())) {
+        const std::wstring address = Link(shown[size_t(id - kLinks)].text);
+        HideNow();
+        if (!address.empty()) shell::Open(address);
+        return;
     } else if (id >= kRemoves && id - kRemoves < int(shown.size())) {
         clipboard_history::Remove(shown[size_t(id - kRemoves)].text);
     } else if (id >= kPins && id - kPins < int(shown.size())) {
@@ -360,7 +521,8 @@ void ClipboardPanel::Pressed(int id) {
     } else {
         return;
     }
-    shown = clipboard_history::Snapshot();
+    Filter();
+    chosen = -1;
     ResetPresses();
     Render();
 }

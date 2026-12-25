@@ -24,6 +24,8 @@ public:
     std::function<void(bool search)> startKey;
     // Alt+Tab: a StartKey::Command from kSwitchCycle on, with its value.
     std::function<void(int command, int value)> switchKey;
+    // Win+number: the app at that place of the dock, or one more window of it.
+    std::function<void(int index, bool another)> dockKey;
     // Win+Tab.
     std::function<void()> taskViewKey;
     // The wallpaper, display or work area changed.

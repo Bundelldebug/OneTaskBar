@@ -2,6 +2,7 @@
 #include "gfx/FramePacer.h"
 #include "ui/FluidArrival.h"
 #include "ui/GlassMenu.h"
+#include "core/RustFeatures.h"
 
 #include <windowsx.h>
 
@@ -43,6 +44,7 @@ struct State {
     FluidArrival arrivals[2];
     bool done = false, swallowUp = false;
     HHOOK mouse = nullptr, keys = nullptr;
+    POINT keyedAt{LONG_MIN, LONG_MIN};  // where the pointer rested at the last key: only a real move takes the choice back
 };
 State* active = nullptr;
 std::unique_ptr<Surface> spare[2];
@@ -207,6 +209,34 @@ LRESULT CALLBACK MouseHook(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(nullptr, code, w, l);
 }
 
+static void TrackMenuLevel(auto& level, int& row);
+
+// Arrows, Home, End and Enter, as in a Windows menu (native/rust/otb_core/src/menu.rs). False for a key it does not take.
+static bool MenuKey(DWORD key) {
+    if (key != VK_RETURN && (key < VK_END || key > VK_DOWN)) return false;
+    const int index = active->openParent >= 0 ? 1 : 0;
+    Level& level = active->levels[index];
+    GetCursorPos(&active->keyedAt);
+    KillTimer(active->levels[0].surface->Handle(), kSubmenuTimer);
+    active->pendingParent = -1;
+    std::vector<uint8_t> usable;
+    for (const auto& item : level.items) usable.push_back(!Separator(item) && item.enabled);
+    int row = level.hover;
+    const bool chosen = row >= 0 && row < int(usable.size()) && usable[size_t(row)];
+    if (key == VK_LEFT) {
+        if (index) CloseSubmenu();
+    } else if (key == VK_RETURN || key == VK_RIGHT) {
+        if (!chosen || (key == VK_RIGHT && level.items[size_t(row)].children.empty())) return true;
+        TrackMenuLevel(level, row);
+        if (active->done) PostMessageW(active->levels[0].surface->Handle(), WM_NULL, 0, 0);
+        else if (!index) MenuKey(VK_HOME);
+    } else if (const int next = otb_menu_key(usable.data(), usable.size(), row, key, false); next >= 0) {
+        level.hover = next;
+        Render(index);
+    }
+    return true;
+}
+
 LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION && active && (w == WM_KEYDOWN || w == WM_SYSKEYDOWN)) {
         auto* data = reinterpret_cast<KBDLLHOOKSTRUCT*>(l);
@@ -220,6 +250,7 @@ LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
             PostMessageW(active->levels[0].surface->Handle(), WM_NULL, 0, 0);
             if (data->vkCode == VK_ESCAPE) return 1;
         }
+        if (!active->done && MenuKey(data->vkCode)) return 1;
     }
     return CallNextHookEx(nullptr, code, w, l);
 }
@@ -230,6 +261,8 @@ static bool PressMenuRow(int& index, auto& level, float& x, float& y) {
         TrackMouseEvent(&track);
         level.tracking = true;
     }
+    POINT now;
+    if (GetCursorPos(&now) && now.x == active->keyedAt.x && now.y == active->keyedAt.y) return false;
     int row = RowAt(level, x, y);
     if (row != level.hover) {
         level.hover = row;
@@ -399,6 +432,30 @@ int glass_menu::Run(const std::vector<GlassMenuItem>& items, POINT at) {
     POINT cursor = at;
     Show(0, x, top, at, false, 0);
     return CreateMenuSurface(state, cursor);
+}
+
+bool glass_menu::CheckKeys(const std::function<void(HWND)>& shown) {
+    if (active) return false;
+    State state;
+    for (int i = 0; i < 2; ++i) state.levels[i].surface = std::make_unique<Surface>(L"One TaskBar · 메뉴 점검", false, true);
+    Level &menu = state.levels[0], &sub = state.levels[1];
+    menu.items = {{1, L"새로 열기", "window"}, {}, {2, L"독에 고정", "pin", false}, {3, L"창 관리", "window"}, {4, L"창 닫기", "close"}};
+    menu.items[3].children = {{5, L"항상 위에 표시", "pin"}, {6, L"모두 최소화", "show-desktop"}};
+    active = &state;
+    Measure(menu);
+    Show(0, 200, 200, POINT{200, 200}, false, 0);
+    bool ok = MenuKey(VK_DOWN) && menu.hover == 0;
+    ok = MenuKey(VK_DOWN) && menu.hover == 3 && ok;
+    ok = MenuKey(VK_RIGHT) && state.openParent == 3 && sub.hover == 0 && ok;
+    ok = MenuKey(VK_UP) && sub.hover == 1 && ok;
+    if (shown) shown(sub.surface->Handle());
+    ok = MenuKey(VK_LEFT) && state.openParent == -1 && !state.done && ok;
+    ok = MenuKey(VK_END) && menu.hover == 4 && MenuKey(VK_DOWN) && menu.hover == 0 && !MenuKey('A') && ok;
+    ok = MenuKey(VK_RETURN) && state.done && state.chosen == 1 && ok;
+    for (auto& arrival : state.arrivals) arrival.Stop();
+    for (auto& level : state.levels) level.surface->Hide();
+    active = nullptr;
+    return ok;
 }
 
 }  // namespace otb

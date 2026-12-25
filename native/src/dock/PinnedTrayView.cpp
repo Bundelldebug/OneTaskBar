@@ -1,4 +1,5 @@
 #include "dock/PinnedTrayView.h"
+#include "ui/Tip.h"
 #include "ui/Draw.h"
 #include "ui/Loc.h"
 #include "ui/TrayArtwork.h"
@@ -135,10 +136,12 @@ void PinnedTrayView::Tip(int index) {
     info.hwnd = window;
     info.uId = reinterpret_cast<UINT_PTR>(window);
     info.lpszText = tipText.data();
+    if (tip) ui::StyleTip(tip);
     if (!tip) {
         tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
                               CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, window, nullptr, GetModuleHandleW(nullptr), nullptr);
         SendMessageW(tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+        ui::StyleTip(tip);
     } else {
         SendMessageW(tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
     }

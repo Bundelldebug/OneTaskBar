@@ -17,11 +17,17 @@
 #include "launcher/AppMenu.h"
 #include "search/SearchText.h"
 #include "shell/AppWindows.h"
+#include "system/GoogleTasks.h"
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
+#include "shell/AdminSupport.h"
+#include "ui/GlassMenu.h"
+#include "ui/TouchInput.h"
 #include "ui/Material.h"
+#include "core/RustFeatures.h"
+#include "ui/Loc.h"
 
 namespace otb {
 
@@ -39,7 +45,7 @@ constexpr float kCardRadius = 28, kCardPadding = 16, kCardGap = 12, kTitleSize =
 constexpr UINT_PTR kBlinkTimer = 77, kFileTimer = 78;
 constexpr UINT kFilesMessage = WM_APP + 61;
 constexpr int kAnswerId = 9500;
-constexpr int kAppIds = 2000, kSettingIds = 3000, kRecentIds = 4000, kRecentRemoveIds = 5000, kWebId = 6000, kFileIds = 7000, kPictureIds = 8000;
+constexpr int kAppIds = 2000, kSettingIds = 3000, kRecentIds = 4000, kRecentRemoveIds = 5000, kWebId = 6000, kFileIds = 7000, kPictureIds = 8000, kWindowIds = 9000, kTryIds = 10000;
 
 struct FileResult {
     unsigned generation;
@@ -135,6 +141,7 @@ void SearchPanel::Load() {
     if (opened) opened();
     catalog = LoadCatalog();
     recent::Prepare(catalog, ListAppWindows());
+    open = ListAppWindows(true);  // the other desktops' too
     field.Clear();
     FrameClock::Instance().Stop(&heightMotion);
     shownHeight = 0;
@@ -147,6 +154,14 @@ void SearchPanel::Load() {
     Rebuild();
 }
 
+namespace {
+std::wstring ProgramStem(const std::wstring& path) {
+    const size_t slash = path.find_last_of(L"\\/");
+    const std::wstring file = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    return file.substr(0, file.find_last_of(L'.'));
+}
+}  // namespace
+
 void SearchPanel::Rebuild() {
     icon_loader::Forget(surface.Handle());
     layoutDirty = true;
@@ -156,14 +171,19 @@ void SearchPanel::Rebuild() {
     bool changed = trimmed != query;
     query = trimmed;
     command = search::ParseCommand(query);
+    qr.assign(command.type == search::Command::Qr ? 64 * 64 : 0, 0);
+    qrSide = qr.empty() ? 0 : otb_qr_make(command.copy.data(), command.copy.size(), qr.data(), qr.size());
     selected = -1;
     settings.clear();
+    windows.clear();
     if (query.empty()) {
         apps = RecommendApps(catalog, 12);
         const auto& all = SearchSettings();
         for (size_t i = 0; i < all.size() && i < 6; ++i) settings.push_back(&all[i]);
     } else {
         apps = MatchApps(catalog, query);
+        for (const auto& window : open)
+            if (windows.size() < 6 && searchtext::Matches(window.title + L" " + ProgramStem(window.executable), query)) windows.push_back(window);
         for (const auto& setting : SearchSettings())
             if (searchtext::Matches(setting.name + L" " + setting.keywords, query)) settings.push_back(&setting);
     }
@@ -228,6 +248,27 @@ void SearchPanel::LayoutCardRows(float& width, const float& padding, const float
         }
         return rowTop + 34 + 8;
     });
+    // What the search answers by itself, to press or to copy the wording of.
+    card(L"바로 답하는 질문", [&](float top) {
+        constexpr float kRow = 34;
+        float x = padding, rowTop = top;
+        int index = 0;
+        for (std::wstring text; !(text = search::Example(size_t(index))).empty();) {
+            const float chip = std::max(48.f, TextWidth(text, 13, DWRITE_FONT_WEIGHT_NORMAL) + 26);
+            if (x + chip > width - padding && x > padding) {
+                x = padding;
+                rowTop += kRow + 8;
+            }
+            items.push_back(Item{kTry, kTryIds + index, D2D1::RectF(x, rowTop, x + chip, rowTop + kRow), text});
+            navigation.push_back(kTryIds + index++);
+            x += chip + 8;
+        }
+        return rowTop + kRow;
+    });
+}
+
+static std::wstring FileFacts(const FoundFile& file) {
+    return rust::Take(otb_file_words(file.facts, file.path.data(), file.path.size(), rust::Lang()));
 }
 
 float SearchPanel::PlaceCardLabels(float& width, const float& padding, auto& ordinary, float& top) {
@@ -244,7 +285,7 @@ float SearchPanel::PlaceCardLabels(float& width, const float& padding, auto& ord
     float rowTop = top;
     for (int i : ordinary) {
         items.push_back(Item{kFile, kFileIds + i, D2D1::RectF(padding, rowTop + 2, width - padding, rowTop + 2 + 52), files[i].name,
-                             files[i].path.substr(0, files[i].path.find_last_of(L'\\')), i});
+                             FileFacts(files[i]), i});
         navigation.push_back(kFileIds + i);
         rowTop += 56;
         items.push_back(Item{kSeparator, 0, D2D1::RectF(padding, rowTop, width - padding, rowTop + .5f)});
@@ -303,6 +344,16 @@ void SearchPanel::FitCardColumns(float& width, const bool& reference, const floa
             }
             return top + ((count + across - 1) / across) * rowHeight;
         });
+    if (!windows.empty())
+        card(L"열린 창", [&](float top) {
+            for (size_t i = 0; i < windows.size(); ++i) {
+                items.push_back(Item{kWindow, kWindowIds + int(i), D2D1::RectF(padding, top, width - padding, top + 52), windows[i].title,
+                                     ProgramStem(windows[i].executable), int(i)});
+                navigation.push_back(kWindowIds + int(i));
+                top += 56;
+            }
+            return top - 4;
+        });
     if (query.empty()) {
         LayoutCardRows(width, padding, titleGap, titleHeight, card);
     }
@@ -311,7 +362,7 @@ void SearchPanel::FitCardColumns(float& width, const bool& reference, const floa
         card(query.empty() ? L"주제별 설정" : L"설정 및 제어판", [&](float top) {
             float x = padding, rowTop = top;
             for (size_t i = 0; i < settings.size(); ++i) {
-                float chip = 13 + 18 + 7 + TextWidth(settings[i]->name, 13, DWRITE_FONT_WEIGHT_NORMAL) + 13;
+                float chip = std::min(width - 2 * padding, 13 + 18 + 7 + TextWidth(settings[i]->name, 13, DWRITE_FONT_WEIGHT_NORMAL) + 16);
                 if (x + chip > width - padding && x > padding) {
                     x = padding;
                     rowTop += 36 + 7;
@@ -354,11 +405,10 @@ void SearchPanel::LayoutCards(float width) {
     };
     // Oriel's answers: a sum, a timer or a focus session, first (Enter takes it).
     if (command.type != search::Command::None)
-        card(command.type == search::Command::Sum ? L"계산" : command.type == search::Command::Timer ? L"타이머" : L"집중", [&](float top) {
-            items.push_back(Item{kAnswer, kAnswerId, D2D1::RectF(padding, top, width - padding, top + 56), command.answer,
-                                 command.type == search::Command::Sum ? L"Enter: 결과 복사" : L"Enter: 시작"});
+        card(AnswerTitle(), [&](float top) {
+            items.push_back(Item{kAnswer, kAnswerId, D2D1::RectF(padding, top, width - padding, top + (qrSide ? 200 : 56)), command.answer, AnswerHint()});
             navigation.push_back(kAnswerId);
-            return top + 56;
+            return top + (qrSide ? 200 : 56);
         });
     FitCardColumns(width, reference, padding, titleGap, rowHeight, inner, y, titleHeight, card);
 }
@@ -454,6 +504,63 @@ void SearchPanel::DrawSearchField(ID2D1DeviceContext*& context, const bool& refe
     }
 }
 
+// The part of a name the question matched, on a tint behind the text. A part the line cuts off gets none.
+void SearchPanel::MarkMatch(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& line,
+                            const D2D1_COLOR_F& ink) const {
+    if (query.empty()) return;
+    int length = 0;
+    const size_t at = rust::Find(text, query, &length);
+    if (at == std::wstring::npos) return;
+    // Up to the match's end less the match: a space before it would not count at the end of a text.
+    const float end = TextWidth(text.substr(0, at + size_t(length)), size, weight), start = end - TextWidth(text.substr(at, size_t(length)), size, weight);
+    if (line.left + end > line.right || (TextWidth(text, size, weight) > line.right - line.left && line.left + end > line.right - 16)) return;
+    const float middle = (line.top + line.bottom) / 2, half = size * .72f;
+    Com<ID2D1SolidColorBrush> mark;
+    context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(0x2F7FE0, .22f) : D2D1::ColorF(0x6FA8FF, .32f), mark.Put());
+    if (mark) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(line.left + start - 2, middle - half, line.left + end + 2, middle + half), 5, 5), mark.Get());
+}
+
+const wchar_t* SearchPanel::AnswerTitle() const {
+    using search::Command;
+    switch (command.type) {
+    case Command::Sum: return command.unit ? L"단위 변환" : L"계산";
+    case Command::Timer: return L"타이머";
+    case Command::Pc: return L"이 PC";
+    case Command::Date: return L"날짜와 시간";
+    case Command::Reminder: return L"리마인더";
+    case Command::Colour: return L"색상";
+    case Command::Password: return L"새 비밀번호";
+    case Command::Address: return L"이 PC의 IP 주소";
+    case Command::Qr: return L"QR 코드";
+    default: return L"집중";
+    }
+}
+
+const wchar_t* SearchPanel::AnswerHint() const {
+    using search::Command;
+    switch (command.type) {
+    case Command::Timer:
+    case Command::Focus: return L"Enter: 시작";
+    case Command::Pc: return L"Enter: 실행";
+    case Command::Reminder: return L"Enter: 추가";
+    case Command::Qr: return L"Enter: 그림 복사";
+    default: return L"Enter: 결과 복사";
+    }
+}
+
+void SearchPanel::DrawOpenWindow(ID2D1DeviceContext* context, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& soft, float scale, const Item& item,
+                                 const D2D1_RECT_F& bounds) {
+    const float cy = (bounds.top + bounds.bottom) / 2;
+    if (auto* icon = Icons::Get(context, windows[item.index].executable, int(31 * scale + .5f), L"", false, surface.Handle()))
+        context->DrawBitmap(icon, D2D1::RectF(bounds.left + 4.5f, cy - 15.5f, bounds.left + 35.5f, cy + 15.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    else
+        glyphs::Draw(context, "window", ink, D2D1::Point2F(bounds.left + 20, cy), 27);
+    const auto line = D2D1::RectF(bounds.left + 48, cy - 21, bounds.right - 8, cy + 2);
+    MarkMatch(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, line, ink);
+    draw::VerbatimLabel(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, line, ink);
+    draw::VerbatimLabel(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left + 48, cy + 1, bounds.right - 8, cy + 19), soft);
+}
+
 void SearchPanel::DrawWindowItem(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& scale,
     auto& item, D2D1_RECT_F& bounds, auto& highlight) {
     highlight(18);
@@ -463,9 +570,11 @@ void SearchPanel::DrawWindowItem(ID2D1DeviceContext*& context, const D2D1_COLOR_
         context->DrawBitmap(icon, D2D1::RectF(bounds.left + 4.5f, cy - 15.5f, bounds.left + 35.5f, cy + 15.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     else
         glyphs::Draw(context, "window", ink, D2D1::Point2F(bounds.left + 20, cy), 27);
-    Label(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left + 48, cy - 19, bounds.right, cy + 2), ink, false);
-    Label(context, item.detail, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left + 48, cy + 2, bounds.right, cy + 17), soft,
-          false);
+    // A file's own name and place, never the app's words for them in another language.
+    const auto line = D2D1::RectF(bounds.left + 48, cy - 21, bounds.right - 8, cy + 2);
+    MarkMatch(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, line, ink);
+    draw::VerbatimLabel(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, line, ink);
+    draw::VerbatimLabel(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left + 48, cy + 1, bounds.right - 8, cy + 19), soft);
 }
 
 void SearchPanel::DrawReferenceEdge(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink,
@@ -492,11 +601,50 @@ void SearchPanel::DrawEditChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F&
     context->CreateSolidColorBrush(inactive, chip.Put());
     context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 18, 18), chip.Get());
     highlight(18);
-    const char* glyph = command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
+    if (qrSide) {
+        DrawQr(context, D2D1::RectF(bounds.left + 8, bounds.top + 8, bounds.left + 192, bounds.top + 192));
+        draw::VerbatimLabel(context, item.text, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(bounds.left + 212, bounds.top + 20, bounds.right - 20, bounds.bottom - 56), ink, true);
+        Label(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(bounds.left + 212, bounds.bottom - 44, bounds.right - 20, bounds.bottom - 12), soft, false);
+        return;
+    }
+    static const char* const tasks[] = {"lock", "moon", "power", "folder", "close"};
+    const char* glyph = command.type == search::Command::Pc ? tasks[command.task] : command.type == search::Command::Date ? "calendar" : command.type == search::Command::Reminder ? "notification" : command.type == search::Command::Password ? "lock" : command.type == search::Command::Address ? "network" : command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
     const auto center = D2D1::Point2F(bounds.left + 26, (bounds.top + bounds.bottom) / 2);
-    glyphs::Draw(context, glyph, ink, center, 20.f);
+    if (command.type == search::Command::Colour) {
+        Com<ID2D1SolidColorBrush> swatch;
+        context->CreateSolidColorBrush(D2D1::ColorF(UINT32(command.colour)), swatch.Put());
+        const auto face = D2D1::RoundedRect(D2D1::RectF(center.x - 14, center.y - 14, center.x + 14, center.y + 14), 9, 9);
+        context->FillRoundedRectangle(face, swatch.Get());
+        swatch->SetColor(material::Wash(.5f));
+        context->DrawRoundedRectangle(face, swatch.Get(), 1);
+    } else {
+        glyphs::Draw(context, glyph, ink, center, 20.f);
+    }
     Label(context, item.text, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(bounds.left + 16 + 20 + 12, bounds.top, bounds.right - 130, bounds.bottom), ink, false);
     Label(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(bounds.right - 140, bounds.top, bounds.right - 16, bounds.bottom), soft, false);
+}
+
+// Black on white whatever the theme, on whole pixels: what a camera reads best.
+void SearchPanel::DrawQr(ID2D1DeviceContext* context, const D2D1_RECT_F& box) const {
+    const float scale = surface.Scale();
+    Com<ID2D1SolidColorBrush> black;
+    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), black.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(box, 14, 14), black.Get());
+    black->SetColor(D2D1::ColorF(0, 0, 0));
+    const int module = std::max(1, int((box.right - box.left) * scale) / (qrSide + 8));
+    const float side = module * qrSide / scale, step = module / scale;
+    const float left = std::round((box.left + (box.right - box.left - side) / 2) * scale) / scale, top = std::round((box.top + (box.bottom - box.top - side) / 2) * scale) / scale;
+    const auto before = context->GetAntialiasMode();
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+    for (int y = 0; y < qrSide; ++y)
+        for (int x = 0; x < qrSide; ++x) {
+            if (!qr[size_t(y) * qrSide + x]) continue;
+            int end = x;
+            while (end < qrSide && qr[size_t(y) * qrSide + end]) ++end;
+            context->FillRectangle(D2D1::RectF(left + x * step, top + y * step, left + end * step, top + (y + 1) * step), black.Get());
+            x = end;
+        }
+    context->SetAntialiasMode(before);
 }
 
 void SearchPanel::ApplyResultInset(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink) {
@@ -587,6 +735,15 @@ bool SearchPanel::DrawRecentRows(auto& item, ID2D1DeviceContext*& context, const
             DrawChipBackground(context, ink, inactive, item, bounds, highlight, chip);
         }, 17);
         break;
+    case kTry:
+        Press(context, item.id, bounds, [&] {
+            Com<ID2D1SolidColorBrush> chip;
+            context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(0x10151C, .07f) : D2D1::ColorF(0xFFFFFF, .12f), chip.Put());
+            context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 17, 17), chip.Get());
+            highlight(17);
+            draw::VerbatimLabel(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, bounds, ink);
+        }, 17);
+        break;
     case kClearRecent:
         Press(context, item.id, bounds, [&] {
             material::Rim(context, bounds, (bounds.bottom - bounds.top) / 2);
@@ -633,6 +790,12 @@ void SearchPanel::DrawSearchItem(ID2D1DeviceContext*& context, const bool& refer
             case kFile:
                 Press(context, item.id, r, [&] {
                     DrawWindowItem(context, ink, soft, scale, item, r, highlight);
+                });
+                break;
+            case kWindow:
+                Press(context, item.id, r, [&] {
+                    highlight(18);
+                    DrawOpenWindow(context, ink, soft, scale, item, r);
                 });
                 break;
             case kPicture:
@@ -696,24 +859,6 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     ClipSpots(scrolled, scrolledView);
 }
 
-namespace {
-void CopyText(const std::wstring& text) {
-    if (!OpenClipboard(nullptr)) return;
-    EmptyClipboard();
-    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-    if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
-        if (void* data = GlobalLock(memory)) {
-            memcpy(data, text.c_str(), bytes);
-            GlobalUnlock(memory);
-            if (!SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
-        } else {
-            GlobalFree(memory);
-        }
-    }
-    CloseClipboard();
-}
-}  // namespace
-
 void SearchPanel::Launch(const std::function<void()>& action, const std::wstring& fallback) {
     history.Add(!query.empty() ? query : fallback);
     Close();
@@ -740,13 +885,37 @@ void SearchPanel::OpenResult(int id) {
         if (chosen.type == search::Command::Sum) {
             std::wstring text = search::FormatNumber(chosen.value);
             text.erase(std::remove(text.begin(), text.end(), L','), text.end());
-            Launch([text] { CopyText(text); }, query);
+            Launch([text] { shell::CopyText(text); }, query);
+        } else if (chosen.type == search::Command::Qr) {
+            Launch([text = chosen.copy] { otb_qr_copy(text.data(), text.size()); }, query);
+        } else if (chosen.type == search::Command::Date || chosen.type == search::Command::Colour || chosen.type == search::Command::Address) {
+            Launch([text = chosen.copy] { shell::CopyText(text); }, query);
+        } else if (chosen.type == search::Command::Password) {
+            Launch([text = chosen.copy] { shell::CopyText(text, true); }, query);
+        } else if (chosen.type == search::Command::Reminder) {
+            Launch([title = chosen.copy, due = chosen.due] {
+                if (!google_tasks::Add(title, due)) Log("search", "reminder not saved");
+            }, query);
+        } else if (chosen.type == search::Command::Pc) {
+            Launch([task = chosen.task] { otb_pc_task(task); }, query);
         } else if (chosen.type != search::Command::None) {
             Launch([chosen] { activity::oriel::StartCountdown(chosen.seconds, chosen.type == search::Command::Focus); }, query);
         }
+    } else if (id >= kTryIds) {
+        for (const auto& item : items)
+            if (item.id == id) {
+                const std::wstring text = item.text;
+                field.SetText(text);
+                return;
+            }
     } else if (id == kWebId) {
         std::wstring address = WebAddress(query);
         Launch([address] { shell::Open(address); }, query);
+    } else if (id >= kWindowIds && id < kWindowIds + int(windows.size())) {
+        const AppWindow window = windows[id - kWindowIds];
+        Launch([window] {
+            if (SameWindowInstance(window.handle, window.executable, window.started)) ActivateWindow(window.handle);
+        }, query);
     } else if (id >= kFileIds && id < kPictureIds + 1000) {
         int index = id >= kPictureIds ? id - kPictureIds : id - kFileIds;
         if (index < int(files.size())) {
@@ -785,7 +954,49 @@ void SearchPanel::Pressed(int id) {
     }
 }
 
+void SearchPanel::FileMenu(const FoundFile& file) {
+    enum { kOpen = 1, kFolder, kPath };
+    POINT at;
+    input::PointerPosition(&at);
+    const std::wstring path = file.path, name = file.name;
+    const int choice = glass_menu::Run({{kOpen, L"열기", "window"}, {kFolder, L"파일 위치 열기", "folder"}, {kPath, L"경로 복사", "clipboard"}}, at);
+    if (choice == kOpen) Launch([path] { shell::Open(path); }, name);
+    else if (choice == kFolder) Launch([path] { shell::ShowInFolder(path); }, name);
+    else if (choice == kPath) Launch([path] { shell::CopyText(path); }, name);
+}
+
+void SearchPanel::WindowMenu(const AppWindow& found) {
+    enum { kShow = 1, kEnd };
+    POINT at;
+    input::PointerPosition(&at);
+    const AppWindow window = found;
+    const int choice = glass_menu::Run({{kShow, L"열기", "window"}, {}, {kEnd, L"창 닫기", "close"}}, at);
+    if (!choice || !SameWindowInstance(window.handle, window.executable, window.started)) return;
+    if (choice == kShow) {
+        Launch([window] { ActivateWindow(window.handle); }, query);
+        return;
+    }
+    admin::Close(window.handle);
+    std::erase_if(open, [&](const AppWindow& other) { return other.handle == window.handle; });
+    Rebuild();
+    ResetPresses();
+    Render();
+    ResizeToResults();
+}
+
 void SearchPanel::Context(int id) {
+    if (id >= kFileIds && id < kWindowIds + 1000) {
+        const bool prior = keepOnDeactivate;
+        keepOnDeactivate = true;
+        const size_t index = size_t(id >= kWindowIds ? id - kWindowIds : id >= kPictureIds ? id - kPictureIds : id - kFileIds);
+        if (id >= kWindowIds) {
+            if (index < windows.size()) WindowMenu(windows[index]);
+        } else if (index < files.size()) {
+            FileMenu(files[index]);
+        }
+        keepOnDeactivate = prior;
+        return;
+    }
     if (id < kAppIds || id >= kSettingIds) return;
     const size_t index = size_t(id - kAppIds);
     if (index >= apps.size()) return;

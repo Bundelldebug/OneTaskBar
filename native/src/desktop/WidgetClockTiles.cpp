@@ -12,6 +12,7 @@
 #include "ui/Loc.h"
 #include "ui/Style.h"
 #include "desktop/WidgetTiles.h"
+#include "desktop/CityClock.h"
 #include "shell/Pins.h"
 #include "system/DeviceLevels.h"
 #include "system/Weather.h"
@@ -116,6 +117,8 @@ void Sweep(ID2D1DeviceContext* context, D2D1_POINT_2F centre, int percent, ID2D1
 }
 
 }  // namespace
+
+std::wstring city_clock::Name(const std::wstring& zone) { return ZoneName(zone); }
 
 void WidgetTile::DrawMoon(ID2D1DeviceContext* context, const TileScheme& scheme) {
     // MoonTile: a 64 track disc with the lit part over it. Phase from the new moon of 2000-01-06 18:14 UTC.

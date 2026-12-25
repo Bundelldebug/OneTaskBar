@@ -1,0 +1,284 @@
+#include "FeatureChecks.h"
+
+#include <windowsx.h>
+
+#include <algorithm>
+#include <functional>
+
+#include "PanelProbe.h"
+#include "core/Json.h"
+#include "core/Log.h"
+#include "core/RustFeatures.h"
+#include "custom/ClipboardPanel.h"
+#include "desktop/CityClock.h"
+#include "dock/WindowPreview.h"
+#include "gfx/FrameClock.h"
+#include "launcher/CalendarPanel.h"
+#include "launcher/StashPanel.h"
+#include "launcher/Switcher.h"
+#include "settings/Backup.h"
+#include "shell/DataStore.h"
+#include "ui/Draw.h"
+#include "ui/GlassMenu.h"
+#include "ui/Tip.h"
+
+namespace otb {
+
+namespace {
+
+void Pump(int milliseconds) {
+    const auto until = GetTickCount64() + ULONGLONG(milliseconds);
+    while (GetTickCount64() < until) {
+        for (MSG message; PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE);) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
+        Sleep(4);
+    }
+}
+
+// A plain background, so that no picture shows the owner's screen.
+std::unique_ptr<Surface> Ground() {
+    auto ground = std::make_unique<Surface>(L"One TaskBar · 테스트 배경", true);
+    const auto display = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(display, &info);
+    ground->UseMonitorDpi(display);
+    ground->Place(info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top);
+    ground->Draw([](ID2D1DeviceContext* context) { context->Clear(D2D1::ColorF(0x5B7DA8)); });
+    ground->Show();
+    return ground;
+}
+
+HWND Own(const wchar_t* title, int x) {
+    return CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, x, 60, 420, 300, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+}
+
+}  // namespace
+
+void FeatureChecks::Answers(auto& check, auto& capture) {
+    SearchPanel search;
+    const std::pair<const wchar_t*, const wchar_t*> asked[] = {
+        {L"", L"search-empty"}, {L"30평", L"search-unit"}, {L"도쿄 시간", L"search-city"}, {L"100일 후", L"search-date"}, {L"#1F7558", L"search-colour"},
+        {L"qr https://example.com", L"search-qr"}, {L"비밀번호 20", L"search-password"}, {L"잠금", L"search-pc"}, {L"할 일 내일 우유 사기", L"search-reminder"}};
+    for (const auto& [text, name] : asked) {
+        search.OpenWith(text);
+        capture(search.Handle(), name);
+    }
+    search.ProbeWindows({{GetDesktopWindow(), L"3분기 보고서.docx - Word", L"", L"C:\\Windows\\write.exe"}, {GetDesktopWindow(), L"보고서 초안 - 메모장", L"", L"C:\\Windows\\notepad.exe"},
+                         {GetDesktopWindow(), L"계산기", L"", L"C:\\Windows\\System32\\calc.exe"}});
+    search.OpenWith(L"보고서");
+    check(search.FoundWindows() == 2, "open windows are found by their titles");
+    capture(search.Handle(), L"search-windows");
+    search.HideNow();
+}
+
+void FeatureChecks::Clipboard(auto& check, auto& capture) {
+    ClipboardPanel panel;
+    panel.ToggleBeside(nullptr);
+    const auto now = GetTickCount64();
+    const std::vector<clipboard_history::Entry> sample{{L"https://example.com/docs?id=1", false, now}, {L"#1F7558", false, now}, {L"금요일 오후 2시 · 디자인 리뷰", true, now},
+                                                       {L"회의 메모\r\n- 일정 확인\r\n- 자료 정리\r\n- 다음 주 발표", false, now - 120000}, {L"서울특별시 중구 세종대로 110", false, now - 420000},
+                                                       {L"간단한 메모", false, now - 600000}, {L"마지막 글", false, now - 700000}};
+    panel.shown = sample;
+    panel.Render();
+    capture(panel.Handle(), L"clipboard");
+    LRESULT none = 0;
+    panel.Extra(WM_KEYDOWN, VK_UP, 0, none);
+    check(panel.chosen == int(sample.size()) - 1, "up starts at the last entry");
+    for (int i = 0; i < 20; ++i) panel.Extra(WM_KEYDOWN, VK_UP, 0, none);
+    panel.Extra(WM_KEYDOWN, VK_DOWN, 0, none);
+    check(panel.chosen == 1 && panel.scroll == 0, "arrows keep to the list and in view");
+    capture(panel.Handle(), L"clipboard-chosen");
+    panel.find.SetText(L"없는 글");
+    check(panel.shown.empty(), "the clipboard search leaves only what it finds");
+    capture(panel.Handle(), L"clipboard-none");
+    check(panel.Back() && panel.find.Shown().empty() && !panel.Back(), "escape clears the search first");
+    panel.HideNow();
+}
+
+void FeatureChecks::Calendar(auto& capture) {
+    CalendarPanel calendar;
+    calendar.ToggleBeside(nullptr);
+    Pump(500);
+    const SYSTEMTIME now{2026, 12, 5, 25}, next{2027, 1, 5, 1};
+    calendar.ProbeDay(next, now, {{20270101, {L"주간 디자인 리뷰", L"우유 사기"}}, {20270115, {L"치과 예약"}}, {20261230, {L"송년회"}}});
+    capture(calendar.Handle(), L"calendar");
+    calendar.HideNow();
+}
+
+void FeatureChecks::Stash(auto& check, auto& capture) {
+    const std::wstring sample = DataFolder() + L"\\회의 자료.txt";
+    if (FILE* file = _wfopen(sample.c_str(), L"wb")) {
+        const std::string text(1536, 'a');
+        std::fwrite(text.data(), 1, text.size(), file);
+        std::fclose(file);
+    }
+    bool gone = false, folder = false;
+    const std::wstring facts = rust::Take(otb_stash_words(sample.data(), sample.size(), rust::Lang(), &gone));
+    check(!gone && facts.find(L"1.5") != facts.npos, "a kept file tells its size");
+    const std::wstring data = DataFolder(), lost = data + L"\\없는 파일.png";
+    check(!rust::Take(otb_stash_words(data.data(), data.size(), rust::Lang(), &folder)).empty() && !folder, "a kept folder is told as one");
+    check(!rust::Take(otb_stash_words(lost.data(), lost.size(), rust::Lang(), &gone)).empty() && gone, "a file that is gone is told");
+    StashPanel stash;
+    stash.rows.resize(3);
+    stash.height = 40 + 3 * 44 + 10;
+    const std::wstring paths[] = {sample, data, lost};
+    for (size_t i = 0; i < 3; ++i) {
+        stash.rows[i].path = paths[i];
+        stash.rows[i].box = D2D1::RectF(8, 40 + 44.f * i, stash.width - 8, 84 + 44.f * i);
+        stash.rows[i].remove = D2D1::RectF(stash.width - 46, 46 + 44.f * i, stash.width - 14, 78 + 44.f * i);
+        stash.rows[i].facts = rust::Take(otb_stash_words(paths[i].data(), paths[i].size(), rust::Lang(), &stash.rows[i].missing));
+    }
+    stash.Place();
+    stash.Render();
+    stash.surface.Show();
+    capture(stash.surface.Handle(), L"stash");
+    stash.Hide();
+    DeleteFileW(sample.c_str());
+}
+
+void FeatureChecks::Windows(auto& check, auto& capture) {
+    HWND own[3]{};
+    for (int i = 0; i < 3; ++i) own[i] = Own(i ? L"메모" : L"아주 긴 제목을 가진 창은 미리보기에서 끝이 잘려 보입니다", 40 + i * 60);
+    Pump(200);
+    ShowWindow(own[2], SW_SHOWMINNOACTIVE);
+    const int middle = GetSystemMetrics(SM_CXSCREEN) / 2, low = GetSystemMetrics(SM_CYSCREEN);
+    WindowPreviews view;
+    view.ShowNow(L"probe", L"One TaskBar", {own[0], own[1], own[2]}, RECT{middle - 24, low - 80, middle + 24, low - 32});
+    capture(view.surface.Handle(), L"previews");
+    check(view.tiles.size() == 3 && WindowPreviews::TitleInset(view.tiles[2]) > 0, "a minimized window is marked in the previews");
+    LRESULT result = 0;
+    const auto at = [&](const D2D1_RECT_F& box) { return MAKELPARAM(int((box.left + 30) * view.surface.Scale()), int((box.top + 60) * view.surface.Scale())); };
+    if (view.tiles.size() == 3) view.Message(WM_MBUTTONUP, 0, at(view.tiles[1].box), result);
+    Pump(900);
+    check(!IsWindow(own[1]) && IsWindow(own[0]), "the middle button closes the window under it");
+    view.Close();
+
+    own[1] = Own(L"사진", 100);
+    WindowSwitcher strip;
+    strip.probing = true;
+    strip.all = strip.items = {AppWindow{own[0], L"보고서"}, AppWindow{own[1], L"사진"}, AppWindow{own[2], L"시계"}};
+    strip.selected = 1;
+    strip.Arrange();
+    capture(strip.Handle(), L"switcher");
+    strip.Navigate(VK_DELETE);
+    strip.Navigate(VK_DELETE);
+    Pump(150);
+    check(!IsWindow(own[1]) && IsWindow(own[0]) && IsWindow(own[2]) && strip.closing.size() == 1, "Delete closes the chosen window once");
+    strip.selected = 0;
+    const auto key = WindowSwitcher::CloseKey(strip.tiles[0]);
+    const float x = (key.left + key.right) / 2 + strip.Shift(), y = (key.top + key.bottom) / 2;
+    check(strip.HitClose(x, y) == 0 && strip.HitClose(x - 40, y) == -1, "the close key answers only on the chosen card");
+    strip.Finish(false);
+    Pump(500);
+    for (HWND window : own)
+        if (IsWindow(window)) DestroyWindow(window);
+}
+
+void FeatureChecks::Bar(auto& check, auto& capture) {
+    check(glass_menu::CheckKeys([&](HWND window) { capture(window, L"menu-keys"); }), "arrows, Enter and the submenu in a menu");
+    Dock dock(false);
+    otb_meter_probe(42, 93, 1.25 * 1048576, 12 * 1024);
+    dock.extras = {L"cpu", L"memory", L"network", L"calendar"};
+    dock.Layout();
+    dock.DrawStatus();
+    capture(dock.StatusWindow(), L"dock-status");
+    check(dock.StatusWords(kExtra).find(L"42%") != std::wstring::npos && !dock.StatusWords(kQuick).empty(), "status readings in words");
+    const float cpu = dock.extrasX + 5, network = dock.extrasX + 48 + 30, last = dock.extrasX + 48 + 36 + 5;
+    const auto hit = [&](float dip) { return dock.HitStatus(int(dip * dock.status.Scale())); };
+    check(hit(cpu) == kExtra && hit(network) == kExtra + 2 && hit(last) == kExtra + 3 && hit(dock.clockX + 5) == kClock, "the wider network column keeps its neighbours' places");
+    if (!dock.items.empty()) {
+        dock.items[0].pin.executable = L"C:\\Example\\probe-player.exe";
+        const std::wstring name = L"probe-player.exe";
+        otb_mute_probe(name.data(), name.size(), true);
+        otb_mute_probe(L"", 0, true);
+        for (auto& item : dock.items)
+            if (item.windows.empty()) item.windows.assign(1, GetDesktopWindow());
+        dock.items[0].windows.assign(4, GetDesktopWindow());
+        dock.DropOver(std::min(1, int(dock.items.size()) - 1));
+        dock.DrawApps();
+        const auto marked = std::count_if(dock.paintedAppSignals.begin(), dock.paintedAppSignals.end(), [](const auto& signal) { return signal.muted; });
+        check(dock.paintedAppSignals[0].muted && marked == 1, "only the app whose sound is off is marked");
+    }
+    capture(dock.AppsWindow(), L"dock-apps");
+    dock.DropOver(-1);
+}
+
+void FeatureChecks::Backup(auto& check) {
+    Json before, after;
+    const std::wstring file = DataFolder() + L"\\check-backup.json";
+    bool ok = data::Load(L"settings.json", before) && backup::Save(file);
+    Json changed = before;
+    changed.Set("DockSpacing", Json::Of(3.0));
+    changed.Set("GoogleTasksClientSecret", Json::Of(std::wstring(L"own")));
+    ok = ok && data::Save(L"settings.json", changed) && backup::Restore(file) == backup::Result::kRestored && data::Load(L"settings.json", after);
+    check(ok && after["DockSpacing"].Number(12) == before["DockSpacing"].Number(12) && after["GoogleTasksClientSecret"].String() == L"own",
+          "a backup comes back, and this PC's own sign-in stays");
+    check(backup::Restore(LegacyDataFolder() + L"\\settings.json") == backup::Result::kNotBackup, "another file is refused");
+}
+
+bool FeatureChecks::Run(std::string& report) {
+    bool passed = true;
+    auto check = [&](bool ok, const char* name) {
+        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
+        passed = passed && ok;
+    };
+    auto capture = [&](HWND window, const wchar_t* name) {
+        Pump(650);
+        if (!SaveProbeWindow(window, DataFolder() + L"\\" + name + L".png")) check(false, ("picture " + Narrow(name)).c_str());
+    };
+    style::Reload();
+    LauncherPanel::KeepOnDeactivate(true);
+    {
+        const auto ground = Ground();
+        Answers(check, capture);
+        Clipboard(check, capture);
+        Calendar(capture);
+        Stash(check, capture);
+        Windows(check, capture);
+        passed = Dock::CheckInput(report) && passed;
+        Bar(check, capture);
+        Backup(check);
+    }
+    LauncherPanel::KeepOnDeactivate(false);
+    return passed;
+}
+
+bool Dock::CheckInput(std::string& report) {
+    bool passed = true;
+    auto check = [&](const char* name, bool ok) {
+        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
+        passed = passed && ok;
+    };
+    HWND own[2]{};
+    for (int i = 0; i < 2; ++i)
+        own[i] = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP | WS_VISIBLE, 40 + i * 30, 40, 200, 120, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    const HWND turned[2] = {own[1], own[0]};
+    SetWindowPos(own[0], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    const bool first = otb_window_last(turned, 2) == own[0];
+    SetWindowPos(own[1], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    check("Ctrl+click finds the window on top, whatever the order of the list", first && otb_window_last(own, 2) == own[1]);
+    ShowWindow(own[1], SW_HIDE);
+    check("and passes over a hidden one", otb_window_last(own, 2) == own[0]);
+    RECT box{};
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromWindow(own[0], MONITOR_DEFAULTTONEAREST), &info);
+    const bool tiled = otb_window_tile(own[0], own[0], 2, 1) && GetWindowRect(own[0], &box);
+    check("a window takes the right half", tiled && std::abs(box.left - (info.rcWork.left + info.rcWork.right) / 2) <= 1 && std::abs(box.right - info.rcWork.right) <= 1);
+    check("always on top and back", otb_window_set_topmost(own[0], true, nullptr) && otb_window_topmost(own[0]) && otb_window_set_topmost(own[0], false, nullptr) &&
+                                        !otb_window_topmost(own[0]));
+    const std::wstring zone = L"Pacific Standard Time", city = city_clock::Name(zone);
+    const std::wstring here = rust::Take(otb_clock_words(L"", 0, L"", 0, rust::Lang())), there = rust::Take(otb_clock_words(zone.data(), zone.size(), city.data(), city.size(), rust::Lang()));
+    check("the clock's tip adds the chosen city", !here.empty() && there.size() > here.size() + 4 && there[here.size()] == L'\n');
+    ui::ShowTip(own[0], there);
+    const HWND tip = otb_tip_show(own[0], there.data(), there.size(), ui::TipLook());
+    Pump(400);
+    check("the tooltip is drawn in the app's colours", tip && SaveProbeWindow(tip, DataFolder() + L"\\tooltip.png"));
+    ui::HideTip(own[0]);
+    for (HWND window : own) DestroyWindow(window);
+    return passed;
+}
+
+}  // namespace otb

@@ -436,8 +436,11 @@ void Overview::DrawOverviewCard(auto& page, ID2D1DeviceContext*& context, auto& 
         material::Film(context, card.box, 18, 1);
         if (hover == kCard + int(i)) fill(card.box, 18, 1, 1, 1, .08f);
         icon(item, card.box.left + 9, card.box.top + 9 + 5, 19);
+        const bool low = item.handle && IsIconic(item.handle);
+        // Minimized: the bar the previews and Alt+Tab use.
+        if (low) fill(D2D1::RectF(card.box.left + 34, card.box.top + 25, card.box.left + 43, card.box.top + 27), 1, 1, 1, 1, .75f);
         draw::Label(context, item.title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                    D2D1::RectF(card.box.left + 9 + 24, card.box.top + 9, card.box.right - 9 - 28, card.box.top + 39), material::Text(), false);
+                    D2D1::RectF(card.box.left + 9 + (low ? 38 : 24), card.box.top + 9, card.box.right - 9 - 28, card.box.top + 39), material::Text(), false);
         spots.push_back({card.close, kClose + int(i)});
         if (hover == kClose + int(i)) fill(card.close, 12, 1, 1, 1, .14f);
         glyphs::Draw(context, "close", material::Text(), D2D1::Point2F((card.close.left + card.close.right) / 2, (card.close.top + card.close.bottom) / 2), 12);
@@ -474,7 +477,10 @@ void Overview::DrawWindowImage(ID2D1DeviceContext*& context, auto& brush, auto& 
         float start = (image.left + image.right) / 2 - shown * 34.f / 2;
         for (size_t n = 0; n < shown; ++n) icon(desktops[index].windows[n], start + n * 34 + 4, (image.top + image.bottom) / 2 - 13, 26);
     }
-    draw::Label(context, desktops[index].name, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(box.left, box.top + 97, box.right, box.top + 112), material::Text(), false);
+    // The name and how many windows are there.
+    const size_t open = desktops[index].windows.size();
+    draw::Label(context, open ? desktops[index].name + L" · " + std::to_wstring(open) : desktops[index].name, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                D2D1::RectF(box.left + 4, box.top + 97, box.right - 4, box.top + 112), material::Text(), false);
     x += widths[index] + 8;
 }
 
@@ -725,6 +731,12 @@ std::optional<bool> Overview::DispatchOverviewInput(UINT& message, WPARAM& wPara
         else if (wParam == VK_LEFT) Select(selected - 1);
         else if (wParam == VK_RIGHT) Select(selected + 1);
         else if (wParam == VK_RETURN) Execute(0);
+        else if ((wParam >= '1' && wParam <= '9') || (wParam >= VK_NUMPAD1 && wParam <= VK_NUMPAD9)) {
+            // As a click on the strip: the number chooses the desktop, again switches to it.
+            const int index = int(wParam) - (wParam >= VK_NUMPAD1 ? VK_NUMPAD1 : '1');
+            if (index == selected) Execute(0);
+            else Select(index);
+        }
         result = 0;
         return true;
     case WM_ACTIVATE:
@@ -754,6 +766,13 @@ bool Overview::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_LBUTTONDBLCLK:
     case WM_LBUTTONUP: {
         return ActivateOverviewHit(result, x, y);
+    }
+    case WM_MBUTTONUP: {
+        int hit = HitTest(x, y);
+        if (hit >= kCard && hit < kClose) hit += kClose - kCard;
+        if (hit >= kClose) SelectWindowCard(hit);
+        result = 0;
+        return true;
     }
     case WM_MOUSEWHEEL:
         ChangePage(GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1);

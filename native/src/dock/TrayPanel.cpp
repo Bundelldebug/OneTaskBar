@@ -1,4 +1,5 @@
 #include "dock/TrayPanel.h"
+#include "ui/Tip.h"
 #include "ui/TouchInput.h"
 #include "dock/PopupPlacement.h"
 #include "ui/Style.h"
@@ -251,31 +252,8 @@ int TrayPanel::HitTest(float x, float y) const {
 
 // The button's name, as its tooltip.
 void TrayPanel::Tip(int index) {
-    if (!tip) {
-        tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0,
-                              surface.Handle(), nullptr, GetModuleHandleW(nullptr), nullptr);
-        TOOLINFOW info{TTTOOLINFOW_V1_SIZE};
-        info.uFlags = TTF_TRACK | TTF_ABSOLUTE;
-        info.hwnd = surface.Handle();
-        info.uId = 1;
-        info.lpszText = const_cast<wchar_t*>(L"");
-        SendMessageW(tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
-        SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, 400);
-    }
-    TOOLINFOW info{TTTOOLINFOW_V1_SIZE};
-    info.hwnd = surface.Handle();
-    info.uId = 1;
-    if (index < 0 || index >= int(items.size())) {
-        SendMessageW(tip, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&info));
-        return;
-    }
-    tipText = items[index].name;
-    info.lpszText = const_cast<wchar_t*>(tipText.c_str());
-    SendMessageW(tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
-    POINT at;
-    input::PointerPosition(&at);
-    SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(at.x, at.y + 20));
-    SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&info));
+    if (index < 0 || index >= int(items.size())) ui::HideTip(surface.Handle());
+    else ui::ShowTip(surface.Handle(), items[size_t(index)].name);
 }
 
 bool TrayPanel::ReleaseSession(UINT& message, float& x, float& y, auto& react) {

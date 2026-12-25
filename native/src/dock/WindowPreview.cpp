@@ -1,4 +1,9 @@
 #include "dock/WindowPreview.h"
+#include "core/RustFeatures.h"
+#include "shell/AdminSupport.h"
+#include "ui/GlassMenu.h"
+#include "ui/Tip.h"
+#include "ui/TouchInput.h"
 #include "shell/AdminSupport.h"
 #include "dock/PopupPlacement.h"
 #include "gfx/FrameClock.h"
@@ -20,7 +25,7 @@ namespace otb {
 namespace {
 
 constexpr UINT kOutsidePress = WM_APP + 121;
-constexpr UINT_PTR kShowTimer = 1, kHideTimer = 2, kRefreshTimer = 3, kRebuildTimer = 4;
+constexpr UINT_PTR kShowTimer = 1, kHideTimer = 2, kRefreshTimer = 3, kRebuildTimer = 4, kTitleTimer = 5;
 }  // namespace
 
 WindowPreviews::WindowPreviews() : surface(L"One TaskBar · 창 미리보기", false, true) {
@@ -59,6 +64,7 @@ void WindowPreviews::Leave() {
 }
 
 void WindowPreviews::Close() {
+    RestOverTile(false);
     SendClose();
     CancelMotion();
     KillTimer(surface.Handle(), kRebuildTimer);
@@ -217,8 +223,16 @@ void WindowPreviews::DrawPreviewTile(ID2D1DeviceContext* context, ID2D1SolidColo
         brush->SetColor(material::Wash(.08f * alpha));
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(tile.box.left, tile.box.top + 26, tile.box.right, tile.box.bottom), 10, 10), brush);
     }
+    const float inset = TitleInset(tile);
+    if (inset > 0) {
+        // A dot for the window in use, the bar of the window button for a minimized one.
+        const bool low = IsIconic(tile.source);
+        const float middle = tile.box.top + 13, from = tile.box.left + 6;
+        brush->SetColor(low ? material::Text(.6f * alpha) : D2D1::ColorF(style::Dark() ? 0x6FA8FF : 0x2F7FE0, alpha));
+        context->FillRoundedRectangle(D2D1::RoundedRect(low ? D2D1::RectF(from, middle + 2, from + 9, middle + 4) : D2D1::RectF(from, middle - 3, from + 6, middle + 3), low ? 1.f : 3.f, low ? 1.f : 3.f), brush);
+    }
     draw::Label(context, tile.title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                D2D1::RectF(tile.box.left + 5, tile.box.top + 3, tile.box.right - 31, tile.box.top + 23), text, false);
+                D2D1::RectF(tile.box.left + 5 + inset, tile.box.top + 3, tile.box.right - 31, tile.box.top + 23), text, false);
     if (hot && hoverClose) {
         brush->SetColor(material::Wash(.12f * alpha));
         context->FillRoundedRectangle(D2D1::RoundedRect(tile.close, 12, 12), brush);
@@ -259,6 +273,60 @@ void WindowPreviews::Render() {
     });
 }
 
+float WindowPreviews::TitleInset(const Tile& tile) {
+    return tile.isGroup ? 0.f : IsIconic(tile.source) ? 13.f : tile.source == GetForegroundWindow() ? 10.f : 0.f;
+}
+
+void WindowPreviews::RestOverTile(bool hot) {
+    ui::HideTip(surface.Handle());
+    KillTimer(surface.Handle(), kTitleTimer);
+    if (hot) SetTimer(surface.Handle(), kTitleTimer, 600, nullptr);
+}
+
+// The previews go first: their live pictures would lie over the menu.
+void WindowPreviews::TileMenu(HWND source) {
+    enum { kSize = 1, kMinimize, kTop, kOthers, kClose, kLeftHalf, kRightHalf };
+    std::vector<HWND> others;
+    for (HWND window : sources)
+        if (window != source && IsWindow(window)) others.push_back(window);
+    Close();
+    if (!IsWindow(source)) return;
+    const LONG_PTR look = GetWindowLongPtrW(source, GWL_STYLE);
+    const bool large = IsZoomed(source), low = IsIconic(source), top = otb_window_topmost(source);
+    std::vector<GlassMenuItem> entries;
+    if (low || (look & WS_MAXIMIZEBOX)) entries.push_back({kSize, low || large ? L"이전 크기로" : L"최대화", "window"});
+    if (!low && (look & WS_MINIMIZEBOX)) entries.push_back({kMinimize, L"최소화", "show-desktop"});
+    if (look & WS_THICKFRAME) {
+        entries.push_back({kLeftHalf, L"왼쪽 절반에 놓기", "back"});
+        entries.push_back({kRightHalf, L"오른쪽 절반에 놓기", "chevron"});
+    }
+    entries.push_back({kTop, top ? L"항상 위에 표시 해제" : L"항상 위에 표시", "pin"});
+    entries.push_back({});
+    if (!others.empty()) entries.push_back({kOthers, L"다른 창 모두 닫기", "close"});
+    entries.push_back({kClose, L"창 닫기", "close"});
+    POINT at;
+    input::PointerPosition(&at);
+    const int choice = glass_menu::Run(entries, at);
+    if (choice == kOthers) {
+        for (HWND window : others)
+            if (IsWindow(window)) admin::Close(window);
+    }
+    if (!IsWindow(source)) return;
+    if (choice == kSize) {
+        ShowWindowAsync(source, low || large ? SW_RESTORE : SW_MAXIMIZE);
+        ActivateWindow(source);
+    } else if (choice == kLeftHalf || choice == kRightHalf) {
+        otb_window_tile(source, source, 2, choice == kRightHalf);
+        ActivateWindow(source);
+    } else if (choice == kMinimize) {
+        if (!admin::Minimize(source)) ShowWindowAsync(source, SW_MINIMIZE);
+    } else if (choice == kTop) {
+        otb_window_set_topmost(source, !top, nullptr);
+    } else if (choice == kClose) {
+        admin::Close(source);
+    }
+}
+
 int WindowPreviews::HitTile(float x, float y, bool& onClose) const {
     onClose = false;
     for (size_t i = 0; i < tiles.size(); ++i) {
@@ -284,6 +352,7 @@ bool WindowPreviews::TrackPreviewClose(float& x, float& y) {
                  : pages > 1 && x >= next.left && x < next.right && y >= next.top && y < next.bottom ? 3
                                                                                                       : 0;
     if (tile != hoverTile || onClose != hoverClose || keyHot != hoverKey) {
+        RestOverTile(tile >= 0 && !onClose);
         hoverTile = tile;
         hoverClose = onClose;
         hoverKey = keyHot;
@@ -352,6 +421,12 @@ std::optional<bool> WindowPreviews::HandlePreviewEvents(UINT& message, WPARAM& w
         } else if (wParam == kRebuildTimer) {
             KillTimer(surface.Handle(), kRebuildTimer);
             Rebuild();
+        } else if (wParam == kTitleTimer) {
+            KillTimer(surface.Handle(), kTitleTimer);
+            if (!overPopup || hoverClose || hoverTile < 0 || hoverTile >= int(tiles.size())) return true;
+            const Tile& tile = tiles[size_t(hoverTile)];
+            const float room = tile.box.right - 31 - tile.box.left - 5 - TitleInset(tile);
+            if (draw::TextWidth(tile.title, 11, DWRITE_FONT_WEIGHT_NORMAL) > room) ui::ShowTip(surface.Handle(), tile.title);
         }
         return true;
     case WM_MOUSEMOVE: {
@@ -368,6 +443,7 @@ bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
     case WM_MOUSELEAVE:
         tracking = false;
         overPopup = false;
+        RestOverTile(false);
         hoverTile = -1;
         hoverKey = 0;
         Render();
@@ -375,6 +451,16 @@ bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
         return true;
     case WM_LBUTTONUP: {
         return SwitchPreviewPage(result, x, y);
+    }
+    case WM_MBUTTONUP:
+    case WM_RBUTTONUP: {
+        bool onClose = false;
+        const int tile = HitTile(x, y, onClose);
+        result = 0;
+        if (tile < 0 || tiles[size_t(tile)].isGroup) return true;
+        if (message == WM_MBUTTONUP) BeginClose(tiles[size_t(tile)].source);
+        else TileMenu(tiles[size_t(tile)].source);
+        return true;
     }
     case WM_MOUSEACTIVATE:
         result = MA_NOACTIVATE;

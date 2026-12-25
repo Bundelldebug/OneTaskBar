@@ -189,6 +189,10 @@ void Dock::DrawSideBluetooth(ID2D1DeviceContext*& context, auto& ink, bool& quic
             {L"bluetooth", "bluetooth"}, {L"buds", "earbuds"}, {L"calendar", "calendar"}, {L"capture", "screenshot"},
             {L"manager", "task-manager"}, {L"settings", "home"}, {L"touch-keyboard", "keyboard"}, {L"cast", "cast"}, {L"desktop", "show-desktop"}};
         part(kExtra + int(i), extrasX + (i + .5f) * 24, [&] {
+            if (IsMeter(extras[i])) {
+                DrawMeter(context, extras[i], D2D1::Point2F(22, extrasX + (i + .5f) * 24), ink(), true);
+                return;
+            }
             for (const auto& kind : kinds)
                 if (kind.first == extras[i])
                     glyphs::Draw(context, kind.second, ink(), D2D1::Point2F(22, extrasX + (i + .5f) * 24), 17);

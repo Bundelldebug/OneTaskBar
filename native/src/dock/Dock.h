@@ -30,6 +30,10 @@ struct AppRef;
 }
 
 class AudioWatcher;
+struct GlassMenuItem;
+namespace rust {
+class JumpList;
+}
 
 // The apps pill's slots (DIPs): the first item, the step, and the extra gap before apps that are not pinned.
 constexpr float kAppPitch = 46, kAppGroupGap = 12;
@@ -56,6 +60,10 @@ class Dock {
 public:
     explicit Dock(bool replace, HMONITOR monitor = nullptr, bool showApps = true, bool showStatus = true,
                   std::function<int(bool&)> powerReader = {});
+    // Win+number: app `index` of the row, or one more window of it.
+    void OpenByNumber(int index, bool another);
+    // --dock-input-test: the shortcuts on windows of its own.
+    static bool CheckInput(std::string& report);
     void SetDisplayParts(bool showApps, bool showStatus);
     static bool CheckDex();
     static bool CheckRowMotion();
@@ -175,6 +183,7 @@ public:
 
 private:
     friend class DockDisplays;
+    friend struct FeatureChecks;
     friend class PinnedTrayChecks;
     Dock* Origin() const;
     void Select();
@@ -351,9 +360,42 @@ private:
     // The previews follow the pointer over the apps (WindowPreviewManager.Enter / Leave).
     void PreviewHover();
     // The app name as the system tooltip (the C# ToolTip, enabled while the app has no windows), after 400 ms.
-    HWND tip = nullptr;
     void ShowTip();
     void HideTip();
+    // DockInput.cpp: the middle button, the wheel, files dropped on an app, the window entries of its menu.
+    void AcceptFiles();
+    void DropOver(int index);
+    bool DropTimer(WPARAM id);
+    void DropFiles(const std::vector<std::wstring>& paths);
+    void CycleWindows(const Item& item, int step);
+    void LastWindow(const Item& item);
+    void OpenAnother(const Item& item);
+    bool ModifiedClick(const Item& item);
+    void TileWindows(const Item& item);
+    bool MiddleButton(UINT message, LPARAM point);
+    bool WheelOverApps(WPARAM w, LPARAM point);
+    bool WheelOverStatus(WPARAM w);
+    bool MiddleOverStatus(UINT message);
+    static bool AddJumpList(const rust::JumpList& jump, std::vector<GlassMenuItem>& entries);  // true when the app names tasks
+    void AddWindowActions(const Item& item, const std::wstring& program, std::vector<GlassMenuItem>& entries);
+    static void AddCloseAction(const Item& item, std::vector<GlassMenuItem>& entries);
+    bool RunWindowAction(int choice, const Item& item, const std::wstring& program, const rust::JumpList* jump);
+    int dropOver = -1, middle = -1, middleClick = 0, appWheel = 0, statusWheel = 0;
+    bool statusMiddle = false, wheelWindows = true, wheelVolume = true;
+    HWND cycled = nullptr;
+    ULONGLONG cycledAt = 0;
+    // The readings among the status shortcuts ("cpu", "memory", "network"), and the tooltips and menu of the capsule.
+    static constexpr UINT_PTR kMeterTimer = 9;
+    static bool IsMeter(const std::wstring& key);
+    float ExtrasWidth(size_t count) const;
+    void DrawMeter(ID2D1DeviceContext* context, const std::wstring& key, D2D1_POINT_2F at, D2D1_COLOR_F ink, bool tight) const;
+    void WatchMeters(bool battery);
+    bool StatusInputTimer(WPARAM id);
+    std::wstring StatusWords(int part) const;
+    void StatusTip(int part);
+    void AddStatusActions(int part, std::vector<GlassMenuItem>& entries) const;
+    bool RunStatusAction(int choice);
+    int meterSeen = -1;
     HWND foreground = nullptr;
     int hover = -1, statusHover = -1;
     bool tracking = false, statusTracking = false, startHover = false, startTracking = false;
@@ -367,6 +409,7 @@ private:
         int titleCount;
         bool alert;
         double progress;
+        bool muted;
         bool operator==(const AppSignal&) const = default;
     };
     AppSignal ReadAppSignal(const Item& item) const;
@@ -457,7 +500,7 @@ private:
     void PaintStatusTime(ID2D1DeviceContext*& context, const bool& clockTaken, auto& brush, auto& part);
     void PaintStatusPress(ID2D1DeviceContext*& context, int& index, float& centreX, auto& body);
     void PaintStatusDot(ID2D1DeviceContext*& context, const bool& clockTaken);
-    void AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& entries, auto& places, std::wstring& program);
+    void AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& entries, auto& places, std::wstring& program, const rust::JumpList* jump);
     void AddPinnedActions(auto& entries, auto& places);
     void ActivateDockProcess(int& index);
     void ActivateItemWindow(auto& item);
@@ -495,6 +538,7 @@ private:
     void DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brush, auto& item, float& fade,
         D2D1_RECT_F& box);
     void DrawLauncherButtons(ID2D1DeviceContext*& context, const bool& dex, auto& brush);
+    void DrawMuteMark(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, const D2D1_RECT_F& box, float cell, float fade) const;
     void DrawAppIndicator(const ULONGLONG& now, bool& animateLoading, ID2D1DeviceContext*& context, const bool& dex,
         auto& brush, size_t& index, auto& item, float& centre, float& cell, float& fade);
     void DrawAppBadge(ID2D1DeviceContext*& context, auto& brush, size_t& index, float& fade, D2D1_RECT_F& box,

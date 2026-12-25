@@ -20,7 +20,8 @@ UINT notice = 0;
 DWORD held = 0;
 ULONGLONG volumeKeyAt = 0;
 bool takeStart = true, takeSearch = true, fullscreenActive = false;
-bool solo = false, searchHeld = false, taskView = false, tabHeld = false;
+bool solo = false, searchHeld = false, taskView = false, tabHeld = false, dockKeys = false;
+DWORD digitHeld = 0;
 // WindowSwitchGesture: whether the strip is up, whether Alt has been used for it, and the keys whose release is ours.
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
 
@@ -39,7 +40,7 @@ bool probeFull = false;
 // The modifiers the helper reported with its key: this process cannot read them from under an administrator window.
 int remote = -1;
 void Post(StartKey::Command command, LPARAM value = 0) {
-    if (probe) *probe += command == StartKey::kStart ? "start " : command == StartKey::kSearch ? "search " : "post ";
+    if (probe) *probe += command == StartKey::kStart ? "start " : command == StartKey::kSearch ? "search " : command == StartKey::kDockApp ? "app" + std::to_string(value) + " " : "post ";
     else PostMessageW(target, notice, command, value);
 }
 
@@ -131,7 +132,7 @@ bool Switch(DWORD key, bool down) {
         Post(StartKey::kSwitchFinish, key == VK_RETURN);
         return true;
     }
-    if (key == VK_LEFT || key == VK_UP || key == VK_RIGHT || key == VK_DOWN || key == VK_HOME || key == VK_END) {
+    if (key == VK_LEFT || key == VK_UP || key == VK_RIGHT || key == VK_DOWN || key == VK_HOME || key == VK_END || key == VK_DELETE) {
         consumed[key] = true;
         Post(StartKey::kSwitchNavigate, LPARAM(key));
         return true;
@@ -207,6 +208,8 @@ void StartKey::SystemChord(WORD key) {
 }
 
 void StartKey::SetTaskView(bool enabled) { taskView = enabled; }
+
+void StartKey::SetDockKeys(bool enabled) { dockKeys = enabled; }
 
 bool StartKey::DesktopChord(WORD key) {
     bool arrow = key == VK_LEFT || key == VK_RIGHT;
@@ -294,6 +297,18 @@ bool StartKey::GiveChord(DWORD key, DWORD scan, bool extended, bool modifiers) {
     return true;
 }
 
+// Win+1 to Win+0, and with Shift one more window; with Ctrl or Alt they stay Windows'.
+bool StartKey::TakeNumber(DWORD key) {
+    if (!dockKeys || !held || key < '0' || key > '9' || Down(VK_CONTROL) || Down(VK_MENU)) return false;
+    heldAt = GetTickCount64();
+    if (digitHeld != key) {
+        digitHeld = key;
+        Mask();
+        Post(kDockApp, LPARAM((key == '0' ? 9 : key - '1') | (Down(VK_SHIFT) ? 0x100 : 0)));
+    }
+    return true;
+}
+
 bool StartKey::Take(DWORD key, bool down, DWORD scan, bool extended) {
     const bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
     if (key == VK_LWIN || key == VK_RWIN) return TrackHeldKey(down, key, modifiers);
@@ -315,8 +330,15 @@ bool StartKey::Take(DWORD key, bool down, DWORD scan, bool extended) {
         searchHeld = false;
         return true;
     }
+    // Pressed again without the Windows key: its release was lost, and this press is the window's.
+    if (key == digitHeld && down && !held) digitHeld = 0;
+    if (key == digitHeld && !down) {
+        digitHeld = 0;
+        return true;
+    }
     if (!down) return false;
     solo = false;
+    if (TakeNumber(key)) return true;
     // Plain Win+S or Win+Q opens One TaskBar search (always in fullscreen; Win+Shift+S stays screen capture).
     if ((key == 'S' || key == 'Q') && held && !modifiers && (takeSearch || IsForegroundFullscreen())) {
         heldAt = GetTickCount64();  // S repeats now instead of the Windows key
@@ -368,6 +390,27 @@ void StartKey::CheckHelperKeys(const PlayRemote& play) {
          {0, kSwallow | kSendWinUp}, "start ");
 }
 
+// Win+number: the dock's apps.
+void StartKey::CheckDockKeys(const PlayRemote& play) {
+    using namespace admin;
+    constexpr int keep = kSwallow | kWithheld;
+    play("Win+1 is left to Windows while it is off", false, kCanSend, {{VK_LWIN, true, 0}, {'1', true, kWin}, {'1', false, kWin}, {VK_LWIN, false, kWin}}, {0, 0, 0, 0}, "");
+    dockKeys = true;
+    play("Win+1 opens the first app once, however long it is held", false, kCanSend,
+         {{VK_LWIN, true, 0}, {'1', true, kWin}, {'1', true, kWin}, {'1', false, kWin}, {VK_LWIN, false, kWin}},
+         {0, kSwallow | kSendMask, kSwallow, kSwallow, 0}, "app0 ");
+    play("Win+Shift+0 opens another window of the tenth", false, kCanSend,
+         {{VK_LWIN, true, 0}, {VK_LSHIFT, true, kWin}, {'0', true, kWin | kShift}, {'0', false, kWin | kShift}, {VK_LSHIFT, false, kWin}, {VK_LWIN, false, kWin}},
+         {0, 0, kSwallow | kSendMask, kSwallow, 0, 0}, "app265 ");
+    play("Win+Ctrl+1 stays Windows'", false, kCanSend, {{VK_LWIN, true, 0}, {'1', true, kWin | kControl}, {'1', false, kWin | kControl}, {VK_LWIN, false, kWin}}, {0, 0, 0, 0}, "");
+    play("Win+2 over a game opens the app and not Start", true, kCanSend, {{VK_LWIN, true, 0}, {'2', true, kWin}, {'2', false, kWin}, {VK_LWIN, false, kWin}},
+         {keep, keep | kSendMask, keep, kSwallow}, "app1 ");
+    play("a number alone is typed", false, kCanSend, {{'1', true, 0}, {'1', false, 0}}, {0, 0}, "");
+    play("a lost number release does not swallow the next one", false, kCanSend,
+         {{VK_LWIN, true, 0}, {'1', true, kWin}, {VK_LWIN, false, kWin}, {'1', true, 0}, {'1', false, 0}}, {0, kSwallow | kSendMask, 0, 0, 0}, "app0 ");
+    dockKeys = false;
+}
+
 bool StartKey::CheckOwnKeys(std::string& sent, std::string& report) {
     // The hook's own way, without the helper.
     bool passed = true;
@@ -392,12 +435,13 @@ bool StartKey::CheckOwnKeys(std::string& sent, std::string& report) {
 }
 
 bool StartKey::Check(std::string& report) {
-    const bool start = takeStart, search = takeSearch, view = taskView, strip = switcher, full = probeFull;
+    const bool start = takeStart, search = takeSearch, view = taskView, strip = switcher, digits = dockKeys, full = probeFull;
     std::string sent;
     probe = &sent;
     held = 0;
     solo = withheld = searchHeld = tabHeld = false;
-    takeStart = takeSearch = taskView = switcher = false;
+    takeStart = takeSearch = taskView = switcher = dockKeys = false;
+    digitHeld = 0;
     bool passed = true;
     const PlayRemote play = [&](const char* name, bool fullscreen, int abilities, std::initializer_list<CheckedPress> presses, std::initializer_list<int> answers,
                     const char* posted) {
@@ -411,12 +455,16 @@ bool StartKey::Check(std::string& report) {
         passed = passed && ok;
     };
     CheckHelperKeys(play);
+    takeStart = false;
+    CheckDockKeys(play);
+    takeStart = true;
     passed = CheckOwnKeys(sent, report) && passed;
     probe = nullptr;
     takeStart = start;
     takeSearch = search;
     taskView = view;
     switcher = strip;
+    dockKeys = digits;
     probeFull = full;
     return passed;
 }

@@ -24,7 +24,8 @@ constexpr wchar_t kHelperClass[] = L"OneTaskBar.Native.AdminHelper";
 constexpr UINT kActivate = WM_APP + 1, kMinimize = WM_APP + 2, kQuit = WM_APP + 3, kVersion = WM_APP + 4, kAltHeld = WM_APP + 5, kCloseWindow = WM_APP + 6;
 // Raised whenever the helper learns something. Earlier helpers answer 0. 1: keeps the Windows key back, takes the
 // foreground, tells of Alt, closes windows. 2: works for this app only (shell/AdminTrust).
-constexpr int kHelperVersion = 2;
+// 3: hands over Win+number.
+constexpr int kHelperVersion = 3;
 constexpr ULONG_PTR kOwn = 0x4F54424B;  // the mark StartKey's own hook leaves alone
 
 std::atomic<int> registered{-1};
@@ -137,7 +138,7 @@ LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l) {
         bool alt = (data->flags & LLKHF_ALTDOWN) || GetAsyncKeyState(VK_MENU) < 0;
         bool win = heldWin || GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
         bool winKey = data->vkCode == VK_LWIN || data->vkCode == VK_RWIN;
-        bool winShortcut = winKey || (win && (data->vkCode == 'S' || data->vkCode == 'Q' || data->vkCode == VK_TAB));
+        bool winShortcut = winKey || (win && (data->vkCode == 'S' || data->vkCode == 'Q' || data->vkCode == VK_TAB || (data->vkCode >= '0' && data->vkCode <= '9')));
         bool owned = switching || heldWin || (down && data->vkCode == VK_TAB && alt) || winShortcut;
         // A Windows key kept back over an administrator window is seen through even if another window came forward.
         if (owned && !(data->flags & LLKHF_INJECTED) && (heldWin || ForegroundElevated())) {

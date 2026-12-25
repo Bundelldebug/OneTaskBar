@@ -11,6 +11,7 @@
 #include "ui/Loc.h"
 
 #include <windows.h>
+#include <commdlg.h>
 
 #include <optional>
 #include <thread>
@@ -22,6 +23,7 @@
 #include "desktop/WidgetScreens.h"
 #include "dock/Dock.h"
 #include "launcher/NoticePanel.h"
+#include "settings/Backup.h"
 #include "settings/SettingsWindow.h"
 #include "shell/DataStore.h"
 #include "shell/Takeover.h"
@@ -157,6 +159,39 @@ static std::optional<std::wstring> ApplyReminderAction(auto& app, const std::str
     return std::nullopt;
 }
 
+static std::wstring PickBackup(SettingsWindow* window, bool save) {
+    wchar_t path[MAX_PATH * 2] = L"";
+    if (save) wcsncpy(path, backup::Name().c_str(), ARRAYSIZE(path) - 1);
+    const std::wstring heading = loc::T(save ? L"설정 백업" : L"설정 복원");
+    OPENFILENAMEW dialog{sizeof(dialog)};
+    dialog.hwndOwner = window->Handle();
+    dialog.lpstrTitle = heading.c_str();
+    dialog.lpstrFilter = L"One TaskBar (*.json)\0*.json\0";
+    dialog.lpstrDefExt = L"json";
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = ARRAYSIZE(path);
+    dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+    return (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)) ? path : L"";
+}
+
+static std::wstring SaveBackup(SettingsWindow* window) {
+    const std::wstring path = window ? PickBackup(window, true) : L"";
+    if (path.empty()) return L"";
+    return backup::Save(path) ? L"설정을 백업했습니다" : L"백업 파일을 저장하지 못했습니다";
+}
+
+static std::wstring RestoreBackup(SettingsWindow* window, bool replace) {
+    const std::wstring path = window ? PickBackup(window, false) : L"";
+    if (path.empty()) return L"";
+    const std::wstring question = loc::T(L"지금 설정, 고정한 앱, 앱 폴더, 위젯 배치를 백업 파일의 내용으로 바꾸고 One TaskBar를 다시 시작할까요?");
+    if (MessageBoxW(window->Handle(), question.c_str(), L"One TaskBar", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return L"";
+    switch (backup::Restore(path)) {
+    case backup::Result::kNotBackup: return L"One TaskBar 백업 파일이 아닙니다";
+    case backup::Result::kFailed: return L"설정을 복원하지 못했습니다. 이전 설정을 그대로 사용합니다";
+    default: return RestartApp(replace, L"");
+    }
+}
+
 static std::wstring ApplyWidgetAction(auto& app, const std::string& name, int& value, auto& widgets) {
     if (name == "icon-editor") {
         if (app.iconEditor) app.iconEditor();
@@ -165,6 +200,8 @@ static std::wstring ApplyWidgetAction(auto& app, const std::string& name, int& v
     if (name == "wallpaper-apply") return ApplyWallpaper(app.window);
     if (name == "notification-access") return LinkNotifications(app.notices);
     if (name == "remove-classic") return RemoveClassic(app.window);
+    if (name == "backup-save") return SaveBackup(app.window);
+    if (name == "backup-restore") return RestoreBackup(app.window, app.replacing);
     if (name == "sound-notification") return Preview("NotificationSoundFile");
     if (name == "sound-charge") return Preview("ChargeSoundFile");
     const auto widgetMonitor = [&] {

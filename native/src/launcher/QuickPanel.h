@@ -238,6 +238,9 @@ private:
     void DrawPickItem(ID2D1DeviceContext* context, size_t i, float itemTop, float y, float left, float right, const D2D1_COLOR_F& ink);
     bool HandleToggleDrag(float& x, float& y);
     bool HitTestQuickAction(auto& over);
+    std::wstring ToggleAt(auto& over) const;
+    // The Windows settings page a toggle belongs to; empty without one.
+    static std::wstring SettingsPage(const std::wstring& key);
     bool DragQuickScroll();
     bool UpdateClockTimer();
     bool UpdateLinkedState();

@@ -1,4 +1,7 @@
 #include "ui/Draw.h"
+
+#include "core/Log.h"
+#include "core/RustFeatures.h"
 #include "core/Background.h"
 #include "ui/Loc.h"
 
@@ -95,8 +98,8 @@ void draw::Label(ID2D1DeviceContext* context,const std::wstring& source,float si
     PaintLabel(context,loc::T(source),size,weight,align,box,color,wrap,top,true);
 }
 void draw::VerbatimLabel(ID2D1DeviceContext* context,const std::wstring& text,float size,DWRITE_FONT_WEIGHT weight,Align align,
-                         const D2D1_RECT_F& box,D2D1_COLOR_F color) {
-    PaintLabel(context,text,size,weight,align,box,color,false,false,false);
+                         const D2D1_RECT_F& box,D2D1_COLOR_F color,bool wrap) {
+    PaintLabel(context,text,size,weight,align,box,color,wrap,false,false);
 }
 
 float draw::TextWidth(const std::wstring& source, float size, DWRITE_FONT_WEIGHT weight) {
@@ -171,5 +174,11 @@ void shell::WindowsKey(WORD key) {
     keys[count++].ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(count, keys, sizeof(INPUT));
 }
+
+void shell::CopyText(const std::wstring& text, bool secret) {
+    if (!otb_copy_text(text.data(), text.size(), secret)) Log("clipboard", "the text was not copied");
+}
+
+void shell::ShowInFolder(const std::wstring& path) { otb_show_in_folder(path.data(), path.size()); }
 
 }  // namespace otb

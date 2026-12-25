@@ -27,8 +27,10 @@ void Graphics::Create(bool patient) {
     d3d.Reset();
     D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
     // BGRA support is what Direct2D needs on the device. WARP keeps the app working where the GPU device cannot start.
+    // The driver's own worker threads are for games: small surfaces a few times a second only pay for waking them.
+    constexpr UINT kDevice = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
     auto hardware = [&] {
-        return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, ARRAYSIZE(levels),
+        return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, kDevice, levels, ARRAYSIZE(levels),
                                  D3D11_SDK_VERSION, d3d.Put(), nullptr, nullptr);
     };
     HRESULT hr = hardware();
@@ -74,7 +76,8 @@ void Graphics::Rest() {
     if (!d3d) return;
     Icons::ReleaseIdle();
     draw::ForgetText();
-    if (d2dDevice) d2dDevice->ClearResources(4000);
+    // What Direct2D and the heaps keep for later goes back to Windows too: after a panel the app is as light as before it.
+    if (d2dDevice) d2dDevice->ClearResources(0);
     wc::Compositor::Instance().Trim();
     Com<ID3D11DeviceContext> context;
     d3d->GetImmediateContext(context.Put());
@@ -83,6 +86,11 @@ void Graphics::Rest() {
         context->Flush();
     }
     if (Com<IDXGIDevice3> three = d3d.As<IDXGIDevice3>()) three->Trim();
+    struct {
+        DWORD version = 1, flags = 0;
+    } optimize;
+    constexpr auto kOptimizeResources = static_cast<HEAP_INFORMATION_CLASS>(3);  // HeapOptimizeResources
+    HeapSetInformation(nullptr, kOptimizeResources, &optimize, sizeof(optimize));
 }
 
 void Graphics::Release() {

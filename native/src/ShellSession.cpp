@@ -463,6 +463,7 @@ struct ShellSession {
             clipboard_history::Start();
             clipboardPanel.reset(new ClipboardPanel());
             ClipboardPanel* clips = clipboardPanel.get();
+            clips->showQr = [this](const std::wstring& text) { search->OpenWith(L"qr " + text); };
             quick->openClipboard = [clips](HWND beside) { clips->ToggleBeside(beside); };
         }
         notice->link = [] { LinkNotifications(nullptr); };
@@ -1026,6 +1027,7 @@ struct ShellSession {
         auto* centre = notice.get();
         auto* days = calendar.get();
         auto* bar = nowBar.get();
+        control->dockKey = [owner](int index, bool another) { owner->OpenByNumber(index, another); };
         control->trayShown = [owner, bar, &top = top, &dockWidgets = dockWidgets, &topWidgets = topWidgets, &topWorldWidgets = topWorldWidgets](bool shown) {
             if (top) top->SetTraySuppressed(shown);
             owner->Conceal(false, shown);
@@ -1685,6 +1687,7 @@ struct ShellSession {
         if (control) {
             control->runtimeState = nullptr;
             control->startKey = nullptr;
+            control->dockKey = nullptr;
             control->switchKey = nullptr;
             control->taskViewKey = nullptr;
             control->desktopChanged = nullptr;

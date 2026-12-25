@@ -16,7 +16,7 @@ namespace draw {
 void Label(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align, const D2D1_RECT_F& box,
            D2D1_COLOR_F color, bool wrap, bool top = false);
 // As Label, but never translated or retained by a UI localization cache. For transient user data.
-void VerbatimLabel(ID2D1DeviceContext*, const std::wstring&, float, DWRITE_FONT_WEIGHT, Align, const D2D1_RECT_F&, D2D1_COLOR_F);
+void VerbatimLabel(ID2D1DeviceContext*, const std::wstring&, float, DWRITE_FONT_WEIGHT, Align, const D2D1_RECT_F&, D2D1_COLOR_F, bool wrap = false);
 float TextWidth(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight);
 // The height of the text wrapped to `width`, at most `maxHeight`.
 float TextHeight(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width, float maxHeight);
@@ -34,6 +34,10 @@ void Open(const std::wstring& file);
 std::wstring KnownFolder(REFKNOWNFOLDERID id);
 // Win+<key>, for the Windows panels the native ones stand in for until they exist.
 void WindowsKey(WORD key = 0);
+// `secret` keeps it out of the clipboard histories, this app's and Windows', and off the cloud clipboard.
+void CopyText(const std::wstring& text, bool secret = false);
+// The folder of a file, with the file selected.
+void ShowInFolder(const std::wstring& path);
 }  // namespace shell
 
 }  // namespace otb

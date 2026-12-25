@@ -40,6 +40,8 @@ public:
     bool ReleaseHiddenDrawing();
     // Calls draw with a context already transformed to DIPs and cleared to transparent.
     void Draw(const DrawFn& draw);
+    // Draws again only what is inside `part` (DIPs); the rest of the picture stays as it is.
+    void DrawPart(const D2D1_RECT_F& part, const DrawFn& draw);
     // Glass windows only: the live blur shows inside this rounded rectangle (DIPs; WPF CornerRadius), or a squircle.
     void SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle = false);
     // The same for any outline, given in DIPs.
@@ -104,7 +106,7 @@ private:
     void UpdateBackdrop();
     void ApplyInputRegion();
     void ApplyGlassClip(ID2D1Geometry* pixels);
-    void Paint(Layer& layer, const DrawFn& draw);
+    void Paint(Layer& layer, const DrawFn& draw, const RECT* part = nullptr);
     static void Failed(const char* step, HRESULT hr);
 
     HWND window = nullptr;
