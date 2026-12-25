@@ -2,7 +2,7 @@
 
 ## Improvement loop, from 2026-12-25 (active)
 
-Owner started an endless improvement loop. Rules, in the owner's words: (1) every version adds at least four features; (2) added features are written in Rust; (3) improving an existing feature counts as half a feature; (4) a full debugging and optimization pass counts as one feature and is allowed once in two versions. Each version is committed, installed on this PC and recorded here. Not published: the owner has not asked for that yet. Next build code after the last one below.
+Owner started an endless improvement loop. Rules, in the owner's words: (1) every version adds at least four features; (2) added features are written in Rust; (3) improving an existing feature counts as half a feature; (4) a full debugging and optimization pass counts as one feature and is allowed once in two versions. Each version is committed, installed on this PC and recorded here. Local only: the owner decided on 2026-12-25 that nothing of the loop is pushed or published until they say so. Next build code after the last one below.
 
 ### 10.0.0 A1B1 (4 features + 1 improvement, no debugging pass), 2026-12-25
 Commit 98adc61, installed SHA256 94188CAEFF27C8A8B157CB19269F07C0007DA084B54BA38DC8C498D12F175B61 (`.qa-data/loop-a1b1/applied`).
