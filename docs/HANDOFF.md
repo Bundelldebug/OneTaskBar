@@ -1,5 +1,16 @@
 # Shared handoff
 
+## Native 10.0.0 A1A9 development: VeloraBar improvements in Rust, 2026-12-25
+
+Owner: start the next version from the linked document (`PORT_FROM_VELORABAR.md`, untracked), in One TaskBar's own design, with **all new features written in Rust**. Base 7c91c7e, commits f61f515 (Rust) and 620ba79 (wiring). Local only: no push, no publication. Installed SHA256 F7F8F1147BB22961E227C21C4D554AC69E7B9FA8808714A7431DC04D8959952A (`.qa-data/a1a9n-1225/applied`), app, guard and administrator helper on the same build.
+- **Rule for later work:** new feature logic and Windows calls go into `native/rust/otb_core`; C++ draws in the existing look and forwards input. The C side is `core/RustFeatures.h`.
+- All nine groups of the document are in: fixes and shared parts, search answers (units, city time, dates, colours, passwords, QR, this PC, open windows, reminders), clipboard search and keys, calendar days and due items, stash facts, quick settings and notification menus, dock mouse / wheel / Win+number / file drop / jump lists / app mute / CPU, memory and network readings, preview and Alt+Tab closing, menu keys, settings backup (일반 page), CPU and memory work.
+- New settings: `DockMiddleClick`, `DockWheelWindows`, `DockWheelVolume`, `DockNumberKeys`, and `cpu` / `memory` / `network` in `DockStatusItems`.
+- `kHelperVersion` is 3. The update button of the notice was pressed on this PC at 18:02 (not by the agent) and the helper in Program Files is the installed build. Its new keys over an administrator window were not confirmed by the owner yet.
+- Left out on purpose: slowing the assistant checks from 3 s to 6 s after a minute without input (**ask the owner**), recording device notices, resting words, a window program cache (A1A8 or `WindowTable` already covers them), emoji pages (no such tab), the delete-all-data button.
+- Not tried for real: jump lists, tiling and end-task on real apps, lock / sleep / screen off / recycle bin, restoring a backup in the installed app, dropping files on an icon, pasting copied files and QR pictures, whether a copied password stays out of the clipboard history, reminders added from search and calendar, Win+number and Alt+Tab Delete over an administrator window, English / Japanese / Chinese on screen, a second monitor, a side dock with the new readings.
+- Next: hear from the owner on those, then delete `PORT_FROM_VELORABAR.md` (its end conditions are at its foot; the owner's confirmation of the helper is the open one). Publish only when asked.
+
 ## Native 10.0.0 A1A8 stable published and applied, 2026-12-24
 
 Owner: fix (1) deleted apps remaining in the app list, (2) newly installed/updated apps showing missing or outdated icons, and (3) optimize battery/CPU usage to match or beat A1A7 with identical behavior, then publish. Published https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A8 (latest, unsigned) from `7e80d54` on `codex/release-9-5-0`; all remote asset digests match. `main` was not updated. Pre-existing edits (`.gitignore`, `AGENTS.md`, `CLAUDE.md`, `native/.build-stable/`, `native/.build-tmp.pl`) untouched.

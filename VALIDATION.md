@@ -1,5 +1,14 @@
 # Validation
 
+## Native 10.0.0 A1A9 development, 2026-12-25
+
+Installed F7F8F1147BB22961E227C21C4D554AC69E7B9FA8808714A7431DC04D8959952A (source 620ba79). Private reports in `.qa-data/a1a9n-1225`.
+- `cargo test`: 35 pass.
+- New mode `features` (own windows and a data copy, 20 pictures, looked at): 24 checks pass. Its first run failed on the stash picture, a mistake in the check (no height set); the same pictures showed a mute mark on several apps, because an unreadable program name matched the probe's empty name. Empty names never match now.
+- Isolated modes on the preceding build, which differs only in that check's coordinates: `loc`, `start-key`, `data`, `rows` (659 checked), `admin-trust`, `reminder-sync`, `window-table`, `oriel`, `dock-row-motion`, `preferences`, `options`, `touch`, `live-cards`, `chips`, `bar-widgets`, `activity`, `dock-edges`, `topbar-power`, `dock-power`, `pinned-tray`, `power-cadence`, `recent-apps`, `notice`, `work-area`, `icons`, `live-notifications`, `clock-controls`, `fullscreen` at UI 100 and `dock-alignment`, `reference-ui`, `reference-motion`, `dex` at UI 95: all exit 0. The first seven ran on the build before the mute fix. `features` was repeated on the installed build.
+- Installed app at rest, 30 s, share of 16 logical processors, app and guard, no media, owner using the PC: A1A8 0.106 % (1 frame/s) and 0.180 % (6 frames/s); A1A9 0.083 % and 0.080 % (0 frames/s). Private bytes at the end 199 and 199 MiB, then 196 and 201 MiB. A further A1A9 sample of 0.942 % (47 frames/s) is not a rest figure: the search was being typed into during it. Frames and uptime differ, so this shows no increase, not a measured saving.
+- Not run: `activation`, normal panel sessions, `recovery`, runtime with media or an answering assistant, second monitor, battery, real administrator window.
+
 ## Native 10.0.0 A1A8 release, 2026-12-24
 
 Final executable SHA256 `64550864158A1668C33E47D562FAD9698701FB52DC569E9380EC559ECDC30FC0`, source commit `7e80d54` (`v10.0.0-A1A8`).
