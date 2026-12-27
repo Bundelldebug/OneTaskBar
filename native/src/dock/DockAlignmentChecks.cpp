@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 #include "gfx/FrameClock.h"
 #include "launcher/LiveActivityLayout.h"
 #include "PanelProbe.h"
@@ -219,6 +220,34 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
         check(L"Left dock remains clear of central activity zone", (app.right - info.rcMonitor.left) / scale <= (width - dock.mediaSpace) / 2 - 11);
         CountMediaSlots(check, dock, bar, chips, folded, filledCapacity);
         CheckAlignedMedia(check, dock, bar, chips, width, filledCapacity);
+
+        // Apply the same fixture to this display and to an unrelated display key.
+        MONITORINFOEXW screen{};
+        screen.cbSize = sizeof(screen);
+        GetMonitorInfoW(dock.Monitor(), &screen);
+        const auto key = Narrow(rust::Take(otb_display_key(screen.szDevice, wcslen(screen.szDevice))));
+        check(L"Display has a stable settings key", !key.empty());
+        Json saved;
+        data::Load(L"settings.json", saved);
+        Json fixture = saved;
+        fixture.Set("DockSearchButton", Json::Of(true));
+        fixture.Set("DockDesktopsButton", Json::Of(false));
+        fixture.Set("DockHideCovered", Json::Of(false));
+        fixture.Set("DockClockMode", Json::Of(0.0));
+        fixture.Set("DockCombine", Json::Of(0.0));
+        Json& profiles = fixture.MutableMember("DockPerDisplay");
+        profiles.Set(key, Json::Parse(R"({"DockSearchButton":2,"DockDesktopsButton":1,"DockHideCovered":1,"DockClockMode":3,"DockCombine":2})"));
+        profiles.Set("other", Json::Parse(R"({"DockClockMode":2,"DockCombine":3})"));
+        check(L"Display preferences saved to fixture", data::Save(L"settings.json", fixture));
+        dock.ApplySettings();
+        check(L"Only this output's app names, clock, buttons and hide policy are applied",
+              dock.combine == 1 && dock.clockMode == 2 && !dock.searchButton && dock.desktopsButton && dock.hideCovered);
+        profiles.Remove(key);
+        check(L"Only this output reset", data::Save(L"settings.json", fixture));
+        dock.ApplySettings();
+        check(L"Reset follows global settings and ignores the other output",
+              dock.combine == 0 && dock.clockMode == 0 && dock.searchButton && !dock.desktopsButton && !dock.hideCovered);
+        check(L"Restore settings after display override", data::Save(L"settings.json", saved));
     }
 }
 

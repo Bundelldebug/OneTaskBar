@@ -182,6 +182,15 @@ void SettingsWindow::Hide() {
 bool SettingsWindow::ProbePage(int index, float scroll) {
     if (index < 0 || index >= int(sections.size()) || !SectionShown(index)) return false;
     page = index;
+    // The lower settings capture should exercise a real connected display's overrides.
+    if (scroll > 0 && index == SectionIndex(L"모니터와 크기")) {
+        for (const auto& block : sections[index].blocks) {
+            if (block.kind == Kind::Expander) {
+                view.expanded.insert(&block);
+                break;
+            }
+        }
+    }
     view.arrival = 2;
     opening = 1;
     closing = -1;

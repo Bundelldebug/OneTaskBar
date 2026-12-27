@@ -30,6 +30,14 @@ to include your marks at the original resolution. A middle click still copies it
 Image drops offer a Windows bitmap and a virtual BMP file for file managers. A drop only
 copies. Esc cancels it, and One TaskBar creates no temporary file.
 
+## Per-display taskbar settings
+
+Under **Monitors and size**, expand the entry for the display you want to change.
+Choose app labels, the clock format, the Search and Task View buttons, or when the
+bar should hide. The hide policy takes effect when global auto-hide is enabled.
+Each option initially follows the global setting. Resetting a display removes only
+its overrides. Edge and scale still apply to all displays.
+
 ## Build
 
 MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio needed.

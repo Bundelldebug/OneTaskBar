@@ -52,6 +52,7 @@ pub mod pick;
 mod ink;
 mod clip_image;
 mod outbound;
+mod display_options;
 pub mod pin;
 pub mod power_plan;
 pub mod qr;

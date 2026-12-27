@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "core/RustFeatures.h"
+#include "core/Log.h"
 #include "launcher/QuickToggles.h"
 #include "desktop/FullscreenTiles.h"
 #include "desktop/WidgetDisplay.h"
@@ -375,7 +376,7 @@ void MaterialBlocks(std::vector<Block>& rows, const Writer& w, bool dock) {
 }
 
 struct Monitor {
-    std::wstring device, label;
+    std::wstring device, label, description;
 };
 
 BOOL CALLBACK EachMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM list) {
@@ -387,7 +388,11 @@ BOOL CALLBACK EachMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM list) {
     std::wstring label = L"모니터 " + std::to_wstring(monitors.size() + 1) + (primary ? L" · 주 모니터" : L"") + L" · " +
                          std::to_wstring(info.rcMonitor.right - info.rcMonitor.left) + L" × " +
                          std::to_wstring(info.rcMonitor.bottom - info.rcMonitor.top) + L" · " + info.szDevice;
-    monitors.push_back({info.szDevice, label});
+    std::wstring description = loc::T(L"디스플레이") + L" " + std::to_wstring(monitors.size() + 1) + L" · " +
+                               std::to_wstring(info.rcMonitor.right - info.rcMonitor.left) + L" × " +
+                               std::to_wstring(info.rcMonitor.bottom - info.rcMonitor.top);
+    if (primary) description += L" · " + loc::T(L"주 모니터");
+    monitors.push_back({info.szDevice, label, description});
     return TRUE;
 }
 
@@ -449,6 +454,47 @@ static void SaveIslandMode(auto& writer, auto& rows, auto& current) {
     };
 }
 
+static void AddDisplayOptions(const Writer& writer, std::vector<Block>& rows, const Monitor& screen) {
+    const auto key = Narrow(rust::Take(otb_display_key(screen.device.data(), screen.device.size())));
+    if (key.empty()) return;
+    Block group{Kind::Expander};
+    group.title = loc::T(L"화면별 작업표시줄") + L" · " + screen.description;
+    auto choice = [&](const wchar_t* title, const char* field, std::vector<std::wstring> labels) {
+        const int count = int(labels.size());
+        labels.insert(labels.begin(), L"공통 설정 따르기");
+        group.children.push_back(Combo(title, std::move(labels),
+            [writer, key, field, count] {
+                double value = writer.prefs().Snapshot()["DockPerDisplay"][key][field].Number(0);
+                return value >= 1 && value <= count && int(value) == value ? int(value) : 0;
+            },
+            [writer, key, field, count](int selection) {
+                if (selection < 0 || selection > count) return;
+                writer.Write([&](Json& data) {
+                    auto& profiles = data.MutableMember("DockPerDisplay");
+                    auto& local = profiles.MutableMember(key);
+                    if (selection) local.Set(field, Json::Of(double(selection)));
+                    else local.Remove(field);
+                    if (local.Members().empty()) profiles.Remove(key);
+                    if (profiles.Members().empty()) data.Remove("DockPerDisplay");
+                }, "DockPerDisplay");
+            }));
+    };
+    choice(L"앱 이름 표시", "DockCombine", {L"아이콘만", L"자리가 있으면", L"항상"});
+    choice(L"시계 표시", "DockClockMode", {L"시간과 날짜", L"시간만", L"날짜만"});
+    choice(L"검색 버튼 표시", "DockSearchButton", {L"항상 표시", L"숨기기"});
+    choice(L"다중 데스크톱 버튼 표시", "DockDesktopsButton", {L"항상 표시", L"숨기기"});
+    choice(L"창이 가릴 때만 숨기기", "DockHideCovered", {L"창이 가릴 때", L"항상 자동 숨기기"});
+    group.children.back().detail = L"작업표시줄 자동 숨기기가 켜져 있을 때 적용됩니다";
+    group.children.push_back(Buttons({L"이 화면 설정 초기화"}, [writer, key](int) {
+        writer.Write([&](Json& data) {
+            auto& profiles = data.MutableMember("DockPerDisplay");
+            profiles.Remove(key);
+            if (profiles.Members().empty()) data.Remove("DockPerDisplay");
+        }, "DockPerDisplay");
+    }));
+    rows.push_back(std::move(group));
+}
+
 static void AddDockEdgeRows(auto& writer, auto& rows) {
     rows.push_back(Heading(L"작업표시줄 모양"));
     MaterialBlocks(rows, writer, true);
@@ -484,6 +530,7 @@ static void AddDockEdgeRows(auto& writer, auto& rows) {
     rows.push_back(Chips(L"앱 이름 표시", {L"아이콘만", L"자리가 있으면", L"항상"}, 3,
                          [writer] { return std::clamp(writer.prefs().Int("DockCombine", 0), 0, 2); }, [writer](int value) { writer.Set("DockCombine", value); }));
     rows.back().detail = L"열린 창마다 버튼과 이름을 따로 표시합니다. 자리가 있으면을 고르면 좁아질 때 창이 많은 앱부터 하나로 묶습니다. 위쪽과 아래쪽 작업표시줄에만 적용됩니다";
+    for (const auto& screen : monitors) AddDisplayOptions(writer, rows, screen);
     rows.push_back(Heading(L"작업표시줄 배치"));
     // dock spacing, alignment and the show-desktop strip.
     rows.push_back(PrefSlider(writer, L"작업표시줄 위·아래 여백", "desktops", "DockSpacing", 12, 0, 16, 1, L"px"));
