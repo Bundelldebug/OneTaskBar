@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1E2 applied, A1E3 started on c7794b7
+2026-12-27 23:32 KST. A1E2 code 853a871 installed SHA256 B94692C6B2B4871706A8D2F5C8B8EB85941BE9738309040ABC429BB434319EA4. Verified backup A1E1 in .qa-data/loop-a1e2/applied and responding app/guard 19840 and 50068. No push or publication.
+- .qa-data/loop-a1e2/checks passed 4/4 (features 95 and 100, rows, loc). Inspected features-95/clipboard-images.png and clipboard-pinned.png. Synthetic images only. Real third-party drops unverified. Compression depends on content and the 16 MiB limit remains.
+- A1E3 started immediately with screenshot redo, keyboard undo/redo, fit to work area, original zoom and opacity reset in pin.rs and ink.rs. Updated FeatureChecks.cpp, README and four version identifiers. Next run isolated features tests, inspect shot-marked/redone/fit and verify installation. A1E4 requires full maintenance.
+
 ## A1E2 verification in progress, code 853a871
 Rust release 138 passed and 4 ignored (.qa-data/loop-a1e2/rust.log), including a lossless 3840 × 2160 solid image, noisy image budget, 16-bit masks and row padding. Native build and isolated Test-All features, rows, loc -NoSessions started in session 7977. Check .qa-data/loop-a1e2/build.log, checks.log, checks/matrix/*/summary.json before any retry. Inspect clipboard-images and clipboard-pinned captures, verify build hash, apply with backup, then immediately start A1E3. Current installed version A1E1. No push or publication.
 
