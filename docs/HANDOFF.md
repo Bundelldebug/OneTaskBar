@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1E1 under test, base 046d342, code 63c807c
+Started directly after A1D9. Baseline .qa-data/loop-a1e1/before-idle and before-music, A1D9 installed SHA256 below, both restored. 35.25 s on 16 logical processors. CPU time 0.0887% / 0.0831%, cycles 1.1798 / 1.6613% of one core, private 168.58 / 186.33 MiB, music 36.08 fps. 14 tray reads cost 343 Mcycles at idle.
+- A1E1 Release 1C8AE2EEC7B82EE95317A19D4DB13E054A790BED5DCF4AAD905BC946DE88D7A2. Rust 135 passed, 4 ignored. Added each monitor's hover magnification, running dots, notification badge and charging color in display_options.rs, RustFeatures.h, Dock.cpp, DockAlignmentChecks.cpp, SettingsPages.cpp, README and four build identifiers. PinnedTray.cpp, PinnedTrayRead.cpp, TrayChanges.h deduplicate name events and keep a stable batch during COM calls. Power.cpp avoids querying NVIDIA while a valid whole-system meter supplies the reading.
+- Full Test-All started around 22:58 local with .qa-data/loop-a1e1/full and .qa-data/loop-a1e1/test-all.log (session 55737). Do not start another run or build during it. Check the summaries and results.txt, then all three session summaries and owner restoration. If interrupted, check the installed pair and resume missing tests. Next inspect screenshots, remeasure after-idle and after-music before verified PC application. A1D8's intermittent rows exit has not repeated so far. Continue immediately with A1E2. No push or publication.
+
 ## A1E1 started on 360a10c, 2026-12-27
 The owner wants continuous local development and verified PC application, starting the next version immediately. Keep one worker in this checkout. A1E1 started with its maintenance pass immediately after A1D9 application. No push, publication or design changes.
 - Fresh A1D9 baseline under .qa-data/loop-a1e1/before-idle and before-music, same installed SHA256 as below. 35.25 s each, 16 logical processors. CPU time 0.0887% / 0.0831%, cycles 1.1798 / 1.6613% of one core, private 168.58 / 186.33 MiB, music 36.08 fps. Both sessions passed and restored the installed app and guard. No target claim.
