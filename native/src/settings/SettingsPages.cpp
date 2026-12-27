@@ -489,6 +489,10 @@ static void AddDisplayOptions(const Writer& writer, std::vector<Block>& rows, co
     choice(L"윈도우 버튼과 앱 영역 간격", "DockStartGap", gaps);
     choice(L"검색 버튼 표시", "DockSearchButton", {L"항상 표시", L"숨기기"});
     choice(L"다중 데스크톱 버튼 표시", "DockDesktopsButton", {L"항상 표시", L"숨기기"});
+    choice(L"호버 확대", "Hover", {L"켜기", L"끄기"});
+    choice(L"실행 중인 앱 표시", "RunningDots", {L"켜기", L"끄기"});
+    choice(L"알림 표시 점", "NotificationBadge", {L"켜기", L"끄기"});
+    choice(L"상태 알약 충전 색상", "DockChargingColor", {L"켜기", L"끄기"});
     choice(L"창이 가릴 때만 숨기기", "DockHideCovered", {L"창이 가릴 때", L"항상 자동 숨기기"});
     group.children.back().detail = L"작업표시줄 자동 숨기기가 켜져 있을 때 적용됩니다";
     group.children.push_back(Buttons({L"이 화면 설정 초기화"}, [writer, key](int) {

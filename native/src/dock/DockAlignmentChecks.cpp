@@ -239,8 +239,12 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
         fixture.Set("ShowDesktopButton", Json::Of(false));
         fixture.Set("DockEdgeGap", Json::Of(13.0));
         fixture.Set("DockStartGap", Json::Of(9.0));
+        fixture.Set("Hover", Json::Of(true));
+        fixture.Set("RunningDots", Json::Of(false));
+        fixture.Set("NotificationBadge", Json::Of(true));
+        fixture.Set("DockChargingColor", Json::Of(false));
         Json& profiles = fixture.MutableMember("DockPerDisplay");
-        profiles.Set(key, Json::Parse(R"({"DockSearchButton":2,"DockDesktopsButton":1,"DockHideCovered":1,"DockClockMode":3,"DockCombine":2,"Seconds":2,"ShowDesktopButton":1,"DockEdgeGap":1,"DockStartGap":11})"));
+        profiles.Set(key, Json::Parse(R"({"DockSearchButton":2,"DockDesktopsButton":1,"DockHideCovered":1,"DockClockMode":3,"DockCombine":2,"Seconds":2,"ShowDesktopButton":1,"DockEdgeGap":1,"DockStartGap":11,"Hover":2,"RunningDots":1,"NotificationBadge":2,"DockChargingColor":1})"));
         profiles.Set("other", Json::Parse(R"({"DockClockMode":2,"DockCombine":3})"));
         check(L"Display preferences saved to fixture", data::Save(L"settings.json", fixture));
         dock.ApplySettings();
@@ -248,6 +252,8 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
               dock.combine == 1 && dock.clockMode == 2 && !dock.searchButton && dock.desktopsButton && dock.hideCovered);
         check(L"Per-display seconds, desktop strip and both gaps",
               !dock.seconds && dock.desktopStrip && dock.edgeGap == 0 && dock.startGap == 40);
+        check(L"This monitor can override hover, running dots, notification badge and charge color",
+              !dock.hoverGrow && dock.runningDots && !dock.noticeBadge && dock.coloredCharging);
         profiles.Remove(key);
         check(L"Only this output reset", data::Save(L"settings.json", fixture));
         dock.ApplySettings();
@@ -255,6 +261,8 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
               dock.combine == 0 && dock.clockMode == 0 && dock.searchButton && !dock.desktopsButton && !dock.hideCovered);
         check(L"Unspecified pixel gaps retain exact global values",
               dock.seconds && !dock.desktopStrip && dock.edgeGap == 13 && dock.startGap == 9);
+        check(L"Reset restores global hover, running dots, notification badge and charge color",
+              dock.hoverGrow && !dock.runningDots && dock.noticeBadge && !dock.coloredCharging);
         check(L"Restore settings after display override", data::Save(L"settings.json", saved));
     }
 }

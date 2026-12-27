@@ -45,6 +45,10 @@ pub struct DockOptions {
     strip: i32,
     edge_gap: i32,
     start_gap: i32,
+    hover: i32,
+    running: i32,
+    badge: i32,
+    charge: i32,
 }
 
 // Position zero in both gap selectors inherits the global pixel value.
@@ -80,6 +84,10 @@ pub extern "C" fn otb_display_options(global: DockOptions, local: DockOptions) -
         strip: flag(local.strip, global.strip),
         edge_gap: gap(local.edge_gap, global.edge_gap),
         start_gap: gap(local.start_gap, global.start_gap),
+        hover: flag(local.hover, global.hover),
+        running: flag(local.running, global.running),
+        badge: flag(local.badge, global.badge),
+        charge: flag(local.charge, global.charge),
     }
 }
 
@@ -123,6 +131,46 @@ fn overrides_follow_changes_to_unset_fields() {
                 clock: -1,
                 covered: 3,
                 ..unset
+            }
+        ),
+        global
+    );
+}
+
+#[test]
+fn display_feedback_switches_follow_or_override_each_global() {
+    let global = DockOptions {
+        hover: 1,
+        running: 0,
+        badge: 1,
+        charge: 0,
+        ..Default::default()
+    };
+    let local = DockOptions {
+        hover: 2,
+        running: 1,
+        badge: 2,
+        charge: 1,
+        ..Default::default()
+    };
+    let applied = otb_display_options(global, local);
+    assert_eq!(
+        (
+            applied.hover,
+            applied.running,
+            applied.badge,
+            applied.charge
+        ),
+        (0, 1, 0, 1)
+    );
+    assert_eq!(otb_display_options(global, DockOptions::default()), global);
+    assert_eq!(
+        otb_display_options(
+            global,
+            DockOptions {
+                hover: 3,
+                charge: -1,
+                ..Default::default()
             }
         ),
         global

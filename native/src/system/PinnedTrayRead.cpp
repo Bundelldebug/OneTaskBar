@@ -39,11 +39,14 @@ bool Peer(const std::wstring& id, const std::wstring& type, bool classic) {
     return classic && type == L"ToolbarWindow32" && id.find(L"Chevron") == std::wstring::npos;
 }
 bool ConcernsPin(const std::vector<RECT>& systemButtons, HWND window, LONG object, LONG child) {
+    if (systemButtons.empty()) return true;
     Com<IAccessible> accessible;
     VARIANT self;
     VariantInit(&self);
-    if (FAILED(AccessibleObjectFromEvent(window, object, child, accessible.Put(), &self)) || !accessible)
+    if (FAILED(AccessibleObjectFromEvent(window, object, child, accessible.Put(), &self)) || !accessible) {
+        VariantClear(&self);
         return true;
+    }
     LONG left = 0, top = 0, width = 0, height = 0;
     const HRESULT located = accessible->accLocation(&left, &top, &width, &height, self);
     VariantClear(&self);

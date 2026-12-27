@@ -51,10 +51,11 @@ private:
     std::vector<RECT> systemButtons;  // Windows' own tray buttons as last read; the worker's
 
     void ReconcileTrayEntry(auto& automation, HWND& source, auto& entries, auto& changes, ULONGLONG& nextScan, bool& refresh) {
-        refresh |= changes.Poll([&](HWND window, LONG object, LONG child) {
+        const bool due = refresh || GetTickCount64() >= nextScan;
+        refresh = changes.Poll([&](HWND window, LONG object, LONG child) {
             WorkSpan span("tray names");
             return pinned_detail::ConcernsPin(systemButtons, window, object, child);
-        });
+        }, due);
         if (refresh || GetTickCount64() >= nextScan) {
             WorkSpan span("tray pins");
             std::vector<RECT> own;

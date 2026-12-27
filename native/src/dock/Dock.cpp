@@ -2947,6 +2947,7 @@ void Dock::LoadDockOptions(auto& settings) {
     appsLeft = settings["DockAlignLeft"].Bool(false);
     startLogo = settings["StartIconWindows"].Bool(false);
     desktopStrip = settings["ShowDesktopButton"].Bool(false);
+    coloredCharging = settings["DockChargingColor"].Bool(false);
     if (settings.Has("DockPerDisplay")) {
         MONITORINFOEXW info{};
         info.cbSize = sizeof(info);
@@ -2958,9 +2959,11 @@ void Dock::LoadDockOptions(auto& settings) {
                 return value >= 1 && value <= limit && int(value) == value ? int(value) : 0;
             };
             const auto options = otb_display_options(
-                {combine, clockMode, searchButton, desktopsButton, hideCovered, seconds, desktopStrip, int(edgeGap), int(startGap)},
+                {combine, clockMode, searchButton, desktopsButton, hideCovered, seconds, desktopStrip, int(edgeGap), int(startGap),
+                 hoverGrow, runningDots, noticeBadge, coloredCharging},
                 {read("DockCombine"), read("DockClockMode"), read("DockSearchButton"), read("DockDesktopsButton"), read("DockHideCovered"),
-                 read("Seconds"), read("ShowDesktopButton"), read("DockEdgeGap", 11), read("DockStartGap", 11)});
+                 read("Seconds"), read("ShowDesktopButton"), read("DockEdgeGap", 11), read("DockStartGap", 11),
+                 read("Hover"), read("RunningDots"), read("NotificationBadge"), read("DockChargingColor")});
             combine = options.combine;
             clockMode = options.clock;
             searchButton = options.search;
@@ -2970,11 +2973,14 @@ void Dock::LoadDockOptions(auto& settings) {
             desktopStrip = options.strip;
             edgeGap = float(options.edgeGap);
             startGap = float(options.startGap);
+            hoverGrow = options.hover;
+            runningDots = options.running;
+            noticeBadge = options.badge;
+            coloredCharging = options.charge;
         }
     }
     spacing = float(std::clamp(int(settings["DockSpacing"].Number(12)), 0, 16));
     showInputLanguage = settings["DockInputLanguage"].Bool(false);
-    coloredCharging = settings["DockChargingColor"].Bool(false);
     if (showInputLanguage && !duoStatus && !style::dexStyle && displayStatus) {
         if (status.Handle()) custom::WatchInputLabel(status.Handle(), kInputMessage);
         inputLabel = custom::InputLabel();

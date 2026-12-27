@@ -336,7 +336,10 @@ void RunPowerWorker() {
         }
         if (doSensors) {
             WorkSpan span("power sensors");
-            double meter = ReadMeter(), gpu = ReadNvidia();
+            // SystemDraw always uses the meter when present. Keep the existing
+            // NVIDIA fallback on the first sample and on every missing reading.
+            const double meter = ReadMeter();
+            const double gpu = meter > 0 ? -1 : ReadNvidia();
             std::lock_guard<std::mutex> inner(gate);
             meterWatts = meter;
             gpuWatts = gpu;
