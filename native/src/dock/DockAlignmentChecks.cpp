@@ -235,18 +235,26 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
         fixture.Set("DockHideCovered", Json::Of(false));
         fixture.Set("DockClockMode", Json::Of(0.0));
         fixture.Set("DockCombine", Json::Of(0.0));
+        fixture.Set("Seconds", Json::Of(true));
+        fixture.Set("ShowDesktopButton", Json::Of(false));
+        fixture.Set("DockEdgeGap", Json::Of(13.0));
+        fixture.Set("DockStartGap", Json::Of(9.0));
         Json& profiles = fixture.MutableMember("DockPerDisplay");
-        profiles.Set(key, Json::Parse(R"({"DockSearchButton":2,"DockDesktopsButton":1,"DockHideCovered":1,"DockClockMode":3,"DockCombine":2})"));
+        profiles.Set(key, Json::Parse(R"({"DockSearchButton":2,"DockDesktopsButton":1,"DockHideCovered":1,"DockClockMode":3,"DockCombine":2,"Seconds":2,"ShowDesktopButton":1,"DockEdgeGap":1,"DockStartGap":11})"));
         profiles.Set("other", Json::Parse(R"({"DockClockMode":2,"DockCombine":3})"));
         check(L"Display preferences saved to fixture", data::Save(L"settings.json", fixture));
         dock.ApplySettings();
         check(L"Only this output's app names, clock, buttons and hide policy are applied",
               dock.combine == 1 && dock.clockMode == 2 && !dock.searchButton && dock.desktopsButton && dock.hideCovered);
+        check(L"Per-display seconds, desktop strip and both gaps",
+              !dock.seconds && dock.desktopStrip && dock.edgeGap == 0 && dock.startGap == 40);
         profiles.Remove(key);
         check(L"Only this output reset", data::Save(L"settings.json", fixture));
         dock.ApplySettings();
         check(L"Reset follows global settings and ignores the other output",
               dock.combine == 0 && dock.clockMode == 0 && dock.searchButton && !dock.desktopsButton && !dock.hideCovered);
+        check(L"Unspecified pixel gaps retain exact global values",
+              dock.seconds && !dock.desktopStrip && dock.edgeGap == 13 && dock.startGap == 9);
         check(L"Restore settings after display override", data::Save(L"settings.json", saved));
     }
 }

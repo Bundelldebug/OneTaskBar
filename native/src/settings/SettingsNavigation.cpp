@@ -63,6 +63,7 @@ void SettingsWindow::RebuildSearchIndex() {
             std::wstring shown = loc::T(title);
             std::wstring place = PathFor(index, true);
             if (!group.empty() && group != section.name && group != title) place += L"  ›  " + loc::T(group);
+            if (expander && !expander->title.empty()) place = loc::T(expander->title) + L"  ›  " + place;
             std::wstring words = title + L" " + shown;
             settingIndex.push_back({index, &block, expander, shown, place, searchtext::Fold(words),
                                     searchtext::Fold(place + L" " + section.name + L" " + group + L" " + block.detail + L" " + loc::T(block.detail)),
@@ -137,7 +138,9 @@ void SettingsWindow::AddSearchHit(auto& variants) {
             }
             best = std::min(best, rank);
         }
-        if (best < 100) hits.emplace_back(best, index);
+        // A monitor override can use the same title as the global setting.
+        // A query naming the monitor still matches its own group.
+        if (best < 100) hits.emplace_back(2 * best + (hit.expander ? 1 : 0), index);
     }
     std::stable_sort(hits.begin(), hits.end());
     for (const auto& [rank, index] : hits) {

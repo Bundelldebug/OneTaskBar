@@ -34,13 +34,26 @@ pub unsafe extern "C" fn otb_display_key(name: *const u16, len: usize) -> OtbTex
 
 // Value zero means "follow global". Boolean choices are show/on then hide/off.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DockOptions {
     combine: i32,
     clock: i32,
     search: i32,
     desktops: i32,
     covered: i32,
+    seconds: i32,
+    strip: i32,
+    edge_gap: i32,
+    start_gap: i32,
+}
+
+// Position zero in both gap selectors inherits the global pixel value.
+// The remaining entries run from zero to forty in four-pixel steps.
+fn gap(choice: i32, global: i32) -> i32 {
+    match choice {
+        1..=11 => (choice - 1) * 4,
+        _ => global,
+    }
 }
 
 #[no_mangle]
@@ -63,6 +76,10 @@ pub extern "C" fn otb_display_options(global: DockOptions, local: DockOptions) -
         search: flag(local.search, global.search),
         desktops: flag(local.desktops, global.desktops),
         covered: flag(local.covered, global.covered),
+        seconds: flag(local.seconds, global.seconds),
+        strip: flag(local.strip, global.strip),
+        edge_gap: gap(local.edge_gap, global.edge_gap),
+        start_gap: gap(local.start_gap, global.start_gap),
     }
 }
 
@@ -74,6 +91,7 @@ fn overrides_follow_changes_to_unset_fields() {
         search: 1,
         desktops: 0,
         covered: 0,
+        ..Default::default()
     };
     let local = DockOptions {
         combine: 3,
@@ -81,6 +99,7 @@ fn overrides_follow_changes_to_unset_fields() {
         search: 2,
         desktops: 1,
         covered: 1,
+        ..Default::default()
     };
     assert_eq!(
         otb_display_options(global, local),
@@ -89,16 +108,11 @@ fn overrides_follow_changes_to_unset_fields() {
             clock: 1,
             search: 0,
             desktops: 1,
-            covered: 1
+            covered: 1,
+            ..Default::default()
         }
     );
-    let unset = DockOptions {
-        combine: 0,
-        clock: 0,
-        search: 0,
-        desktops: 0,
-        covered: 0,
-    };
+    let unset = DockOptions::default();
     assert_eq!(otb_display_options(global, unset), global);
     assert_eq!(otb_display_options(local, unset), local);
     assert_eq!(
@@ -113,4 +127,27 @@ fn overrides_follow_changes_to_unset_fields() {
         ),
         global
     );
+}
+
+#[test]
+fn gap_and_visibility_choices_are_independent() {
+    let global = DockOptions {
+        seconds: 1,
+        edge_gap: 13,
+        start_gap: 9,
+        ..Default::default()
+    };
+    let local = DockOptions {
+        seconds: 2,
+        strip: 1,
+        edge_gap: 1,
+        start_gap: 11,
+        ..Default::default()
+    };
+    let applied = otb_display_options(global, local);
+    assert_eq!((applied.seconds, applied.strip), (0, 1));
+    assert_eq!((applied.edge_gap, applied.start_gap), (0, 40));
+    assert_eq!(otb_display_options(global, DockOptions::default()), global);
+    assert_eq!(gap(12, 17), 17);
+    assert_eq!(gap(4, 17), 12);
 }

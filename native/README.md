@@ -33,8 +33,8 @@ copies. Esc cancels it, and One TaskBar creates no temporary file.
 ## Per-display taskbar settings
 
 Under **Monitors and size**, expand the entry for the display you want to change.
-Choose app labels, the clock format, the Search and Task View buttons, or when the
-bar should hide. The hide policy takes effect when global auto-hide is enabled.
+Choose app labels, the clock format and seconds, the Search, Task View and Show Desktop buttons,
+side margins, the gap after Start, or when the bar should hide. The hide policy takes effect when global auto-hide is enabled.
 Each option initially follows the global setting. Resetting a display removes only
 its overrides. Edge and scale still apply to all displays.
 

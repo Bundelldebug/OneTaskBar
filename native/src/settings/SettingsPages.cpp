@@ -481,6 +481,12 @@ static void AddDisplayOptions(const Writer& writer, std::vector<Block>& rows, co
     };
     choice(L"앱 이름 표시", "DockCombine", {L"아이콘만", L"자리가 있으면", L"항상"});
     choice(L"시계 표시", "DockClockMode", {L"시간과 날짜", L"시간만", L"날짜만"});
+    choice(L"시계 초 표시", "Seconds", {L"항상 표시", L"숨기기"});
+    choice(L"바탕화면 보기 버튼", "ShowDesktopButton", {L"항상 표시", L"숨기기"});
+    std::vector<std::wstring> gaps;
+    for (int pixels = 0; pixels <= 40; pixels += 4) gaps.push_back(std::to_wstring(pixels) + L" px");
+    choice(L"작업표시줄 좌우 여백", "DockEdgeGap", gaps);
+    choice(L"윈도우 버튼과 앱 영역 간격", "DockStartGap", gaps);
     choice(L"검색 버튼 표시", "DockSearchButton", {L"항상 표시", L"숨기기"});
     choice(L"다중 데스크톱 버튼 표시", "DockDesktopsButton", {L"항상 표시", L"숨기기"});
     choice(L"창이 가릴 때만 숨기기", "DockHideCovered", {L"창이 가릴 때", L"항상 자동 숨기기"});

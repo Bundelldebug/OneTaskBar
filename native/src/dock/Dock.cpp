@@ -2942,31 +2942,37 @@ void Dock::LoadDockOptions(auto& settings) {
                        !(display.dwFlags & MONITORINFOF_PRIMARY);
     combine = std::clamp(int(settings["DockCombine"].Number(0)), 0, 2);
     clockMode = std::clamp(int(settings["DockClockMode"].Number(0)), 0, 2);
+    edgeGap = float(std::clamp(int(settings["DockEdgeGap"].Number(12)), 0, 40));
+    startGap = float(std::clamp(int(settings["DockStartGap"].Number(12)), 0, 40));
+    appsLeft = settings["DockAlignLeft"].Bool(false);
+    startLogo = settings["StartIconWindows"].Bool(false);
+    desktopStrip = settings["ShowDesktopButton"].Bool(false);
     if (settings.Has("DockPerDisplay")) {
         MONITORINFOEXW info{};
         info.cbSize = sizeof(info);
         if (GetMonitorInfoW(Monitor(), &info)) {
             const auto id = Narrow(rust::Take(otb_display_key(info.szDevice, wcslen(info.szDevice))));
             const auto& profile = settings["DockPerDisplay"][id];
-            auto read = [&](const char* key) {
+            auto read = [&](const char* key, int limit = 3) {
                 double value = profile[key].Number(0);
-                return value >= 1 && value <= 3 && int(value) == value ? int(value) : 0;
+                return value >= 1 && value <= limit && int(value) == value ? int(value) : 0;
             };
-            const auto options = otb_display_options({combine, clockMode, searchButton, desktopsButton, hideCovered},
-                {read("DockCombine"), read("DockClockMode"), read("DockSearchButton"), read("DockDesktopsButton"), read("DockHideCovered")});
+            const auto options = otb_display_options(
+                {combine, clockMode, searchButton, desktopsButton, hideCovered, seconds, desktopStrip, int(edgeGap), int(startGap)},
+                {read("DockCombine"), read("DockClockMode"), read("DockSearchButton"), read("DockDesktopsButton"), read("DockHideCovered"),
+                 read("Seconds"), read("ShowDesktopButton"), read("DockEdgeGap", 11), read("DockStartGap", 11)});
             combine = options.combine;
             clockMode = options.clock;
             searchButton = options.search;
             desktopsButton = options.desktops;
             hideCovered = options.covered;
+            seconds = options.seconds;
+            desktopStrip = options.strip;
+            edgeGap = float(options.edgeGap);
+            startGap = float(options.startGap);
         }
     }
     spacing = float(std::clamp(int(settings["DockSpacing"].Number(12)), 0, 16));
-    edgeGap = float(std::clamp(int(settings["DockEdgeGap"].Number(12)), 0, 40));
-    startGap = float(std::clamp(int(settings["DockStartGap"].Number(12)), 0, 40));
-    appsLeft = settings["DockAlignLeft"].Bool(false);
-    startLogo = settings["StartIconWindows"].Bool(false);
-    desktopStrip = settings["ShowDesktopButton"].Bool(false);
     showInputLanguage = settings["DockInputLanguage"].Bool(false);
     coloredCharging = settings["DockChargingColor"].Bool(false);
     if (showInputLanguage && !duoStatus && !style::dexStyle && displayStatus) {
