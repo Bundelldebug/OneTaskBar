@@ -1,5 +1,25 @@
 # Shared handoff
 
+## Improvement loop, resumed 2026-12-27
+
+Owner, 2026-12-27: after A1C3 run the endless loop again. Same rules as below (four points a version; new features in Rust count 1, improvements 0.5, a debugging and optimization pass 1 and at most every second version). No end point. Only A1C3 was cleared for publication: later versions are committed, installed on this PC and recorded here, not pushed.
+
+### 10.0.0 A1C4 (4 features, no debugging pass), 2026-12-27
+Commit ecd7fa6, installed SHA256 C0344F1B5D76959823B22E14FB6E3F9D3BE9C5B3CD9921405A4ADCF1944C042B (`.qa-data/loop-a1c4/applied`).
+- `lunar.rs`: "음력 8월 15일", "4월 21일 음력", "오늘 음력", by Windows' own ICU.
+- `texts.rs`: "글자 수 …", base64, URL encoding, sha256 / sha1 / md5, upper and lower case, both ways where there are two.
+- `heavy.rs`: "무거운 앱" (memory) and "cpu 많이 쓰는 앱", measured on a worker when asked; Enter opens Task Manager.
+- `power_plan.rs`: "1시간 뒤 음악 멈춤" pauses everything that plays when its time comes; counts down like a planned shutdown.
+- Long answers are shown in two smaller lines instead of being cut off.
+- Not tried for real: pausing a player when the time is up.
+
+## Native 10.0.0 A1C3 stable published, 2026-12-27
+
+Owner: fix One TaskBar running several times in the background, use less processor, publish. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C3 (latest, unsigned) from b627b39 (code 535cd7b); the downloaded assets match the checksums. It carries A1C2 too, which was never published. Installed here, SHA256 5313023AC0FE4C5BE5CDCD1F3990DB8C38A4CA179F7C42952CCD8FF0F0CFED65. `main` was not updated.
+- Several copies: the owner's report was not reproduced as it happened. Two ways to it were found in the code and closed (`single.rs`): a start that may not open the app's name because that app runs as administrator took it for "nobody there"; and a closing app gave its name up before its workers had ended, so one that waited for another program stayed behind. A closing app is now gone after 10 s at most.
+- Processor: the media wave and the bar of an answering AI are drawn together 30 to 36 times a second instead of about 80; what costs is handing pictures to Windows' compositor. With every display off decoration stands still and the readers look five times less often (`display.rs`).
+- Next: hear from the owner whether copies still pile up; if so, the `[app]` and `[guard]` lines of native.log and the command lines of the processes are needed.
+
 ## Native 10.0.0 A1C2 development: battery marks and Samsung power settings, 2026-12-27
 
 Owner: next version. (1) a shield instead of the bolt once the plugged-in battery is full or at its limit, (2) One UI's saving mark in the capsule while saving power, never instead of the bolt, (3) Samsung performance mode, battery protection and its limit changed from the power page. Base 464c53f, commit c1e5374, local only. Installed here, SHA256 2DA0D18BB35B7440E8F5CC5B2CEE3477D762A4320491510ABCA6C597B1C669D9 (`.qa-data/a1c2/applied`).

@@ -1,5 +1,12 @@
 # Validation
 
+## Native 10.0.0 A1C4 development, 2026-12-27
+
+C0344F1B5D76959823B22E14FB6E3F9D3BE9C5B3CD9921405A4ADCF1944C042B. Private reports in `.qa-data/loop-a1c4/r2`.
+- `cargo test` 94 pass, 2 ignored; lunar days compared with Seollal 2026 and 2027, Chuseok 2025 and 2027 and the leap sixth month of 2025.
+- `features` 95 and 100, `loc`, `oriel`, `reference-ui`, `recent-apps`, `live-cards`, `nowbar-reference`, `thread-lifetime`: exit 0. Pictures of the new answers looked at.
+- Not run: the full mode list, sessions, a runtime measurement; pausing a real player.
+
 ## Native 10.0.0 A1C3, 2026-12-27
 
 5313023AC0FE4C5BE5CDCD1F3990DB8C38A4CA179F7C42952CCD8FF0F0CFED65 (source 535cd7b). Private reports in `.qa-data/a1c3`.
