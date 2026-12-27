@@ -408,6 +408,11 @@ private:
     UINT shellHook = 0;
     // windows asking for attention (HSHELL_FLASH), until they are brought forward; a program per window.
     std::set<HWND> flashing;
+    // The glow of a window that asks rises and falls for a while and then stays: it may be hours until somebody looks.
+    ULONGLONG attentionAt = 0;
+    bool attentionPulse = false;
+    int partItem = -1;  // while only the running bar of this app is drawn again: it and its neighbours
+    bool DrawLoadingParts();
     struct AppSignal {
         int titleCount;
         bool alert;
@@ -562,6 +567,8 @@ private:
     static void CheckDisconnectState(auto& record, bool& plugged, auto& dock, auto& broadcast);
     static bool CheckPowerChanges(auto& original, auto& fixture, bool& passed, auto& checks, auto& record);
     static void CheckPendingLaunch(auto& check, auto& dock);
+    static void CheckLoadingParts(auto& check, auto& pump, auto& dock);
+    static void CheckAttentionRests(auto& check, auto& dock);
     static void CheckPreviewShapes(auto& check, auto& pump, auto& previews, const RECT& button);
     static void PrepareMotionTiles(auto& check, auto& pump, auto& rect, HWND& one, HWND& two, HWND& three, auto& previews,
         MONITORINFO& info, LONG& cx);

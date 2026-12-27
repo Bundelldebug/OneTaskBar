@@ -12,6 +12,78 @@
 #include "ui/Style.h"
 
 namespace otb {
+// What the screen shows where a window is.
+static std::vector<UINT32> ScreenOf(HWND window, SIZE& size) {
+    RECT at{};
+    GetWindowRect(window, &at);
+    size = {at.right - at.left, at.bottom - at.top};
+    std::vector<UINT32> pixels(size_t(size.cx) * size_t(size.cy));
+    HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, size.cx, size.cy);
+    HGDIOBJ before = SelectObject(copy, bitmap);
+    BitBlt(copy, 0, 0, size.cx, size.cy, screen, at.left, at.top, SRCCOPY);
+    SelectObject(copy, before);
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    GetDIBits(copy, bitmap, 0, UINT(size.cy), pixels.data(), &info, DIB_RGB_COLORS);
+    DeleteObject(bitmap);
+    DeleteDC(copy);
+    ReleaseDC(nullptr, screen);
+    return pixels;
+}
+
+// The running bar is drawn cell by cell; everything else of the dock has to stay as the whole picture had it.
+void Dock::CheckLoadingParts(auto& check, auto& pump, auto& dock) {
+    if (dock.items.size() < 3) return check(L"Dock fixture has neighbours for the running bar", false);
+    const auto key = dock.items[1].pin.key;
+    dock.launching[key] = {GetTickCount64(), std::make_shared<std::atomic_bool>(false)};
+    dock.DrawApps();
+    KillTimer(dock.apps.Handle(), 0x6181);
+    pump(150);
+    SIZE size{}, after{};
+    const auto whole = ScreenOf(dock.apps.Handle(), size);
+    bool drawn = true;
+    for (int i = 0; i < 6; ++i) {
+        drawn = dock.DrawLoadingParts() && drawn;
+        pump(40);
+    }
+    pump(100);
+    const auto parts = ScreenOf(dock.apps.Handle(), after);
+    const float scale = dock.apps.Scale();
+    const D2D1_RECT_F bar = dock.AppRect(D2D1::RectF(dock.ItemX(1), 35, dock.ItemX(1) + dock.pitch, 44));
+    int other = 0, moved = 0;
+    for (size_t i = 0; i < whole.size() && i < parts.size(); ++i) {
+        const float x = (float(i % size_t(size.cx)) + .5f) / scale, y = (float(i / size_t(size.cx)) + .5f) / scale;
+        int most = 0;
+        for (int shift : {0, 8, 16}) most = std::max(most, std::abs(int(whole[i] >> shift & 255) - int(parts[i] >> shift & 255)));
+        if (most <= 6) continue;
+        ++(x >= bar.left && x < bar.right && y >= bar.top && y < bar.bottom ? moved : other);
+    }
+    Log("dock-row", "running bar: " + std::to_string(moved) + " pixels of it changed, " + std::to_string(other) + " elsewhere");
+    check(L"The running bar alone is drawn again and moves", drawn && moved > 0);
+    check(L"The rest of the dock stays as it was", other == 0 && size.cx == after.cx && size.cy == after.cy);
+    dock.launching.clear();
+    dock.DrawApps();
+    check(L"Without a running bar no part is drawn", !dock.DrawLoadingParts());
+}
+
+// A window that asks glows up and down for ten seconds and then stays lit without being drawn again and again.
+void Dock::CheckAttentionRests(auto& check, auto& dock) {
+    HWND window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"One TaskBar attention test", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr,
+                                  GetModuleHandleW(nullptr), nullptr);
+    dock.flashing.insert(window);
+    dock.attentionAt = GetTickCount64();
+    dock.attentionPulse = true;
+    dock.RefreshFlashingApps();
+    check(L"A window that asks glows up and down", dock.attentionPulse);
+    dock.attentionAt = GetTickCount64() - 10100;
+    dock.RefreshFlashingApps();
+    check(L"After ten seconds its glow rests and stays", !dock.attentionPulse && dock.flashing.count(window) == 1);
+    DestroyWindow(window);
+    dock.RefreshFlashingApps();
+    check(L"A closed window asks no more", dock.flashing.empty());
+}
+
 void Dock::CheckPendingLaunch(auto& check, auto& dock) {
     // Exercise a synthetic app token without opening an app, or reading any user activity.
     if (!dock.items.empty()) {
@@ -252,6 +324,8 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
     check(L"Different edge plane settles without cross-screen motion", EqualRect(&newPlane, &plane) && !FrameClock::Instance().Running(&dock.rowKey));
     CheckLeftAlignedResize(check, pump, rect, dock, longer, newPlane, planeButton);
     CheckPendingLaunch(check, dock);
+    CheckLoadingParts(check, pump, dock);
+    CheckAttentionRests(check, dock);
 
     CreateRowWindows(check, pump, rect, dock, newPlane, planeButton);
 }

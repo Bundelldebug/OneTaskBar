@@ -1,6 +1,7 @@
 #include "dock/CompanionClock.h"
 #include "dock/TopBar.h"
 #include "system/Brightness.h"
+#include "core/RustFeatures.h"
 #include "ui/QuickLook.h"
 #include "ui/Readability.h"
 #include "dock/CompanionHomeContent.h"
@@ -552,7 +553,7 @@ std::optional<bool> TopBar::BeginHomeInput(UINT& message, WPARAM& wParam, LPARAM
     if (message == WM_TIMER && wParam == kHomeLoading) {
         if (referenceHome.goal <= 0 || homeDetailFade > 0 || !IsWindowVisible(glance->Handle())) {
             KillTimer(glance->Handle(), kHomeLoading);
-        } else if (!referenceHome.moving && !homeStack.Moving()) {
+        } else if (!referenceHome.moving && !homeStack.Moving() && otb_display_on()) {
             DrawReferenceHome();
         }
         return true;

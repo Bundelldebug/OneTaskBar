@@ -93,6 +93,11 @@ private:
     float ColumnRange(const std::vector<Block>& blocks, size_t begin, size_t end, float left, float right, float y);
     float One(const Block& block, float left, float right, float y, bool first);
     float Heading(const Block& block, float left, float right, float y, bool first);
+    // A row's icon, title and description, with `control` DIPs left free at the right end; the row's middle and bottom.
+    struct RowPlace {
+        float middle, bottom;
+    };
+    RowPlace Row(const Block& block, float left, float right, float y, float control);
     float Toggle(const Block& block, float left, float right, float y);
     float Choice(const Block& block, float left, float right, float y);
     float Chips(const Block& block, float left, float right, float y);

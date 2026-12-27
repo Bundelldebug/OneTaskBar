@@ -13,6 +13,7 @@
 #include "desktop/FullscreenTiles.h"
 #include "desktop/WidgetDisplay.h"
 #include "ui/Loc.h"
+#include "settings/SettingsArt.h"
 #include "settings/SettingsModel.h"
 #include "dock/WidgetPlacement.h"
 #include "system/GoogleTasks.h"
@@ -1109,9 +1110,9 @@ static void AddNowBarRows(auto& writer, auto& rows) {
 static void AddBarWidgetRows(auto& writer, auto& rows) {
     rows.push_back(Heading(L"세계 시각"));
     rows.push_back(TextCombo(writer, L"세계 시각 도시", "BarWidgetZone", L"UTC",
-                             {L"UTC", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
+                             {L"UTC", L"Korea Standard Time", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
                               L"China Standard Time", L"AUS Eastern Standard Time"},
-                             {L"UTC", L"런던", L"파리", L"뉴욕", L"로스앤젤레스", L"도쿄", L"베이징", L"시드니"}));
+                             {L"UTC", L"서울", L"런던", L"파리", L"뉴욕", L"로스앤젤레스", L"도쿄", L"베이징", L"시드니"}));
     rows.push_back(Heading(L"Now Bar 표시 방식"));
     rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일"},
                          [writer] { return writer.prefs().Int("NowBarStyle", 1) == 0 ? 1 : 0; },
@@ -1136,7 +1137,7 @@ static void AddBarWidgetRows(auto& writer, auto& rows) {
                          [writer] { return std::clamp(writer.prefs().Int("NowBarOpen", 0), 0, 2); }, [writer](int value) { writer.Set("NowBarOpen", value); }));
     rows.back().visible = [writer] { return writer.prefs().Int("NowBarStack", 0) == 0; };
     rows.back().detail = L"가운데는 화면 가운데에 오는 항목을 펼칩니다. 왼쪽 작업 표시줄이 길어 가운데에 닿지 못하면 맨 왼쪽 항목을 펼칩니다";
-    rows.push_back(PrefSlider(writer, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 164, 160, 360, 10, L"px"));
+    rows.push_back(PrefSlider(writer, L"미디어 플레이어 너비", "play", "NowBarMediaWidth", 164, 160, 360, 10, L"px"));
     rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
     rows.push_back(Pref(writer, L"나우바 윤곽선", L"미디어 플레이어와 다른 나우바 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
 }
@@ -1698,6 +1699,7 @@ static void CollectMissingPages(Section& missing, auto& tree, auto& append, cons
 std::vector<Section> Organize(std::vector<Section> pages, Section missing, const Writer& w) {
     std::vector<Section> tree;
     auto append = [&](Section section, int parent) {
+        section.icon = IconOf(section.name, section.icon);
         int index = int(tree.size());
         section.parent = parent;
         tree.push_back(std::move(section));

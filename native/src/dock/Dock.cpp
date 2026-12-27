@@ -880,9 +880,9 @@ bool Dock::AppSignalsChanged() const {
     return false;
 }
 
-static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float fade) {
+static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float fade, bool moving) {
     float phase = float(GetTickCount64() % 1800) / 1800.f;
-    float pulse = .5f + .5f * std::sin(phase * 6.2831853f);
+    float pulse = moving ? .5f + .5f * std::sin(phase * 6.2831853f) : .8f;
     D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(0xFF3B30, (.55f + .35f * pulse) * fade)}, {.6f, D2D1::ColorF(0xFF3B30, (.25f + .2f * pulse) * fade)},
                                   {1.f, D2D1::ColorF(0xFF3B30, 0)}};
     Com<ID2D1GradientStopCollection> collection;
@@ -899,7 +899,7 @@ void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brus
     D2D1_RECT_F& box) {
     // a window of it asks for attention — a red glow behind it, slowly rising and falling.
     bool attention = std::any_of(item.windows.begin(), item.windows.end(), [this](HWND window) { return flashing.count(window) > 0; });
-    if (attention) DrawAttention(context, box, fade);
+    if (attention) DrawAttention(context, box, fade, attentionPulse);
     const int iconPixels = int(kIcon * kHoverScale * scale + .5f);
     const bool isWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
     std::wstring primarySource = DockIconSource(item.pin);
@@ -1058,6 +1058,7 @@ void Dock::DrawMuteMark(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush
 void Dock::DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scale, ID2D1DeviceContext*& context,
     const bool& dex, auto& brush, const float& iconSize) {
     for (size_t i = 0; i < items.size(); ++i) {
+        if (partItem >= 0 && std::abs(int(i) - partItem) > 1) continue;
         const auto& item = items[i];
         // While an app is dragged the others slide to their new places and its own is dimmed to 28 %.
         float x = ItemX(i) + SlideOf(item.pin.key);
@@ -1123,6 +1124,29 @@ void Dock::DrawDexOverflow(const ULONGLONG& now, bool& animateLoading, float& sc
         for (int dot = -1; dot <= 1; ++dot)
             context->FillEllipse(D2D1::Ellipse(AppPoint(moreX + pitch / 2 + dot * 7 * size, (dex?dex::Bar:kHeight) / 2), 1.5f * size, 1.5f * size), brush.Get());
     }
+}
+
+// The bar under an app that is starting or answering runs 25 times a second, for minutes when an AI answers. Only its own
+// cell is drawn again; false when more than that has changed.
+bool Dock::DrawLoadingParts() {
+    const auto now = GetTickCount64();
+    if (!displayApps || !dragKey.empty() || paintedAppSignals.size() != items.size()) return false;
+    for (const auto& [key, launch] : launching)
+        if (!launch.Active(now)) return false;
+    bool any = false;
+    float scale = apps.Scale();
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& key = items[i].pin.key;
+        if (paintedAppSignals[i].progress >= 0 || (paintedAppSignals[i].progress != -2 && !launching.count(key))) continue;
+        any = true;
+        const float x = ItemX(i) + SlideOf(key);
+        bool moving = false;
+        partItem = int(i);
+        apps.DrawPart(AppRect(D2D1::RectF(x, 0, x + pitch, kHeight)), [&](ID2D1DeviceContext* context) { DrawDexOverflow(now, moving, scale, context); });
+        partItem = -1;
+        if (!moving) return false;
+    }
+    return any;
 }
 
 void Dock::DrawApps() {
@@ -2096,8 +2120,12 @@ bool Dock::UpdateWindowAttention(WPARAM& wParam, LPARAM& lParam) {
         custom::NoteAttention(about);  // Claude's flash ends its answer in the Now Bar
         Icons::InvalidateWindow(about);
         if (about != GetForegroundWindow()) {
-            flashing.insert(about);
-            SetTimer(apps.Handle(), 41, 50, nullptr);
+            // An app that goes on asking does not start it again.
+            if (flashing.insert(about).second) {
+                attentionAt = GetTickCount64();
+                attentionPulse = true;
+                SetTimer(apps.Handle(), 41, 50, nullptr);
+            }
         }
     } else if (wParam == HSHELL_REDRAW) {
         Icons::InvalidateWindow(about);
@@ -2115,9 +2143,13 @@ bool Dock::RefreshFlashingApps() {
     const bool hadAttention = !flashing.empty();
     HWND front = GetForegroundWindow();
     for (auto it = flashing.begin(); it != flashing.end();) it = !IsWindow(*it) || *it == front ? flashing.erase(it) : std::next(it);
-    if (hadAttention && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
-    bool staleIcons = false;
     ULONGLONG now = GetTickCount64();
+    const bool pulsed = attentionPulse;
+    if (pulsed && (flashing.empty() || now - attentionAt > 10000 || !otb_display_on())) {
+        attentionPulse = false;
+        SetTimer(apps.Handle(), 41, 700, nullptr);
+    }
+    bool staleIcons = false;
     if (!master && now - iconStalePollAt >= 4000) {
         iconStalePollAt = now;
         staleIcons = Icons::RefreshStale();
@@ -2125,13 +2157,17 @@ bool Dock::RefreshFlashingApps() {
     }
     if (!master) otb_mute_tick();
     if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f &&
-        (hadAttention || !launching.empty() || staleIcons || AppSignalsChanged()))
+        (pulsed || (hadAttention && flashing.empty()) || !launching.empty() || staleIcons || AppSignalsChanged()))
         DrawApps();
     return true;
 }
 
 bool Dock::RefreshVisibleApps() {
-    if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f) DrawApps();
+    // Nobody sees the bar run while every display is off.
+    if (!otb_display_on()) return true;
+    if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f) {
+        if (!DrawLoadingParts()) DrawApps();
+    }
     else {
         KillTimer(apps.Handle(), 0x6181);
         loadingTimer = false;

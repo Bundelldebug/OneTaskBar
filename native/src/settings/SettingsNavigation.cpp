@@ -213,7 +213,7 @@ void SettingsWindow::DrawNavigationRow(ID2D1DeviceContext*& context, float& righ
             if (active)
                 Fill(context, D2D1::RectF(row.left + 2, row.top + 13, row.left + 5.5f, row.bottom - 13), 2.f, BadgeColor(section.icon));
             const float cx = row.left + 25, cy = top + kEntry / 2;
-            DrawColorBadge(context, section.icon, D2D1::Point2F(cx, cy), 30.f, true);
+            DrawColorBadge(context, section.icon, D2D1::Point2F(cx, cy), 30.f);
             Words(context, section.name, 14.5f, active ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                   D2D1::RectF(row.left + 48, top + 6, row.right - 10, top + 28), palette.text);
             const auto subtitle = query.empty() ? Summary(section)
@@ -318,7 +318,7 @@ void SettingsWindow::DrawDestinationRow(ID2D1DeviceContext*& context, auto& sect
         painter.Button(row, key, [&] {
             if (hover == key)
                 Fill(context, D2D1::RectF(row.left, row.top + 3, row.right, row.bottom - 3), 14, palette.accentLight);
-            DrawColorBadge(context, child.icon, D2D1::Point2F(row.left + 30, mid), 34.f, true);
+            DrawColorBadge(context, child.icon, D2D1::Point2F(row.left + 30, mid), 34.f);
             const auto left = row.left + 58;
             const auto textRight = row.right - 42;
             const auto summary = Summary(child);

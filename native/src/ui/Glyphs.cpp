@@ -155,7 +155,7 @@ Com<ID2D1PathGeometry> SvgPath(const char* text) {
 Com<ID2D1PathGeometry> glyphs::Path(const char* text) { return SvgPath(text); }
 
 namespace glyphs {
-static void DrawCheckMark(const std::string& kind, auto& stroke) {
+static bool DrawCheckMark(const std::string& kind, auto& stroke) {
     // QuickSettingIcons.
     static const std::pair<const char*, const char*> kPreferenceIcons[] = {
         {"check", "M5,12.5 L10,17.5 19.5,7"},
@@ -180,10 +180,35 @@ static void DrawCheckMark(const std::string& kind, auto& stroke) {
         {"native-center", "M2,3 L22,3 22,21 2,21 Z M8,3 L8,21 M12,8 L19,8 M12,12 L19,12 M12,16 L16,16"},
         {"native-quick", "M3,3 L9,3 9,9 3,9 Z M15,3 L21,3 21,9 15,9 Z M3,15 L9,15 9,21 3,21 Z M18,14 L18,22 M14,18 L22,18"},
         {"native-button", "M3,3 L10,3 10,10 3,10 Z M14,3 L21,3 21,10 14,10 Z M3,14 L10,14 10,21 3,21 Z M15,14 L15,22 18,19 22,19 Z"},
+        // The settings window's own.
+        {"info", "M12,2 A10,10 0 1 1 11.9,2 M12,11 L12,17 M12,7 L12,7.2"},
+        {"clock", "M12,2 A10,10 0 1 1 11.9,2 M12,6 L12,12 16,14.5"},
+        {"weather", "M7,19 A5,5 0 0 1 7,9 A6,6 0 0 1 18.5,10.5 A4.3,4.3 0 0 1 18,19 Z"},
+        {"sliders", "M3,6 L13,6 M19,6 L21,6 M16,3 L16,9 M3,12 L5,12 M11,12 L21,12 M8,9 L8,15 M3,18 L13,18 M19,18 L21,18 M16,15 L16,21"},
+        {"palette", "M12,2 A10,10 0 1 0 12,22 Q14.5,22 14,19.5 Q13.5,16 17,16 L19,16 Q22,16 22,12 A10,10 0 0 0 12,2 Z M7,13 L7.2,13 M8.5,8 L8.7,8 M14,7 L14.2,7"},
+        {"widgets", "M3,3 L10,3 10,13 3,13 Z M14,3 L21,3 21,9 14,9 Z M14,13 L21,13 21,21 14,21 Z M3,17 L10,17 10,21 3,21 Z"},
+        {"dock", "M2,4 L22,4 22,20 2,20 Z M7,16 L17,16"},
+        {"topbar", "M2,4 L22,4 22,20 2,20 Z M5.5,8 L9,8 M15,8 L18.5,8"},
+        {"island", "M2,4 L22,4 22,20 2,20 Z M10,7 L14,7 A1.5,1.5 0 0 1 14,10 L10,10 A1.5,1.5 0 0 1 10,7 Z"},
+        {"eye", "M2,12 Q12,1 22,12 Q12,23 2,12 Z M12,9 A3,3 0 1 1 11.9,9"},
+        {"hidden", "M2,12 Q12,1 22,12 Q12,23 2,12 Z M12,9 A3,3 0 1 1 11.9,9 M4,20 L20,4"},
+        {"archive", "M3,4 L21,4 21,9 3,9 Z M5,9 L5,20 19,20 19,9 M10,13 L14,13"},
+        {"download", "M12,3 L12,15 M7,10 L12,15 17,10 M4,17 L4,21 20,21 20,17"},
+        {"sparkle", "M11,2 C11,8 13,10 19,11 C13,12 11,14 11,20 C11,14 9,12 3,11 C9,10 11,8 11,2 Z M19,16.5 L19,21.5 M16.5,19 L21.5,19"},
+        {"rest", "M4,8 L17,8 17,16 Q17,20 13,20 L8,20 Q4,20 4,16 Z M17,10 L19,10 Q22,10 22,12.5 Q22,15 19,15 L17,15 M8,2 L8,5 M13,2 L13,5"},
+        {"glass", "M12,2 Q19,10 19,15 A7,7 0 0 1 5,15 Q5,10 12,2 Z M9,15 Q9,18 12,18.5"},
+        {"trash", "M4,6 L20,6 M9,6 L9,3 15,3 15,6 M6,6 L7,21 17,21 18,6 M10,10 L10,17 M14,10 L14,17"},
+        {"key", "M7,8 A5,5 0 1 1 6.9,8 M12,13 L22,13 22,17 M18,13 L18,16"},
+        {"resize", "M4,10 L4,4 10,4 M4,4 L10.5,10.5 M20,14 L20,20 14,20 M20,20 L13.5,13.5"},
+        {"layers", "M12,3 L22,8 12,13 2,8 Z M2,12.5 L12,17.5 22,12.5 M2,17 L12,22 22,17"},
         {"notification-sync", "M6,16 L6,9 A6,6 0 0 1 18,9 L18,16 21,18 3,18 Z M9,21 Q12,24 15,21 M1,9 L1,13 M23,9 L23,13"},
     };
     for (const auto& [name, path] : kPreferenceIcons)
-        if (kind.compare(5, std::string::npos, name) == 0) stroke(SvgPath(path), 1.8f);
+        if (kind.compare(5, std::string::npos, name) == 0) {
+            stroke(SvgPath(path), 1.8f);
+            return true;
+        }
+    return false;
 }
 
 static void DrawWifiMark(ID2D1DeviceContext*& context, const std::string& kind, auto& wifi, auto& brush, auto& line,
@@ -587,7 +612,7 @@ static bool DrawPreferences(auto& context, auto& kind, auto& brush, auto& line, 
         line(3.2f, 12, 20.8f, 12);
         stroke(SvgPath("M4.8,7.5 Q12,9.4 19.2,7.5 M4.8,16.5 Q12,14.6 19.2,16.5"), 1.5f);
     } else if (kind.rfind("pref-", 0) == 0) {
-        DrawCheckMark(kind, stroke);
+        return DrawCheckMark(kind, stroke);
     } else if (kind == "desktops") {
         stroke(SvgPath("M8,5 L8,3 Q8,2 10,2 L21,2 Q23,2 23,4 L23,15 Q23,17 21,17 L19,17"), 1.8f);
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1, 7, 18, 22), 2, 2), brush.Get(), 1.8f, Round());
@@ -658,12 +683,12 @@ static bool DrawPlayback(auto& context, auto& kind, auto& brush, auto& stroke, a
 }
 }  // namespace glyphs
 
-void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
+bool glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
                   const WifiMark* wifi) {
     float s = size - 2;
-    if (s <= 0) return;
+    if (s <= 0) return true;
     D2D1_MATRIX_3X2_F outer;
-    if (PrepareGlyphTransform(context, kind, color, center, s, outer)) return;
+    if (PrepareGlyphTransform(context, kind, color, center, s, outer)) return true;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(color, brush.Put());
     auto line = [&](float x, float y, float a, float b, float width = 1.8f) {
@@ -677,7 +702,7 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     };
     auto dot = [&](float x, float y, float r) { context->FillEllipse(D2D1::Ellipse(Pt(x, y), r, r), brush.Get()); };
 
-    (void)(DrawConnectivity(context, kind, wifi, brush, line, stroke, fill, dot) ||
+    const bool known = DrawConnectivity(context, kind, wifi, brush, line, stroke, fill, dot) ||
            DrawNavigation(context, kind, brush, line, stroke) ||
            DrawDesktop(context, kind, brush, line, stroke) ||
            DrawPhone(context, kind, brush, line, stroke, fill) ||
@@ -685,8 +710,9 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
            DrawAccessories(context, kind, brush, line, stroke, dot) ||
            DrawSharing(context, kind, brush, line, stroke, fill) ||
            DrawPreferences(context, kind, brush, line, stroke) ||
-           DrawPlayback(context, kind, brush, stroke, fill));
+           DrawPlayback(context, kind, brush, stroke, fill);
     context->SetTransform(outer);
+    return known;
 }
 
 }  // namespace otb

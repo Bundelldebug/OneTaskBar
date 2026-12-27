@@ -398,12 +398,21 @@ void SettingsWindow::Place() {
 }
 
 bool SettingsWindow::SectionShown(int index) const {
-    if (index < 0 || index >= int(sections.size())) return false;
+    if (index < 0 || index >= int(sections.size()) || SectionEmpty(index)) return false;
     for (; index >= 0; index = sections[size_t(index)].parent) {
         const auto& section = sections[size_t(index)];
         if (section.visible && !section.visible()) return false;
     }
     return true;
+}
+
+// Nothing to set there now, neither on it nor below it.
+bool SettingsWindow::SectionEmpty(int index) const {
+    const auto& section = sections[size_t(index)];
+    if (section.versionPicker) return false;
+    for (const auto& block : section.blocks)
+        if (block.kind != Kind::Heading && (!block.visible || block.visible())) return false;
+    return std::all_of(section.destinations.begin(), section.destinations.end(), [this](int child) { return !SectionShown(child); });
 }
 
 int SettingsWindow::SectionIndex(const std::wstring& name) const {
@@ -604,39 +613,28 @@ static std::wstring SummaryText(const Section& section) {
     return summary;
 }
 
-void SettingsWindow::PaintHero(ID2D1DeviceContext* context, const Section& section, const D2D1_RECT_F& heroBox, const D2D1_RECT_F& area) {
-    if (context && heroBox.bottom > area.top && heroBox.top < area.bottom) {
-        auto paintHero = [&] { PageHeroPreview(context, section.icon, section.name, heroBox, palette); };
-        if (style::Fluid() && style::Animations() && view.arrival < .35)
-            fluid_look::Reveal(context, heroBox, float(view.arrival / .35), paintHero);
-        else
-            paintHero();
-    }
-}
-
 float SettingsWindow::Page(ID2D1DeviceContext* context, int index, float scroll, std::vector<Spot>& into) {
     const Section& section = sections[size_t(index)];
     D2D1_RECT_F area = D2D1::RectF(kPageLeft, kBody, kWidth - kRight, kBodyBottom);
     float right = pageExtent > kBodyBottom - kBody ? 963.f : 967.f;
     float y = kBody - scroll;
-    D2D1_RECT_F title = D2D1::RectF(kPageLeft + 12, y, right, y + 46);
-    title.right -= 100; // Keep long translations clear of the non-interactive preview.
+    // The page's mark, its name and what is on it.
+    const float words = kPageLeft + 64;
+    const std::wstring summary = SummaryText(section);
+    const float text = summary.empty() ? 0.f : Paragraph(nullptr, summary, 14, words, 0, right - words - 12, palette.muted);
+    const float tall = std::max(48.f, 38 + text);
+    const auto header = D2D1::RectF(kPageLeft + 4, y, right, y + tall);
     auto heading = [&] {
-        Words(context, section.name, 30, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, title, palette.text);
-        SectionPreview(context, section.icon, D2D1::RectF(right-84,y+4,right-4,y+44), palette);
+        DrawColorBadge(context, section.icon, D2D1::Point2F(kPageLeft + 30, y + tall / 2), 46);
+        Words(context, section.name, 28, DWRITE_FONT_WEIGHT_BOLD, Align::Leading,
+              text > 0 ? D2D1::RectF(words, y, right, y + 36) : D2D1::RectF(words, y, right, y + tall), palette.text);
+        if (text > 0) Paragraph(context, summary, 14, words, y + 38, right - words - 12, palette.muted);
     };
     if (style::Fluid() && view.arrival < .35)
-        fluid_look::Reveal(context, title, float(view.arrival / .35), heading);
+        fluid_look::Reveal(context, header, float(view.arrival / .35), heading);
     else
         heading();
-    const std::wstring summary = SummaryText(section);
-    const float textHeight = summary.empty() ? 0.f :
-        Paragraph(context, summary, 14, kPageLeft+12, y+46, right-kPageLeft-24, palette.muted);
-    float top = y + 58 + textHeight;
-    // Rich visual example preview banner at the top of each settings page for instant orientation.
-    const D2D1_RECT_F heroBox = D2D1::RectF(kPageLeft, top, right, top + 104.f);
-    PaintHero(context, section, heroBox, area);
-    top += 104.f + 16.f;
+    const float top = header.bottom + 18;
     BlockPainter painter(context, palette, view, into, area);
     // General shows its common switches first. Elsewhere, shortcut rows are placed
     // before the controls to give the user a clear way to enter a subpage.

@@ -33,6 +33,8 @@ public static class NativeRuntimeReader {
  [DllImport("kernel32.dll")] public static extern IntPtr OpenThread(uint access,bool inherit,uint id);
  [DllImport("kernel32.dll")] public static extern int GetThreadDescription(IntPtr thread,out IntPtr text);
  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+ [DllImport("kernel32.dll")] public static extern bool QueryProcessCycleTime(IntPtr process,out ulong cycles);
+ [DllImport("kernel32.dll")] public static extern bool QueryThreadCycleTime(IntPtr thread,out ulong cycles);
  [DllImport("kernel32.dll")] public static extern IntPtr LocalFree(IntPtr memory);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint message,IntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
@@ -81,6 +83,26 @@ function Read-RuntimeState {
 $null=Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $taskFilter
 $taskBefore=Read-RuntimeState
 if($IsolatedFixture -and -not $Native -and $taskBefore.fixture -ne 'idle-topbar-dock'){throw 'The isolated fixture is not ready'}
+# Windows adds up processor time in ticks of 15.6 ms. A thread that wakes for less than that is counted as nothing or as
+# far too much, so native runs also count the cycles, which Windows keeps by the time stamp counter.
+function Read-Cycles {
+    $sum = 0.0
+    foreach ($process in $taskProcesses) {
+        [uint64]$cycles = 0
+        if (-not [NativeRuntimeReader]::QueryProcessCycleTime($process.Handle,[ref]$cycles)) { throw 'The cycles of a process cannot be read' }
+        $sum += $cycles
+    }
+    $sum
+}
+function Read-ThreadCycles([int]$id) {
+    $handle = [NativeRuntimeReader]::OpenThread(0x0800,$false,$id)
+    if ($handle -eq [IntPtr]::Zero) { return $null }
+    try { [uint64]$cycles = 0; if ([NativeRuntimeReader]::QueryThreadCycleTime($handle,[ref]$cycles)) { [double]$cycles } }
+    finally { $null = [NativeRuntimeReader]::CloseHandle($handle) }
+}
+$cyclesPerMs = 1000.0 * (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').'~MHz'
+$threadCyclesBefore = @{}
+if ($Native) { foreach ($thread in $taskMain.Threads) { $threadCyclesBefore[$thread.Id] = Read-ThreadCycles $thread.Id }; $taskCycles = Read-Cycles }
 $threadBefore = @{}
 if ($Native) { foreach ($thread in $taskMain.Threads) { try { $threadBefore[$thread.Id] = $thread.TotalProcessorTime.TotalSeconds } catch {} } }
 $taskCpu=($taskProcesses|ForEach-Object {$_.TotalProcessorTime.TotalSeconds}|Measure-Object -Sum).Sum
@@ -104,6 +126,7 @@ while($taskTimer.Elapsed.TotalSeconds -lt $Seconds){
     if($taskRemaining -gt 0){Start-Sleep -Milliseconds ([int](1000*[Math]::Min(5,$taskRemaining)))}
 }
 $taskElapsed=$taskTimer.Elapsed.TotalSeconds
+if ($Native) { $taskCycles = (Read-Cycles) - $taskCycles }
 $taskProcesses|ForEach-Object {$_.Refresh()}
 $taskCpuAfter=($taskProcesses|ForEach-Object {$_.TotalProcessorTime.TotalSeconds}|Measure-Object -Sum).Sum
 $taskResult=[ordered]@{version=$taskMain.MainModule.FileVersionInfo.ProductVersion;mode=$(if($IsolatedFixture){'isolated-topbar-dock'}else{'installed-app-and-guard'});mainSha256=(Get-FileHash -LiteralPath $Executable).Hash;seconds=[Math]::Round($taskElapsed,2);cpuPercent=[Math]::Round(($taskCpuAfter-$taskCpu)/$taskElapsed/[Environment]::ProcessorCount*100,4);before=$taskBefore;after=(Read-RuntimeState);samples=$taskSamples.ToArray();forcedGc=$false;workingSetTrim=$false}
@@ -113,6 +136,7 @@ if ($Native -and $null -ne $taskResult.before.frameCount -and $null -ne $taskRes
 }
 $taskResult.scenario = $Scenario
 $taskResult.cpuOneCorePercent = [Math]::Round(($taskCpuAfter-$taskCpu)/$taskElapsed*100,4)
+if ($Native) { $taskResult.cyclesOneCorePercent = [Math]::Round($taskCycles/$cyclesPerMs/($taskElapsed*1000)*100,4) }
 $taskResult.logicalProcessors = [Environment]::ProcessorCount
 $taskResult.processes = @($taskProcesses | ForEach-Object { [ordered]@{id=$_.Id;path=$_.Path} })
 if ($Native) {
@@ -121,7 +145,9 @@ if ($Native) {
         try {
             $previous = if ($threadBefore.ContainsKey($thread.Id)) { $threadBefore[$thread.Id] } else { 0 }
             $cpuMs = ($thread.TotalProcessorTime.TotalSeconds - $previous) * 1000
-            if ($cpuMs -le 0) { continue }
+            $cycles = Read-ThreadCycles $thread.Id
+            $cycleMs = if ($null -ne $cycles) { ($cycles - [double]$threadCyclesBefore[$thread.Id]) / $cyclesPerMs } else { 0 }
+            if ($cpuMs -le 0 -and $cycleMs -lt 5) { continue }
             $address = $thread.StartAddress.ToInt64()
             $module = $modules | Where-Object { $address -ge $_.Start -and $address -lt $_.End } | Select-Object -First 1
             $description = ''
@@ -135,12 +161,12 @@ if ($Native) {
                     }
                 } finally { $null = [NativeRuntimeReader]::CloseHandle($handle) }
             }
-            [pscustomobject]@{id=$thread.Id;cpuMs=[Math]::Round($cpuMs,2);module=$module.Name;description=$description}
+            [pscustomobject]@{id=$thread.Id;cycleMs=[Math]::Round($cycleMs,1);cpuMs=[Math]::Round($cpuMs,2);module=$module.Name;description=$description}
         } catch {}
     }
-    $taskResult.threads = @($threadRows | Sort-Object cpuMs -Descending | Select-Object -First 12)
+    $taskResult.threads = @($threadRows | Sort-Object cycleMs -Descending | Select-Object -First 12)
 }
 $taskResult.sourceCommit = (& git -C (Split-Path -Parent $PSScriptRoot) rev-parse HEAD)
 New-Item -ItemType Directory -Path (Split-Path -Parent ([IO.Path]::GetFullPath($Report))) -Force | Out-Null
 $taskResult|ConvertTo-Json -Depth 5|Set-Content -LiteralPath $Report -Encoding utf8
-[pscustomobject]@{version=$taskResult.version;cpuPercent=$taskResult.cpuPercent;cpuOneCorePercent=$taskResult.cpuOneCorePercent;averageWorkingSetMiB=[Math]::Round(($taskSamples|Measure-Object totalWorkingSetMiB -Average).Average,2);averagePrivateWorkingSetMiB=[Math]::Round(($taskSamples|Measure-Object privateWorkingSetMiB -Average).Average,2);averagePrivateBytesMiB=[Math]::Round(($taskSamples|Measure-Object privateBytesMiB -Average).Average,2);report=[IO.Path]::GetFullPath($Report)}
+[pscustomobject]@{version=$taskResult.version;cpuPercent=$taskResult.cpuPercent;cpuOneCorePercent=$taskResult.cpuOneCorePercent;cyclesOneCorePercent=$taskResult.cyclesOneCorePercent;averageWorkingSetMiB=[Math]::Round(($taskSamples|Measure-Object totalWorkingSetMiB -Average).Average,2);averagePrivateWorkingSetMiB=[Math]::Round(($taskSamples|Measure-Object privateWorkingSetMiB -Average).Average,2);averagePrivateBytesMiB=[Math]::Round(($taskSamples|Measure-Object privateBytesMiB -Average).Average,2);report=[IO.Path]::GetFullPath($Report)}

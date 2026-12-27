@@ -264,16 +264,24 @@ float BlockPainter::One(const Block& block, float left, float right, float y, bo
     return y;
 }
 
-float BlockPainter::Heading(const Block& block, float left, float, float y, bool first) {
-    float top = y + (first ? 14 : 18);
-    const char* glyph = InferRowIcon(block.title, block.symbol);
-    const D2D1_COLOR_F badge = BadgeColor(glyph);
-    if (context) {
-        Fill(context, D2D1::RectF(left + 15, top + 2, left + 19, top + 17), 2.f, badge);
-        glyphs::Draw(context, glyph, badge, D2D1::Point2F(left + 31, top + 9.5f), 13.5f);
-    }
-    Paragraph(context, block.title, 13.5f, left + 44, top, 500, badge, 0, Align::Leading, DWRITE_FONT_WEIGHT_BOLD);
-    return top + 21 + 2;
+float BlockPainter::Heading(const Block& block, float left, float right, float y, bool first) {
+    const float top = y + (first ? 14 : 20);
+    const char* icon = IconOf(block.title);
+    DrawIcon(context, icon, palette.muted, D2D1::Point2F(left + 24, top + 9.5f), 16);
+    Paragraph(context, block.title, 13.5f, left + 40, top, right - left - 55, palette.muted, 0, Align::Leading, DWRITE_FONT_WEIGHT_BOLD);
+    return top + 23;
+}
+
+BlockPainter::RowPlace BlockPainter::Row(const Block& block, float left, float right, float y, float control) {
+    const float x = left + 15 + 40, words = right - 15 - control - 20 - x;
+    const float text = block.detail.empty() ? 0 : Paragraph(nullptr, block.detail, 13, 0, 0, words, palette.muted, kLine);
+    const float title = Paragraph(nullptr, block.title, 15, 0, 0, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    const float content = title + (text > 0 ? 4 + text : 0), tall = std::max(40.f, content);
+    const float middle = y + 13 + tall / 2, top = middle - content / 2;
+    DrawRowBadge(context, IconOf(block.title), D2D1::Point2F(left + 30, middle), 30, palette.surface.r < .5f);
+    Paragraph(context, block.title, 15, x, top, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    if (text > 0) Paragraph(context, block.detail, 13, x, top + title + 4, words, palette.muted, kLine);
+    return {middle, y + 26 + tall};
 }
 
 void BlockPainter::Switch(const Block& block, float x, float middle) {
@@ -296,40 +304,17 @@ void BlockPainter::Switch(const Block& block, float x, float middle) {
 }
 
 float BlockPainter::Toggle(const Block& block, float left, float right, float y) {
-    const float iconSpan = 36.f;
-    float x = left + 15 + iconSpan, end = right - 15, words = end - 58 - 22 - x;
-    float text = block.detail.empty() ? 0 : Paragraph(nullptr, block.detail, 13, 0, 0, words, palette.muted, kLine);
-    float title = Paragraph(nullptr, block.title, 15, 0, 0, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    float content = title + (text > 0 ? 5 + text : 0);
-    float tall = std::max(52.f, content);
-    float top = y + 13 + (tall - content) / 2;
-    if (context) {
-        const char* glyph = InferRowIcon(block.title + L" " + block.detail, block.symbol);
-        DrawColorBadge(context, glyph, D2D1::Point2F(left + 29, y + 13 + tall / 2), 28.f, false);
-    }
-    Paragraph(context, block.title, 15, x, top, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    if (text > 0) Paragraph(context, block.detail, 13, x, top + title + 5, words, palette.muted, kLine);
-    if (context) Switch(block, end - 48, y + 13 + tall / 2);
-    return y + 26 + tall;
+    const auto row = Row(block, left, right, y, 48);
+    if (context) Switch(block, right - 15 - 48, row.middle);
+    return row.bottom;
 }
 
 float BlockPainter::Choice(const Block& block, float left, float right, float y) {
-    const float iconSpan = 36.f;
-    float x = left + 15 + iconSpan, end = right - 15, words = end - 218 - 16 - x;
-    float text = block.detail.empty() ? 0 : Paragraph(nullptr, block.detail, 13, 0, 0, words, palette.muted, kLine);
-    float title = Paragraph(nullptr, block.title, 15, 0, 0, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    float content = title + (text > 0 ? 5 + text : 0);
-    float tall = std::max(54.f, content);
-    float top = y + 15 + (tall - content) / 2;
-    if (context) {
-        const char* glyph = InferRowIcon(block.title + L" " + block.detail, block.symbol);
-        DrawColorBadge(context, glyph, D2D1::Point2F(left + 29, y + 15 + tall / 2), 28.f, false);
-    }
-    Paragraph(context, block.title, 15, x, top, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    if (text > 0) Paragraph(context, block.detail, 13, x, top + title + 5, words, palette.muted, kLine);
-    float middle = y + 15 + tall / 2;
+    const float end = right - 15;
+    const auto row = Row(block, left, right, y, 218);
+    const float middle = row.middle;
     D2D1_RECT_F frame = D2D1::RectF(end - 218, middle - 22, end, middle + 22);
-    Fill(context, frame, 22, palette.card);
+    Fill(context, frame, 22, palette.accentLight);
     int value = context && block.get ? block.get() : 0;
     float half = (218 - 4) / 2.f;
     for (int option = 0; option < 2 && option < int(block.options.size()); ++option) {
@@ -345,7 +330,7 @@ float BlockPainter::Choice(const Block& block, float left, float right, float y)
             if (self->set && self->get && self->get() != option) self->set(option);
         });
     }
-    return y + 30 + tall;
+    return row.bottom;
 }
 
 void BlockPainter::DrawChipOptions(auto& block, float& x, float& centerY, auto& self) {
@@ -364,7 +349,7 @@ void BlockPainter::DrawChipOptions(auto& block, float& x, float& centerY, auto& 
 float BlockPainter::Chips(const Block& block, float left, float right, float y) {
     float x = left + 15, end = right - 15;
     float cy = y + 14;
-    cy += Paragraph(context, block.title, 15, x, cy, end - x, palette.text);
+    cy += Paragraph(context, block.title, 15, x, cy, end - x, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     if (!block.detail.empty()) cy += 4 + Paragraph(context, block.detail, 13, x, cy + 4, end - x, palette.muted);
     cy += 10;
     int value = context && block.get ? block.get() : -1;
@@ -469,8 +454,8 @@ float BlockPainter::Slider(const Block& block, float left, float right, float y)
     float x = left + 15, end = right - 15;
     bool held = state.slider == &block;
     int value = held ? state.sliderValue : context && block.get ? block.get() : block.low;
-    Words(context, block.title, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(x, y + 8, end - 60, y + 27), palette.text);
-    Words(context, std::to_wstring(value) + block.unit, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing,
+    Words(context, block.title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x, y + 8, end - 76, y + 28), palette.text);
+    Words(context, std::to_wstring(value) + block.unit, 13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
           D2D1::RectF(end - 70, y + 8, end, y + 27), palette.muted);
     float top = y + 37;
     D2D1_RECT_F track = D2D1::RectF(x, top, end, top + 40);
@@ -478,7 +463,7 @@ float BlockPainter::Slider(const Block& block, float left, float right, float y)
     float ratio = block.high > block.low ? float(value - block.low) / float(block.high - block.low) : 0;
     ratio = std::clamp(ratio, 0.f, 1.f);
     Fill(context, D2D1::RectF(x, top, x + 40 + ratio * (end - x - 40), top + 40), 20, palette.accent);
-    if (context) glyphs::Draw(context, block.symbol, palette.white, D2D1::Point2F(x + 20, top + 20), 18);
+    DrawIcon(context, IconOf(block.title, block.symbol), palette.white, D2D1::Point2F(x + 20, top + 20), 18);
     const Block* self = &block;
     ViewState* view = &state;
     Spot spot{track, {self, 0}, nullptr};
@@ -498,44 +483,26 @@ float BlockPainter::Slider(const Block& block, float left, float right, float y)
 }
 
 float BlockPainter::Combo(const Block& block, float left, float right, float y) {
-    float x = left + 15, end = right - 15;
-    if (block.compact) {
-        constexpr float pickerWidth = 112, pickerHeight = 36;
-        const float wordsWidth = end - pickerWidth - x - 16;
-        const float titleHeight = Paragraph(nullptr, block.title, 15, x, 0, wordsWidth, palette.text);
-        const float detailHeight = block.detail.empty() ? 0.f
-            : 4.f + Paragraph(nullptr, block.detail, 12, x, 0, wordsWidth, palette.muted);
-        const float height = std::max(58.f, titleHeight + detailHeight + 22.f);
-        const float top = y + (height - titleHeight - detailHeight) / 2.f;
-        const float pickerTop = y + (height - pickerHeight) / 2.f;
-        if (context) {
-            Paragraph(context, block.title, 15, x, top, wordsWidth, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            if (detailHeight > 0)
-                Paragraph(context, block.detail, 12, x, top + titleHeight + 4.f, wordsWidth, palette.muted);
-            const Block* self = &block;
-            const int selected = block.get ? block.get() : -1;
-            ComboBox(D2D1::RectF(end - pickerWidth, pickerTop, end, pickerTop + pickerHeight), self, block.options, selected,
-                     [self](int index) { if (self->set) self->set(index); });
-        }
-        return y + height;
-    }
-    float cy = y;
-    bool group = !block.title.empty();
-    // A picker with its own title (monitor, clock) sits 14 from the rows around it; a bare one follows its title row.
-    if (group) {
-        cy += 14;
-        cy += Paragraph(context, block.title, block.size >= 15 ? 15.f : 13.f, x, cy, end - x, palette.text);
-        cy += 10;
-    }
-    float height = group && block.size >= 15 ? 44.f : 38.f;
-    int selected = context && block.get ? block.get() : -1;
+    const float x = left + 15, end = right - 15;
+    const int selected = context && block.get ? block.get() : -1;
     const Block* self = &block;
-    ComboBox(D2D1::RectF(x, cy, end, cy + height), self, block.options, selected, [self](int index) {
+    const auto pick = [self](int index) {
         if (self->set) self->set(index);
-    });
-    cy += height;
-    if (!block.detail.empty()) cy += 8 + Paragraph(context, block.detail, 13, x, cy + 8, end - x, palette.muted);
-    return cy + (group ? 14 : 5);
+    };
+    if (block.title.empty()) {
+        // The list of the row above it.
+        ComboBox(D2D1::RectF(x, y, end, y + 38), self, block.options, selected, pick);
+        float bottom = y + 38;
+        if (!block.detail.empty()) bottom += 8 + Paragraph(context, block.detail, 13, x, bottom + 8, end - x, palette.muted);
+        return bottom + 5;
+    }
+    // As wide as its longest choice, at the end of the row.
+    float width = 112;
+    for (const auto& option : block.options) width = std::max(width, std::ceil(draw::TextWidth(option, 13, DWRITE_FONT_WEIGHT_NORMAL)) + 56);
+    width = std::min(width, 260.f);
+    const auto row = Row(block, left, right, y, width);
+    ComboBox(D2D1::RectF(end - width, row.middle - 19, end, row.middle + 19), self, block.options, selected, pick);
+    return row.bottom;
 }
 
 float BlockPainter::DesktopStyle(const Block& block, float left, float right, float y) {
@@ -605,9 +572,10 @@ float BlockPainter::InputRow(const Block& block, float left, float right, float 
     const Block* self = &block;
     ViewState* view = &state;
     std::wstring value = context && block.text ? block.text() : std::wstring();
-    Input(box, self, value, block.masked, L"", Rgb(0xF4F8F5), Rgb(0x19221E), [self](const std::wstring& text) {
+    Input(box, self, value, block.masked, L"", palette.card, palette.text, [self](const std::wstring& text) {
         if (self->submit) self->submit(text);
     });
+    Stroke(context, box, 4, palette.stroke, 1);
     Chip(D2D1::RectF(end - chip, y + .5f, end, y + 32.5f), {self, 2}, block.title, false, [self, view] {
         auto found = view->fields.find(self);
         if (found != view->fields.end() && self->submit) self->submit(found->second.box->Committed());
@@ -616,13 +584,9 @@ float BlockPainter::InputRow(const Block& block, float left, float right, float 
 }
 
 float BlockPainter::Power(const Block& block, float left, float right, float y) {
-    float x = left + 15, end = right - 15, words = end - 105 - 18 - x;
-    float cy = y + 11;
-    float title = Paragraph(context, block.title, 14, x, cy, words, palette.text);
-    float help = Paragraph(context, block.detail, 13, x, cy + title + 3, words, palette.muted);
-    float tall = std::max(33.f, title + 3 + help);
-    float middle = y + 11 + tall / 2;
-    D2D1_RECT_F box = D2D1::RectF(end - 105, middle - 17, end, middle + 17);
+    const float end = right - 15;
+    const auto row = Row(block, left, right, y, 105);
+    const auto box = D2D1::RectF(end - 105, row.middle - 17, end, row.middle + 17);
     const Block* self = &block;
     std::wstring value = context && block.get ? std::to_wstring(block.get()) : std::wstring();
     Input(box, self, value, false, L"", palette.card, palette.text, [self](const std::wstring& text) {
@@ -632,7 +596,7 @@ float BlockPainter::Power(const Block& block, float left, float right, float y) 
         if (self->set && self->get && self->get() != watts) self->set(watts);
     }, true);
     Stroke(context, box, 4, palette.stroke, 1);
-    return y + 22 + tall;
+    return row.bottom;
 }
 
 float BlockPainter::Info(const Block& block, float left, float right, float y) {

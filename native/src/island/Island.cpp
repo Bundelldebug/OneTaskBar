@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cwctype>
 
+#include "core/RustFeatures.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
@@ -491,6 +492,8 @@ std::optional<bool> Island::HandleIslandUpdate(UINT& message, WPARAM& wParam, LP
             return ReleaseHeldSource();
         }
         if (wParam == kBars || wParam == kClock || wParam == kScroll) {
+            // Nobody sees it move while every display is off.
+            if (wParam != kClock && !otb_display_on()) return true;
             return UpdateContentKind(wParam);
         }
         if (wParam == kExpiry) {

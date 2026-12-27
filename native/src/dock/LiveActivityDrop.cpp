@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include "dock/TopBar.h"
+#include "core/RustFeatures.h"
 #include "ui/Draw.h"
 #include "ui/LiveActivityView.h"
 
@@ -98,8 +99,8 @@ void LiveActivityDrop::Refresh() {
 }
 bool LiveActivityDrop::Extra(UINT message, WPARAM w, LPARAM, LRESULT&) {
     if (message == WM_TIMER && w == 14) {
-        if (Visible()) Render();
-        else KillTimer(Handle(), 14);
+        if (!Visible()) KillTimer(Handle(), 14);
+        else if (otb_display_on()) Render();
         return true;
     }
     if (message != activity::kChangedMessage && !(message == WM_TIMER && w == 13)) return false;

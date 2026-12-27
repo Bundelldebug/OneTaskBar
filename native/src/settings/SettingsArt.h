@@ -8,14 +8,15 @@ namespace otb::settings {
 // The little pictures of the settings window.
 
 struct Palette;
-void SectionPreview(ID2D1DeviceContext*, const char* icon, const D2D1_RECT_F&, const Palette&);
-// Color-coded rounded squircle icon badge (Samsung One UI Settings style) with crisp white glyph.
+// SettingsIcons.cpp: the mark of a page, a group or a row by its title, and its colour.
+const char* IconOf(const std::wstring& title, const char* fallback = nullptr);
 D2D1_COLOR_F BadgeColor(const char* icon);
-void DrawColorBadge(ID2D1DeviceContext* context, const char* icon, D2D1_POINT_2F center, float size, bool filled = true);
-// Infers a meaningful glyph + badge color for an individual setting row or group heading.
-const char* InferRowIcon(const std::wstring& title, const char* fallback = nullptr);
-// Rich visual example banner illustrating what the active settings page controls.
-float PageHeroPreview(ID2D1DeviceContext* context, const char* icon, const std::wstring& pageName, const D2D1_RECT_F& box, const Palette& palette);
+void DrawIcon(ID2D1DeviceContext* context, const char* icon, D2D1_COLOR_F color, D2D1_POINT_2F center, float size);
+// White on the colour, for pages; in the colour on a tint of it, for rows.
+void DrawColorBadge(ID2D1DeviceContext* context, const char* icon, D2D1_POINT_2F center, float size);
+void DrawRowBadge(ID2D1DeviceContext* context, const char* icon, D2D1_POINT_2F center, float size, bool dark);
+// The names asked for that nothing draws; empty when every icon is there.
+const std::string& UnknownIcons();
 
 // UIVersionPreview: the 130 x 132 miniature of the quick settings in the chosen UI version, drawn at `box`'s corner.
 void VersionPreview(ID2D1DeviceContext* context, int version, const D2D1_RECT_F& box);

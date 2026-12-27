@@ -1,4 +1,5 @@
 #include "settings/SettingsProbe.h"
+#include "settings/SettingsArt.h"
 #include "settings/SettingsWindow.h"
 #include "PanelProbe.h"
 #include "shell/DataStore.h"
@@ -90,6 +91,14 @@ static void CheckPageScroll(Json& original, bool& passed, Json& controls, Json& 
             pictures.Push(Json::Of(name));
         }
     }
+    // Every page was drawn from top to bottom: an icon nothing draws would be an empty badge.
+    const std::string& unknown = UnknownIcons();
+    Json icons = Json::Object();
+    icons.Set("name", Json::Of(std::wstring(L"every icon exists")));
+    icons.Set("passed", Json::Of(unknown.empty()));
+    icons.Set("missing", Json::Of(std::wstring(unknown.begin(), unknown.end())));
+    navigation.Push(std::move(icons));
+    passed = unknown.empty() && passed;
     window.Hide();
 }
 
