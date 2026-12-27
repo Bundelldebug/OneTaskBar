@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <mutex>
-#include <atomic>
 #include <memory>
 #include <map>
 #include <thread>
@@ -26,15 +25,39 @@ namespace clipboard_history {
 namespace {
 constexpr size_t kLimit = 40, kMaxLength = 20000;
 std::vector<Entry> items;
-std::wstring ignore;
 HWND listener = nullptr, lastForeground = nullptr;
 HWINEVENTHOOK foregroundHook = nullptr;
-UINT privateFormat = 0;
+UINT privateFormat = 0, historyFormat = 0;
+bool keepImages = false;
+unsigned imageGeneration = 0;
+struct Reading {
+    Entry entry;
+    unsigned generation = 0;
+    DWORD sequence = 0;
+    bool shelf = false;
+};
 bool shotShelf = false;  // a new screenshot waits in the corner
-std::map<UINT_PTR, HWND> pasteTargets;
+struct PasteRequest {
+    HWND target;
+    DWORD sequence;
+};
+std::map<UINT_PTR, PasteRequest> pasteTargets;
+
+bool Same(const Entry& a, const Entry& b) {
+    if (a.image || b.image) return a.image == b.image;
+    return a.text == b.text;
+}
+
+void Limit() {
+    while (items.size() > kLimit) {
+        auto last = std::find_if(items.rbegin(), items.rend(), [](const Entry& e) { return !e.pinned; });
+        if (last == items.rend()) break;
+        items.erase(std::next(last).base());
+    }
+}
 
 void Add(const std::wstring& text) {
-    auto existing = std::find_if(items.begin(), items.end(), [&](const Entry& e) { return e.text == text; });
+    auto existing = std::find_if(items.begin(), items.end(), [&](const Entry& e) { return !e.image && e.text == text; });
     if (existing != items.end()) {
         Entry moved = *existing;
         moved.time = GetTickCount64();
@@ -43,21 +66,33 @@ void Add(const std::wstring& text) {
         return;
     }
     items.insert(items.begin(), Entry{text, false, GetTickCount64()});
-    while (items.size() > kLimit) {
-        auto last = std::find_if(items.rbegin(), items.rend(), [](const Entry& e) { return !e.pinned; });
-        if (last == items.rend()) break;
-        items.erase(std::next(last).base());
-    }
+    Limit();
 }
 
 constexpr UINT kReadDone = WM_APP + 71;
-std::atomic<bool> reading{false};
+// Owned by the listener thread. Coalesce updates while a delayed renderer or
+// thumbnail is busy, then read the latest clipboard once more.
+bool reading = false, readAgain = false;
 std::thread reader;
 
 // Runs on a worker: an app that renders its clipboard text on request (Excel, for one) answers GetClipboardData only
 // when it gets to it, and the dock's thread must not wait for that. The text comes back with kReadDone.
-void ReadOnWorker() {
-    std::wstring* text = new std::wstring;
+bool Excluded() {
+    if (privateFormat && IsClipboardFormatAvailable(privateFormat)) return true;
+    if (!historyFormat || !IsClipboardFormatAvailable(historyFormat)) return false;
+    HANDLE value = GetClipboardData(historyFormat);
+    if (!value || GlobalSize(value) < sizeof(DWORD)) return true;
+    auto allowed = static_cast<const DWORD*>(GlobalLock(value));
+    if (!allowed) return true;
+    bool skip = *allowed != 1;
+    GlobalUnlock(value);
+    return skip;
+}
+
+void ReadOnWorker(bool images, unsigned generation) {
+    auto result = std::make_unique<Reading>();
+    result->generation = generation;
+    std::vector<unsigned char> dib;
     bool open = false;
     for (int attempt = 0; attempt < 5; ++attempt) {
         if (OpenClipboard(nullptr)) {
@@ -67,67 +102,74 @@ void ReadOnWorker() {
         Sleep(30);
     }
     if (!open) {
-        delete text;
-        reading = false;
+        PostMessageW(listener, kReadDone, 0, 0);
         return;
     }
-    bool skip = privateFormat && IsClipboardFormatAvailable(privateFormat);
+    bool skip = Excluded() || GetClipboardOwner() == listener;
+    result->shelf = !skip && IsClipboardFormatAvailable(CF_DIB) && !IsClipboardFormatAvailable(CF_UNICODETEXT);
     if (!skip && IsClipboardFormatAvailable(CF_UNICODETEXT))
         if (HANDLE data = GetClipboardData(CF_UNICODETEXT))
             if (auto* chars = static_cast<const wchar_t*>(GlobalLock(data))) {
-                size_t length = wcsnlen(chars, kMaxLength + 1);
-                if (length <= kMaxLength) text->assign(chars, length);
+                size_t capacity = GlobalSize(data) / sizeof(wchar_t);
+                size_t length = wcsnlen(chars, std::min(capacity, kMaxLength + 1));
+                if (length < capacity && length <= kMaxLength) result->entry.text.assign(chars, length);
                 GlobalUnlock(data);
             }
-    if (open) CloseClipboard();
-    if (!PostMessageW(listener, kReadDone, 0, reinterpret_cast<LPARAM>(text))) delete text;
-    reading = false;
+    if (images && result->shelf) {
+        HANDLE data = GetClipboardData(CF_DIB);
+        size_t count = data ? GlobalSize(data) : 0;
+        if (count && count <= 17 * 1024 * 1024) {
+            if (auto bytes = static_cast<const unsigned char*>(GlobalLock(data))) {
+                dib.assign(bytes, bytes + count);
+                GlobalUnlock(data);
+            }
+        }
+    }
+    result->sequence = GetClipboardSequenceNumber();
+    CloseClipboard();
+    if (!dib.empty()) {
+        auto& entry = result->entry;
+        if (auto image = otb_clip_image(dib.data(), dib.size(), &entry.preview)) {
+            entry.image.reset(image, otb_clip_release);
+            entry.text = std::to_wstring(entry.preview.width) + L" × " + std::to_wstring(entry.preview.height);
+        }
+    }
+    if (PostMessageW(listener, kReadDone, 0, reinterpret_cast<LPARAM>(result.get()))) result.release();
 }
 
 void Read() {
-    if (reading.exchange(true)) return;
+    if (reading) {
+        readAgain = true;
+        return;
+    }
+    reading = true;
     if (reader.joinable()) reader.join();
-    reader = std::thread(ReadOnWorker);
+    reader = std::thread(ReadOnWorker, keepImages, imageGeneration);
 }
 
 void Take(const std::wstring& text) {
     if (text.find_first_not_of(L" \t\r\n") == std::wstring::npos) return;
-    if (!ignore.empty() && ignore == text) {
-        ignore.clear();
-        return;
-    }
-    Add(text);
-}
-
-[[maybe_unused]] void ReadNow() {
-    if (!OpenClipboard(listener)) return;
-    std::wstring text;
-    bool skip = privateFormat && IsClipboardFormatAvailable(privateFormat);
-    if (!skip && IsClipboardFormatAvailable(CF_UNICODETEXT))
-        if (HANDLE data = GetClipboardData(CF_UNICODETEXT))
-            if (auto* chars = static_cast<const wchar_t*>(GlobalLock(data))) {
-                size_t length = wcsnlen(chars, kMaxLength + 1);
-                if (length <= kMaxLength) text.assign(chars, length);
-                GlobalUnlock(data);
-            }
-    CloseClipboard();
-    if (text.find_first_not_of(L" \t\r\n") == std::wstring::npos) return;
-    if (!ignore.empty() && ignore == text) {
-        ignore.clear();
-        return;
-    }
     Add(text);
 }
 
 LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_CLIPBOARDUPDATE) {
-        if (shotShelf && IsClipboardFormatAvailable(CF_DIB) && !IsClipboardFormatAvailable(CF_UNICODETEXT)) otb_shot_copied();
-        Read();
+        if (GetClipboardOwner() != listener) Read();
         return 0;
     }
     if (message == kReadDone) {
-        std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(l));
-        if (text) Take(*text);
+        std::unique_ptr<Reading> read(reinterpret_cast<Reading*>(l));
+        reading = false;
+        const bool newer = readAgain && (!read || GetClipboardSequenceNumber() != read->sequence);
+        readAgain = false;
+        if (newer) Read();
+        if (!read) return 0;
+        if (shotShelf && read->shelf && GetClipboardSequenceNumber() == read->sequence) otb_shot_copied();
+        if (read->entry.image) {
+            if (keepImages && read->generation == imageGeneration) RecordImage(std::move(read->entry));
+        } else {
+            Take(read->entry.text);
+        }
         return 0;
     }
     return DefWindowProcW(window, message, w, l);
@@ -144,6 +186,7 @@ void ShelveShots(bool on) { shotShelf = on; }
 
 void Start() {
     if (listener) return;
+    historyFormat = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
     privateFormat = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
     WNDCLASSEXW type{sizeof(type)};
     type.lpfnWndProc = &Procedure;
@@ -167,10 +210,11 @@ std::vector<Entry> Snapshot() {
 void Stop() {
     if (listener) RemoveClipboardFormatListener(listener);
     if (reader.joinable()) reader.join();
+    reading = readAgain = false;
     if (listener) {
         MSG message{};
         while (PeekMessageW(&message, listener, kReadDone, kReadDone, PM_REMOVE)) {
-            delete reinterpret_cast<std::wstring*>(message.lParam);
+            delete reinterpret_cast<Reading*>(message.lParam);
         }
         DestroyWindow(listener);
         listener = nullptr;
@@ -180,48 +224,99 @@ void Stop() {
     for (const auto& [id, target] : pasteTargets) KillTimer(nullptr, id);
     pasteTargets.clear();
     items.clear();
-    ignore.clear();
     lastForeground = nullptr;
 }
 
-void Pin(const std::wstring& text) {
-    for (auto& e : items)
-        if (e.text == text) e.pinned = !e.pinned;
+void KeepImages(bool on) {
+    if (on == keepImages) return;
+    keepImages = on;
+    ++imageGeneration;
+    if (!on) std::erase_if(items, [](const Entry& e) { return bool(e.image); });
 }
-void Remove(const std::wstring& text) {
-    items.erase(std::remove_if(items.begin(), items.end(), [&](const Entry& e) { return e.text == text; }), items.end());
+
+void RecordImage(Entry entry) {
+    if (!keepImages || !entry.image) return;
+    entry.time = GetTickCount64();
+    auto duplicate = std::find_if(items.begin(), items.end(), [&](const Entry& e) {
+        return e.image && otb_clip_same(e.image.get(), entry.image.get());
+    });
+    if (duplicate != items.end()) {
+        entry.image = duplicate->image;
+        entry.preview = duplicate->preview;
+        entry.pinned = duplicate->pinned;
+        items.erase(duplicate);
+    }
+    // Reserve pinned originals first. A large new image must never displace them.
+    constexpr size_t budget = 16 * 1024 * 1024;
+    auto bytes = [](const Entry& e) {
+        return size_t(e.preview.width) * e.preview.height * 4;
+    };
+    size_t used = bytes(entry);
+    for (const auto& e : items) {
+        if (e.image && e.pinned) used += bytes(e);
+    }
+    if (used > budget) return;
+    std::erase_if(items, [&](const Entry& e) {
+        if (!e.image || e.pinned) return false;
+        if (used + bytes(e) > budget) return true;
+        used += bytes(e);
+        return false;
+    });
+    items.insert(items.begin(), std::move(entry));
+    Limit();
+}
+
+void Pin(const Entry& entry) {
+    for (auto& e : items)
+        if (Same(e, entry)) e.pinned = !e.pinned;
+}
+void Remove(const Entry& entry) {
+    items.erase(std::remove_if(items.begin(), items.end(), [&](const Entry& e) { return Same(e, entry); }), items.end());
 }
 void ClearUnpinned() {
+    ++imageGeneration;
     items.erase(std::remove_if(items.begin(), items.end(), [](const Entry& e) { return !e.pinned; }), items.end());
 }
 
 // Puts the text back on the clipboard (not recorded again), brings back the app that was in front and presses Ctrl+V.
+void PasteTarget();
 void Paste(const std::wstring& text) {
     if (!OpenClipboard(listener)) return;
-    EmptyClipboard();
+    if (!EmptyClipboard()) {
+        CloseClipboard();
+        return;
+    }
+    bool copied = false;
     size_t bytes = (text.size() + 1) * sizeof(wchar_t);
     if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
         if (void* target = GlobalLock(memory)) {
             memcpy(target, text.c_str(), bytes);
             GlobalUnlock(memory);
-            ignore = text;
-            if (!SetClipboardData(CF_UNICODETEXT, memory)) {
-                GlobalFree(memory);
-                ignore.clear();
-            }
+            copied = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+            if (!copied) GlobalFree(memory);
         } else {
             GlobalFree(memory);
         }
     }
     CloseClipboard();
+    if (copied) PasteTarget();
+}
+
+void Restore(const Entry& entry, bool paste) {
+    if (entry.image && otb_clip_restore(entry.image.get(), listener) && paste) PasteTarget();
+}
+
+void PasteTarget() {
+    const DWORD sequence = GetClipboardSequenceNumber();
     HWND target = lastForeground;
     if (target && IsWindow(target)) SetForegroundWindow(target);
     UINT_PTR timer = SetTimer(nullptr, 0, 160, [](HWND, UINT, UINT_PTR id, DWORD) {
         KillTimer(nullptr, id);
         auto found = pasteTargets.find(id);
         if (found == pasteTargets.end()) return;
-        HWND target = found->second;
+        const auto [target, expected] = found->second;
         pasteTargets.erase(found);
+        if (GetClipboardSequenceNumber() != expected) return;
         if (!IsWindow(target) || GetForegroundWindow() != target) return;
         INPUT keys[4]{};
         for (auto& key : keys) key.type = INPUT_KEYBOARD;
@@ -233,7 +328,7 @@ void Paste(const std::wstring& text) {
         keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
         SendInput(4, keys, sizeof(INPUT));
     });
-    if (timer) pasteTargets[timer] = target;
+    if (timer) pasteTargets[timer] = {target, sequence};
 }
 
 // For a field that takes no pasting: the keys of the text itself. The clipboard stays as it is.
@@ -307,6 +402,11 @@ bool ClipboardPanel::Back() {
 void ClipboardPanel::Leaving() { KillTimer(surface.Handle(), kBlink); }
 
 bool ClipboardPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (message == WM_SHOWWINDOW && !w) {
+        shown.clear();
+        chosen = -1;
+        return false;
+    }
     if (message == WM_TIMER) {
         if (w != kBlink) return false;
         if (find.Focused()) Render();
@@ -339,15 +439,15 @@ void ClipboardPanel::Context(int id) {
     const auto entry = shown[size_t(id - kEntries)];
     std::vector<GlassMenuItem> menu{{kPaste, L"붙여넣기", "clipboard"}, {kCopy, L"복사만 하기", "clipboard"}, {}};
     std::wstring shapes[4];
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; !entry.image && i < 4; ++i) {
         shapes[i] = rust::Take(otb_clip_shape(entry.text.data(), entry.text.size(), i));
         const bool useful = shapes[i] != entry.text && (i || entry.text.find(L'\n') != std::wstring::npos);
         if (useful) menu.push_back({kShapes + i, names[i], i == 3 ? "internet" : "edit"});
     }
-    if (otb_type_out_can(entry.text.data(), entry.text.size())) menu.push_back({kType, L"키보드로 입력하듯 붙여넣기", "edit"});
+    if (!entry.image && otb_type_out_can(entry.text.data(), entry.text.size())) menu.push_back({kType, L"키보드로 입력하듯 붙여넣기", "edit"});
     // One line that fits the search field: anything else would come out as another code.
-    if (showQr && entry.text.size() <= 117 && entry.text.find_first_of(L"\r\n\t") == std::wstring::npos) menu.push_back({kQr, L"QR 코드로 보기", "smart-select"});
-    menu.push_back({kNote, L"화면에 메모로 붙이기", "pin"});
+    if (!entry.image && showQr && entry.text.size() <= 117 && entry.text.find_first_of(L"\r\n\t") == std::wstring::npos) menu.push_back({kQr, L"QR 코드로 보기", "smart-select"});
+    menu.push_back({kNote, entry.image ? L"화면에 이미지 고정" : L"화면에 메모로 붙이기", "pin"});
     menu.push_back({});
     menu.push_back({kPin, entry.pinned ? L"고정 해제" : L"고정", "pin"});
     menu.push_back({kDelete, L"삭제", "close"});
@@ -356,13 +456,19 @@ void ClipboardPanel::Context(int id) {
     const int choice = glass_menu::Run(menu, at);
     if (!choice) return;
     if (choice == kPin || choice == kDelete) {
-        choice == kPin ? clipboard_history::Pin(entry.text) : clipboard_history::Remove(entry.text);
+        choice == kPin ? clipboard_history::Pin(entry) : clipboard_history::Remove(entry);
+        chosen = -1;
         Filter();
         ResetPresses();
         Render();
         return;
     }
     HideNow();
+    if (entry.image) {
+        if (choice == kNote) otb_clip_display(entry.image.get(), at.x, at.y);
+        else clipboard_history::Restore(entry, choice == kPaste);
+        return;
+    }
     if (choice == kNote) otb_pin_text(entry.text.data(), entry.text.size(), style::Dark());
     else if (choice == kQr) showQr(entry.text);
     else if (choice == kType) clipboard_history::TypeOut(entry.text);
@@ -431,14 +537,14 @@ void ClipboardPanel::DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR
         const auto& entry = shown[i];
         std::wstring text = Preview(entry.text);
         float textWidth = right - left - 16 - 44;
-        float textHeight = std::min(62.f, TextHeight(text, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, textWidth, 62));
+        float textHeight = entry.image ? 72.f : std::min(62.f, TextHeight(text, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, textWidth, 62));
         float cardHeight = std::max(72.f, 12 + textHeight + 6 + 16 + 12);
         D2D1_RECT_F card = D2D1::RectF(left, y, right, y + cardHeight);
         rows.push_back(D2D1::Point2F(y + scroll - listTop, y + scroll - listTop + cardHeight));
         if (card.bottom > listTop && card.top < listBottom) {
-            const int colour = otb_clip_colour(entry.text.data(), entry.text.size());
+            const int colour = entry.image ? -1 : otb_clip_colour(entry.text.data(), entry.text.size());
             const float textLeft = card.left + 16 + (colour >= 0 ? 34 : 0);
-            const std::wstring extent = rust::Take(otb_clip_extent(entry.text.data(), entry.text.size(), rust::Lang()));
+            const std::wstring extent = entry.image ? entry.text : rust::Take(otb_clip_extent(entry.text.data(), entry.text.size(), rust::Lang()));
             Press(context, kEntries + int(i), card, [&] {
                 material::Card(context, card, 22);
                 if (int(i) == Aimed()) {
@@ -454,8 +560,22 @@ void ClipboardPanel::DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR
                     swatch->SetColor(material::Wash(.5f));
                     context->DrawRoundedRectangle(face, swatch.Get(), 1);
                 }
-                draw::VerbatimLabel(context, text, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, card.top + 12, card.left + 16 + textWidth, card.top + 12 + textHeight), ink,
-                                    true);
+                if (entry.image) {
+                    const auto& view = entry.preview;
+                    if (!entry.thumb) {
+                        context->CreateBitmap(D2D1::SizeU(view.thumbWidth, view.thumbHeight), view.pixels, view.thumbWidth * 4,
+                            D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), entry.thumb.Put());
+                    }
+                    if (entry.thumb) {
+                        const float fit = std::min(textWidth / view.thumbWidth, textHeight / view.thumbHeight);
+                        float y0 = card.top + 12 + (textHeight - fit * view.thumbHeight) / 2;
+                        context->DrawBitmap(entry.thumb.Get(), D2D1::RectF(textLeft, y0, textLeft + fit * view.thumbWidth, y0 + fit * view.thumbHeight),
+                                            1, D2D1_INTERPOLATION_MODE_LINEAR);
+                    }
+                } else {
+                    draw::VerbatimLabel(context, text, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                                        D2D1::RectF(textLeft, card.top + 12, card.left + 16 + textWidth, card.top + 12 + textHeight), ink, true);
+                }
                 Label(context, Ago(entry.time), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                       D2D1::RectF(card.left + 16, card.top + 12 + textHeight + 6, card.right - 50, card.top + 12 + textHeight + 22), soft, false);
                 if (!extent.empty())
@@ -526,13 +646,14 @@ void ClipboardPanel::Pressed(int id) {
         if (!address.empty()) shell::Open(address);
         return;
     } else if (id >= kRemoves && id - kRemoves < int(shown.size())) {
-        clipboard_history::Remove(shown[size_t(id - kRemoves)].text);
+        clipboard_history::Remove(shown[size_t(id - kRemoves)]);
     } else if (id >= kPins && id - kPins < int(shown.size())) {
-        clipboard_history::Pin(shown[size_t(id - kPins)].text);
+        clipboard_history::Pin(shown[size_t(id - kPins)]);
     } else if (id >= kEntries && id - kEntries < int(shown.size())) {
-        std::wstring text = shown[size_t(id - kEntries)].text;
+        const auto entry = shown[size_t(id - kEntries)];
         HideNow();
-        clipboard_history::Paste(text);
+        if (entry.image) clipboard_history::Restore(entry, true);
+        else clipboard_history::Paste(entry.text);
         return;
     } else {
         return;

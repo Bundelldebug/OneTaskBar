@@ -235,7 +235,7 @@ pub fn keep(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32, not
     keep_sized(piece, width, height, at, scale, note, size)
 }
 
-fn keep_sized(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32, note: Option<Note>, size: f32) -> bool {
+pub(crate) fn keep_sized(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32, note: Option<Note>, size: f32) -> bool {
     if KEPT.fetch_add(1, Ordering::AcqRel) >= MOST {
         KEPT.fetch_sub(1, Ordering::AcqRel);
         return false;
@@ -319,7 +319,7 @@ fn wait_in_corner(whole: (Vec<u32>, i32, i32), near: POINT) {
 }
 
 /// Every pixel is the mean of those it stands for.
-fn shrunk(piece: &[u32], width: i32, height: i32, size: f32) -> Vec<u32> {
+pub(crate) fn shrunk(piece: &[u32], width: i32, height: i32, size: f32) -> Vec<u32> {
     let (w, h) = ((width as f32 * size).round().max(1.) as i32, (height as f32 * size).round().max(1.) as i32);
     let mut small = Vec::with_capacity((w * h) as usize);
     for y in 0..h {

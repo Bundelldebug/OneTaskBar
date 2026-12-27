@@ -5,6 +5,8 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
+#include "core/RustFeatures.h"
 #include <string>
 #include <vector>
 
@@ -18,14 +20,19 @@ struct Entry {
     std::wstring text;
     bool pinned = false;
     ULONGLONG time = 0;  // GetTickCount64 when copied
+    std::shared_ptr<ClipImage> image;
+    ClipPreview preview{};
+    mutable Com<ID2D1Bitmap> thumb;
 };
 // Starts listening on the UI thread (once).
 void Start();
 void Stop();
 void ShelveShots(bool on);
 std::vector<Entry> Snapshot();
-void Pin(const std::wstring& text);
-void Remove(const std::wstring& text);
+void KeepImages(bool on);
+void Pin(const Entry& entry);
+void Remove(const Entry& entry);
+void RecordImage(Entry entry);
 void ClearUnpinned();
 void Paste(const std::wstring& text);
 }  // namespace clipboard_history

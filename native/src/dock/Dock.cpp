@@ -2983,6 +2983,7 @@ void Dock::LoadDockOptions(auto& settings) {
         otb_clicks_set(settings["ShowClicks"].Bool(false));
         otb_screens_keep(settings["KeepWindowPlaces"].Bool(false));
         clipboard_history::ShelveShots(settings["ShotShelf"].Bool(false));
+        clipboard_history::KeepImages(settings["ClipboardImages"].Bool(false));
         otb_reminders_set(settings["BreakReminder"].Number(0), settings["BatteryFullAlert"].Number(0), settings["BatteryLowAlert"].Number(0), rust::Lang());
         static const int kDark[] = {25, 45, 65};
         otb_dim_set(settings["DimOthers"].Bool(false) ? kDark[std::clamp(int(settings["DimOthersLevel"].Number(1)), 0, 2)] : 0);

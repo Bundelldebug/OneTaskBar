@@ -11,6 +11,17 @@ or Ctrl+Shift to outline a rectangle. Shift+right-click undoes the last mark.
 Middle-click copies the marked image at its original resolution. Marks last until you close
 the pin. A plain drag moves it, the wheel zooms, and right-click closes it.
 
+## Clipboard image history
+
+Turn on **Clipboard image history** in the taskbar behavior settings, then open the clipboard
+from Quick Settings. Select an image to paste it. Right-click to copy it or pin it to the
+screen for annotation. The pin on the card keeps it in the list when you clear other entries.
+
+Image history starts off. It stores up to 16 MiB of original pixels in memory, plus thumbnails.
+It accepts standard 24/32-bit Windows bitmaps without accompanying text and treats them as opaque.
+It skips oversized images and items excluded from history. Turning it off clears saved images,
+including pinned history entries. Images already pinned to the desktop remain separate.
+
 ## Build
 
 MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio needed.

@@ -135,6 +135,16 @@ OtbText otb_clock_words(const wchar_t* zone, size_t zone_len, const wchar_t* nam
 // src/clip.rs
 bool otb_copy_text(const wchar_t* text, size_t len, bool secret);
 bool otb_copy_files(const wchar_t* paths, size_t len);
+struct ClipImage;
+struct ClipPreview {
+    int width, height, thumbWidth, thumbHeight;
+    const uint32_t* pixels;
+};
+ClipImage* otb_clip_image(const void* dib, size_t bytes, ClipPreview* preview);
+void otb_clip_release(ClipImage* image);
+bool otb_clip_restore(const ClipImage* image, HWND owner);
+bool otb_clip_display(const ClipImage* image, int x, int y);
+bool otb_clip_same(const ClipImage* a, const ClipImage* b);
 OtbText otb_clip_link(const wchar_t* text, size_t len);
 int32_t otb_clip_colour(const wchar_t* text, size_t len);
 OtbText otb_clip_extent(const wchar_t* text, size_t len, int32_t lang);

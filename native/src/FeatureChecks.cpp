@@ -360,6 +360,59 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
     const std::vector<clipboard_history::Entry> sample{{L"https://example.com/docs?id=1", false, now}, {L"#1F7558", false, now}, {L"금요일 오후 2시 · 디자인 리뷰", true, now},
                                                        {L"회의 메모\r\n- 일정 확인\r\n- 자료 정리\r\n- 다음 주 발표", false, now - 120000}, {L"서울특별시 중구 세종대로 110", false, now - 420000},
                                                        {L"간단한 메모", false, now - 600000}, {L"마지막 글", false, now - 700000}};
+    // Local DIBs only. Neither reading nor writing the user's clipboard is needed.
+    namespace history = clipboard_history;
+    auto picture = [now](DWORD colour) {
+        BITMAPINFOHEADER head{};
+        head.biSize = sizeof(head);
+        head.biWidth = 360;
+        head.biHeight = -180;
+        head.biPlanes = 1;
+        head.biBitCount = 32;
+        std::vector<DWORD> dib(sizeof(head) / 4 + 360 * 180, colour);
+        memcpy(dib.data(), &head, sizeof(head));
+        for (int y = 0; y < 180; ++y) {
+            for (int x = 0; x < 360; ++x) {
+                auto& pixel = dib[sizeof(head) / 4 + y * 360 + x];
+                if ((x-260)*(x-260) + (y-50)*(y-50) < 26*26) pixel = 0xffd579;
+                if (y > 65 + abs(x-110)/2) pixel = 0x467dc9;
+                if (y > 90 + abs(x-270)/3) pixel = 0x294c91;
+            }
+        }
+        history::Entry entry{L"360 × 180", false, now};
+        entry.image.reset(otb_clip_image(dib.data(), dib.size()*4, &entry.preview), otb_clip_release);
+        return entry;
+    };
+    history::KeepImages(false);
+    history::RecordImage(picture(0x8dd5ff));
+    check(history::Snapshot().empty(), "disabled history rejects pictures");
+    history::KeepImages(true);
+    auto first = picture(0x8dd5ff);
+    history::RecordImage(first);
+    history::Pin(first);
+    history::RecordImage(picture(0x8dd5ff));
+    history::RecordImage(picture(0xf7a38a));
+    panel.Filter();
+    check(panel.shown.size() == 2 && panel.shown.front().pinned, "same dimensions retain distinct images and duplicates retain their pin");
+    panel.Render();
+    capture(panel.Handle(), L"clipboard-images");
+    check(panel.shown.size() == 2 && panel.shown.front().thumb, "image preview uploaded");
+    if (first.image) {
+        check(otb_clip_display(first.image.get(), 0, 0), "history opens the original as a screen pin");
+        for (int i = 0; i < 40 && !otb_pin_window(); ++i) Pump(25);
+        HWND pinned = otb_pin_window();
+        RECT bounds{};
+        check(pinned && GetWindowRect(pinned, &bounds) && bounds.right - bounds.left == 360 && bounds.bottom - bounds.top == 180,
+              "screen pin uses full pixels, not the thumbnail");
+        if (pinned) {
+            capture(pinned, L"clipboard-pinned");
+            SendMessageW(pinned, WM_NCRBUTTONUP, 0, 0);
+        }
+    }
+    history::ClearUnpinned();
+    check(history::Snapshot().size() == 1, "clear keeps pinned image");
+    history::KeepImages(false);
+    check(history::Snapshot().empty(), "turning off clears pinned images");
     panel.shown = sample;
     panel.Render();
     capture(panel.Handle(), L"clipboard");

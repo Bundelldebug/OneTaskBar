@@ -75,7 +75,7 @@ pub fn picture() -> Option<(Vec<u32>, i32, i32)> {
 }
 
 /// A device independent bitmap of 24 or 32 bits a pixel; others are not what a screenshot is.
-fn pixels_of(bytes: &[u8]) -> Option<(Vec<u32>, i32, i32)> {
+pub(crate) fn pixels_of(bytes: &[u8]) -> Option<(Vec<u32>, i32, i32)> {
     let word = |at: usize| bytes.get(at..at + 4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let (header, width, height, bits, packed) = (word(0)? as usize, word(4)?, word(8)?, i32::from(u16::from_le_bytes([*bytes.get(14)?, *bytes.get(15)?])), word(16)?);
     let tall = height.checked_abs()?;
