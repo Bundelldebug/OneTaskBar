@@ -156,7 +156,8 @@ pub unsafe extern "C" fn otb_copy_files(paths: *const u16, len: usize) -> bool {
 }
 
 // A negative DIB height preserves top-down row order without a second image buffer.
-pub fn marked_bitmap(source: &[u32], width: i32, height: i32, ink: &crate::ink::Ink) -> Vec<u32> {
+pub(crate) fn bitmap_header(width: i32, height: i32) -> Vec<u32> {
+    let count = (width * height) as usize;
     let head = BITMAPINFOHEADER {
         biSize: size_of::<BITMAPINFOHEADER>() as u32,
         biWidth: width,
@@ -164,11 +165,16 @@ pub fn marked_bitmap(source: &[u32], width: i32, height: i32, ink: &crate::ink::
         biPlanes: 1,
         biBitCount: 32,
         biCompression: BI_RGB.0,
-        biSizeImage: (source.len() * 4) as u32,
+        biSizeImage: (count * 4) as u32,
         ..Default::default()
     };
-    let mut pixels = Vec::with_capacity(source.len() + 10);
+    let mut pixels = Vec::with_capacity(count + 10);
     pixels.extend(bytes_of(&[head]).chunks_exact(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())));
+    pixels
+}
+
+pub fn marked_bitmap(source: &[u32], width: i32, height: i32, ink: &crate::ink::Ink) -> Vec<u32> {
+    let mut pixels = bitmap_header(width, height);
     let start = pixels.len();
     pixels.extend(source.iter().map(|rgb| rgb | 0xff000000));
     ink.paint(&mut pixels[start..], width, height, 1.);

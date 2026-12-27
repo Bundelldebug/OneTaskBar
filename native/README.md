@@ -17,8 +17,9 @@ Turn on **Clipboard image history** in the taskbar behavior settings, then open 
 from Quick Settings. Select an image to paste it. Right-click to copy it or pin it to the
 screen for annotation. The pin on the card keeps it in the list when you clear other entries.
 
-Image history starts off. It stores up to 16 MiB of original pixels in memory, plus thumbnails.
-It accepts standard 24/32-bit Windows bitmaps without accompanying text and treats them as opaque.
+Image history starts off. It stores up to 16 MiB of losslessly packed RGB data in memory, plus thumbnails.
+It accepts 16-bit RGB555 and RGB565 and standard 24/32-bit Windows bitmaps without accompanying text.
+Images are opaque. Screenshots up to 8,388,608 pixels (including 3840 × 2160) fit if their packed data fits the budget.
 It skips oversized images and items excluded from history. Turning it off clears saved images,
 including pinned history entries. Images already pinned to the desktop remain separate.
 

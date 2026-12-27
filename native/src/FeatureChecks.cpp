@@ -389,6 +389,7 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
     check(history::Snapshot().empty(), "disabled history rejects pictures");
     history::KeepImages(true);
     auto first = picture(0x8dd5ff);
+    check(first.image && otb_clip_bytes(first.image.get()) < 360 * 180, "flat artwork stored losslessly below one byte per pixel");
     history::RecordImage(first);
     history::Pin(first);
     history::RecordImage(picture(0x8dd5ff));

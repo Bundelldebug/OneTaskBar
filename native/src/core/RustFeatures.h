@@ -149,6 +149,7 @@ struct ClipPreview {
     const uint32_t* pixels;
 };
 ClipImage* otb_clip_image(const void* dib, size_t bytes, ClipPreview* preview);
+size_t otb_clip_bytes(const ClipImage* image);
 void otb_clip_release(ClipImage* image);
 bool otb_clip_restore(const ClipImage* image, HWND owner);
 bool otb_clip_display(const ClipImage* image, int x, int y);

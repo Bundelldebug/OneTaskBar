@@ -118,7 +118,7 @@ void ReadOnWorker(bool images, unsigned generation) {
     if (images && result->shelf) {
         HANDLE data = GetClipboardData(CF_DIB);
         size_t count = data ? GlobalSize(data) : 0;
-        if (count && count <= 17 * 1024 * 1024) {
+        if (count && count <= 33 * 1024 * 1024) {
             if (auto bytes = static_cast<const unsigned char*>(GlobalLock(data))) {
                 dib.assign(bytes, bytes + count);
                 GlobalUnlock(data);
@@ -249,7 +249,7 @@ void RecordImage(Entry entry) {
     // Reserve pinned originals first. A large new image must never displace them.
     constexpr size_t budget = 16 * 1024 * 1024;
     auto bytes = [](const Entry& e) {
-        return size_t(e.preview.width) * e.preview.height * 4;
+        return otb_clip_bytes(e.image.get());
     };
     size_t used = bytes(entry);
     for (const auto& e : items) {
