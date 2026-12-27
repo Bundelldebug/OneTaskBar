@@ -1,5 +1,9 @@
 # Shared handoff
 
+## A1E6 installed, A1E7 maintenance started on 8eced74
+2026-12-28 08:49 KST. A1E6 code 68cce82 and fixture fix 9a6b7fa, installed SHA256 B6D89FBA2763405DB1DE3F02C41EF279ADE4DA7D13D4625A3F31F1D3E7ED87B8. Verified A1E5 backup in .qa-data/loop-a1e6/applied and responding app/guard 1472 and 6892 before measurement. Retry passed 4/4. Inspected clipboard-page and clipboard-end screenshots in both UI versions under retry/matrix/features-{95,100}. Synthetic inputs only.
+- A1E7 started immediately. Session 80891 measures before-idle and before-music in .qa-data/loop-a1e7. Check both summaries and owner restoration before further tests or builds. Next review profiles, optimize and implement four improvements, full Test-All then remeasure, apply verified build and continue immediately with A1E8. No push or publication.
+
 ## A1E6 recheck running, code 9a6b7fa
 Initial 68cce82 build B0278D8600F0D5F54B9A0A10B6989FB179F0B5CEA214B1056EA4E316D8DB9E32 failed features-95 and features-100 only at "up starts at the last entry". The text fixture directly replaced the image list while retaining F2 selection. FeatureChecks.cpp now calls panel.Load() and checks its reset before the arrow assertions.
 - Session 29583, .qa-data/loop-a1e6/build2.log and retry.log, new SHA256 B6D89FBA2763405DB1DE3F02C41EF279ADE4DA7D13D4625A3F31F1D3E7ED87B8. Read retry/matrix/*/summary.json and inspect clipboard-page.png and clipboard-end.png for both UIs before verified installation and immediate A1E7 baseline. A1E5 still installed.
