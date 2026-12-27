@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1E7 native verification in progress, base 6956a24, code 16a7fb7
+A1E6 installed as below. Before-idle/music in .qa-data/loop-a1e7 passed and restored both processes. CPU time 0.0362% / 0.0697%, cycles 0.5732 / 1.2448% of one core, private 166.90 / 204.71 MiB, music 38.70 fps.
+- pin_transform.rs, pin.rs, lib.rs, ink.rs implement right/left/half turns, horizontal/vertical reflection of pictures and marks including redo. Quarter turns use one scratch bit per pixel. clip_image.rs counts runs before allocation, skips thumbnails for oversized entries and reuses small originals. FeatureChecks.cpp, README and four build identifiers updated. Rust 143 passed, 4 ignored.
+- Session 16192 runs Build-Native then full Test-All. Check build.log, test-all.log, full/matrix summaries and three session summaries. Do not duplicate. Inspect features-95 and features-100 shot-right.png and shot-mirror.png and compare shot-restored.png to shot-fit.png. After all sessions restore, measure after-idle/music, apply verified build and start A1E8 immediately. No push or publication.
+
 ## A1E6 installed, A1E7 maintenance started on 8eced74
 2026-12-28 08:49 KST. A1E6 code 68cce82 and fixture fix 9a6b7fa, installed SHA256 B6D89FBA2763405DB1DE3F02C41EF279ADE4DA7D13D4625A3F31F1D3E7ED87B8. Verified A1E5 backup in .qa-data/loop-a1e6/applied and responding app/guard 1472 and 6892 before measurement. Retry passed 4/4. Inspected clipboard-page and clipboard-end screenshots in both UI versions under retry/matrix/features-{95,100}. Synthetic inputs only.
 - A1E7 started immediately. Session 80891 measures before-idle and before-music in .qa-data/loop-a1e7. Check both summaries and owner restoration before further tests or builds. Next review profiles, optimize and implement four improvements, full Test-All then remeasure, apply verified build and continue immediately with A1E8. No push or publication.
