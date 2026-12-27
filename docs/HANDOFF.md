@@ -1,5 +1,9 @@
 # Shared handoff
 
+## A1E6 verification running, code 68cce82
+A1E5 installed. Base 03e09f2. Changes in clip_navigation.rs, lib.rs, RustFeatures.h, ClipboardPanel.cpp, FeatureChecks.cpp, README and four build identifiers. Page Up/Down, Home/End when search is empty, F2 pin/unpin with selection tracking and release of distant thumbnail bitmaps. Rust release 141 passed and 4 ignored.
+- Session 20500 runs native build and isolated loc, rows, features. Check .qa-data/loop-a1e6/build.log and checks.log, checks/matrix/*/summary.json, then inspect features-{95,100}/clipboard-page.png and clipboard-end.png. Do not duplicate. Verify and apply with backup, then immediately start A1E7 maintenance with before-idle/music baselines. No push or publication.
+
 ## A1E5 applied, A1E6 started on f31ae72
 2026-12-28 08:40 KST. Code b32e486. Installed SHA256 C1C9F4A74669DC91FE49DD0F304DF3F2005D7BF57D1F0260C6CA16E3FAEFA81F, A1E4 backup verified under .qa-data/loop-a1e5/applied. App and guard 8004 and 38916 responding. 10/10 checks passed. Inspected both checks/matrix/options-{95,100}/settings-18-bottom.png. Secondary physical monitor and mouse actions not exercised.
 A1E6 started immediately with clipboard keyboard navigation, pinning and offscreen thumbnail lifetime. Next full maintenance A1E7. No push or publication.
