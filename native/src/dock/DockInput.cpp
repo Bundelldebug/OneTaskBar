@@ -36,7 +36,7 @@ namespace {
 constexpr int kVolumeStep = 2;
 constexpr UINT_PTR kDropTimer = 9, kStatusTipTimer = 12;
 constexpr size_t kOwnKeys = 0x4F54424B;  // the mark StartKey's hook leaves alone
-enum MenuId { kMini = 1400, kSeeThrough = 1500, kManage = 19, kLocation, kTopmost, kNextMonitor, kMinimizeAll, kEndTask, kAppSound, kSideBySide, kRecent = 1999, kRecentFirst, kTaskFirst = 3000 };
+enum MenuId { kMini = 1400, kSizes = 1410, kSeeThrough = 1500, kManage = 19, kLocation, kTopmost, kNextMonitor, kMinimizeAll, kEndTask, kAppSound, kSideBySide, kRecent = 1999, kRecentFirst, kTaskFirst = 3000 };
 enum StatusAction { kMuteSound = 20, kSoundPage, kMixerPage, kNetworkPage, kPowerPage, kDatePage, kCopyDate, kTasks, kUpdatePage };
 
 bool RegularFile(const std::wstring& path) {
@@ -250,6 +250,7 @@ void Dock::AddWindowActions(const Item& item, const std::wstring& program, std::
     manage.children.push_back({kTopmost, otb_window_topmost(item.windows.front()) ? L"항상 위에 표시 해제" : L"항상 위에 표시", "pin"});
     if (GetSystemMetrics(SM_CMONITORS) > 1) manage.children.push_back({kNextMonitor, L"다음 모니터로 이동", "second-screen"});
     if (item.windows.size() > 1) manage.children.push_back({kSideBySide, L"나란히 배치", "desktops"});
+    entries.push_back(SizeMenu(item.windows.front(), kSizes));
     manage.children.push_back({kMinimizeAll, L"모두 최소화", "show-desktop"});
     // Ending Explorer would take the desktop with it.
     if (!custom::IsExplorer(item.pin.appId, program)) manage.children.push_back({kEndTask, L"작업 끝내기 (저장 안 함)", "power"});
@@ -284,6 +285,13 @@ GlassMenuItem SeeThroughMenu(HWND window, int first) {
     return menu;
 }
 
+GlassMenuItem SizeMenu(HWND window, int first) {
+    GlassMenuItem menu{first + 9, L"창 크기", "window"};
+    for (int i = 0; i < 7; ++i)
+        if (const auto name = rust::Take(otb_window_size_name(window, i, rust::Lang())); !name.empty()) menu.children.push_back({first + i, name, i ? nullptr : "smart-select"});
+    return menu;
+}
+
 void Dock::RunCorner(int action) {
     Log("dock", "corner action " + std::to_string(action));
     if (action == kCornerDesktop) RunShortcut(L"desktop");
@@ -306,6 +314,12 @@ bool Dock::RunWindowAction(int choice, const Item& item, const std::wstring& pro
     if (choice > kSeeThrough && choice <= kSeeThrough + 100) {
         for (HWND window : item.windows)
             if (IsWindow(window) && !otb_window_set_opacity(window, choice - kSeeThrough)) Log("dock", "opacity refused");
+        return true;
+    }
+    if (choice >= kSizes && choice < kSizes + 7) {
+        HWND window = item.windows.front();
+        if (otb_window_size(window, choice - kSizes)) ActivateWindow(window);
+        else Log("dock", "size refused");
         return true;
     }
     switch (choice) {

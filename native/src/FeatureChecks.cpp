@@ -1,6 +1,7 @@
 #include "FeatureChecks.h"
 
 #include <windowsx.h>
+#include <dwmapi.h>
 
 #include <algorithm>
 #include <functional>
@@ -275,7 +276,7 @@ void FeatureChecks::Plans(auto& check, auto& capture) {
     search.OpenResult(search.navigation.front());
     check(search.query == L"창 배치 복원 업무" && search.command.answer.find(L"업무") != std::wstring::npos && search.command.act == 1, "saving tells what was kept");
     capture(search.Handle(), L"search-layout");
-    for (const auto& [asked, type, name] : {std::tuple{L"음력 8월 15일", search::Command::Date, L"search-lunar"}, std::tuple{L"base64 Hello", search::Command::Text, L"search-text"},
+    for (const auto& [asked, type, name] : {std::tuple{L"음력 8월 15일", search::Command::Date, L"search-lunar"}, std::tuple{L"9:30 + 2시간 15분", search::Command::Date, L"search-moment"}, std::tuple{L"남은 용량", search::Command::State, L"search-room"}, std::tuple{L"base64 Hello", search::Command::Text, L"search-text"},
                                             std::tuple{L"1시간 뒤 음악 멈춤", search::Command::Power, L"search-quiet"}, std::tuple{L"무거운 앱", search::Command::Heavy, L"search-heavy"}}) {
         search.OpenWith(asked);
         check(search.command.type == type && !search.command.answer.empty(), "a new question has its answer");
@@ -715,6 +716,17 @@ bool Dock::CheckInput(std::string& report) {
     GetMonitorInfoW(MonitorFromWindow(own[0], MONITOR_DEFAULTTONEAREST), &info);
     const bool tiled = otb_window_tile(own[0], own[0], 2, 1) && GetWindowRect(own[0], &box);
     check("a window takes the right half", tiled && std::abs(box.left - (info.rcWork.left + info.rcWork.right) / 2) <= 1 && std::abs(box.right - info.rcWork.right) <= 1);
+    const auto seen = [&] {
+        RECT frame{};
+        DwmGetWindowAttribute(own[0], DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame));
+        return frame;
+    };
+    const bool sized = otb_window_size(own[0], 1);
+    const RECT small = seen();
+    check("a window takes a usual size", sized && std::abs(small.right - small.left - 1024) <= 1 && std::abs(small.bottom - small.top - 768) <= 1);
+    const bool centred = otb_window_size(own[0], 0);
+    const RECT middle = seen();
+    check("and goes to the middle", centred && std::abs(middle.left + middle.right - info.rcWork.left - info.rcWork.right) <= 2 && middle.right - middle.left == small.right - small.left);
     check("always on top and back", otb_window_set_topmost(own[0], true, nullptr) && otb_window_topmost(own[0]) && otb_window_set_topmost(own[0], false, nullptr) &&
                                         !otb_window_topmost(own[0]));
     const std::wstring zone = L"Pacific Standard Time", city = city_clock::Name(zone);

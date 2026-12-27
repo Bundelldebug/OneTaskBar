@@ -23,6 +23,8 @@ namespace otb {
 struct GlassMenuItem;
 // How much of a window is seen: ids `first` + the hundredths (dock/DockInput.cpp).
 GlassMenuItem SeeThroughMenu(HWND window, int first);
+// Usual sizes for the window, `first` + 0 to 6; `first` + 9 is the entry itself.
+GlassMenuItem SizeMenu(HWND window, int first);
 
 class WindowPreviews {
 public:

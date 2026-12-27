@@ -239,6 +239,10 @@ bool otb_window_set_opacity(HWND window, int32_t hundredths);
 bool otb_window_set_topmost(HWND window, bool on, HWND below);
 int32_t otb_end_task(const HWND* windows, size_t count);
 
+// src/window_size.rs: usual sizes; 0 the middle of the screen, 1 to 6 a size (its name is empty when it does not fit)
+OtbText otb_window_size_name(HWND window, int32_t index, int32_t lang);
+bool otb_window_size(HWND window, int32_t index);
+
 // src/jump_list.rs
 struct OtbJumpList;
 OtbJumpList* otb_jump_read(const wchar_t* app, size_t app_len, const wchar_t* program, size_t program_len, const HWND* windows, size_t count, uint32_t wait);

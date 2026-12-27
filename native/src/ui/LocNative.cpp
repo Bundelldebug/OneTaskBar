@@ -697,6 +697,7 @@ extern const Word kNative[] = {
     {L"Enter: 삭제", L"Enter: remove", L"Enter: 削除", L"Enter: 删除"},
     {L"전원 예약", L"Planned power", L"電源の予約", L"电源预约"},
     {L"사이트에서 검색", L"Search a site", L"サイトで検索", L"在网站中搜索"},
+    {L"창 크기", L"Window size", L"ウィンドウのサイズ", L"窗口大小"},
     {L"재생 예약", L"Planned pause", L"再生の予約", L"播放预约"},
     {L"글 변환", L"Text", L"文字の変換", L"文字转换"},
     {L"많이 쓰는 앱", L"Heaviest apps", L"負荷の高いアプリ", L"占用最多的应用"},

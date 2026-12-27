@@ -3,7 +3,7 @@
 
 use crate::dates::{self, Day};
 use crate::ffi::{say, string, OtbText};
-use crate::{chance, heavy, layouts, lunar, money, ports, power_plan, qr, sites, texts};
+use crate::{chance, heavy, layouts, lunar, moments, money, ports, power_plan, qr, room, sites, texts, wifi_share};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
@@ -42,6 +42,8 @@ pub enum Kind {
     Text,
     /// `conversion` while it is measured.
     Heavy,
+    /// Something about this PC, to read.
+    State,
 }
 
 /// What Enter does and the card shows. `copy` is what is copied (the reminder's title, the QR code's text).
@@ -547,6 +549,19 @@ fn qr_code(query: &str) -> Option<Answer> {
 }
 
 /// What this PC does at once (files::Task). Only the whole question: "lock" yes, "lock screen settings" no.
+/// The network as a code to scan, or why there is none.
+fn network(text: &str, lang: i32) -> Option<Answer> {
+    if !wifi_share::asked(text) {
+        return None;
+    }
+    let told = |words: [&str; 4]| Answer { kind: Kind::State, words: say(lang, words).into(), copy: say(lang, words).into(), ..Default::default() };
+    Some(match wifi_share::read() {
+        wifi_share::Reply::Code { text, words } if qr::make(&text).is_some() => Answer { kind: Kind::Qr, copy: text, words, ..Default::default() },
+        wifi_share::Reply::Account => told(["계정으로 로그인하는 네트워크는 공유할 수 없습니다", "A network joined with an account can’t be shared", "アカウントで接続するネットワークは共有できません", "无法共享需要账户登录的网络"]),
+        _ => told(["공유할 Wi-Fi 연결을 찾지 못했습니다", "No Wi-Fi connection to share was found", "共有できる Wi-Fi 接続が見つかりません", "找不到可共享的 Wi-Fi 连接"]),
+    })
+}
+
 fn pc_task(text: &str, lang: i32) -> Option<Answer> {
     const SAID: [(&str, [&str; 4]); 9] = [
         ("잠금|pc 잠금|화면 잠금|잠그기|lock|lock pc|ロック|锁定", ["PC 잠그기", "Lock this PC", "この PC をロック", "锁定此电脑"]),
@@ -609,6 +624,9 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
         return Answer::default();
     }
     pc_task(text, lang)
+        .or_else(|| network(text, lang))
+        .or_else(|| room::answer(text, lang).map(|words| Answer { kind: Kind::State, copy: words.clone(), words, ..Default::default() }))
+        .or_else(|| moments::answer(text, lang, length, spoken).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
         .or_else(|| later(text, query, lang))
         .or_else(|| session(text, lang))
         .or_else(|| reminder(query, today))
@@ -627,7 +645,7 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
 }
 
 /// Shown while nothing is typed, in the four languages.
-pub const EXAMPLES: [[&str; 4]; 19] = [
+pub const EXAMPLES: [[&str; 4]; 22] = [
     ["도쿄 시간", "time in tokyo", "東京 時間", "东京 时间"],
     ["30평", "100 km/h", "100 km/h", "100 km/h"],
     ["타이머 10분", "timer 10 min", "timer 10 min", "timer 10 min"],
@@ -636,6 +654,9 @@ pub const EXAMPLES: [[&str; 4]; 19] = [
     ["무거운 앱", "heavy apps", "重いアプリ", "内存占用"],
     ["음력 8월 15일", "lunar 8/15", "旧暦 8月15日", "农历 8月15日"],
     ["글자 수 안녕하세요", "character count hello", "文字数 こんにちは", "字数 你好"],
+    ["와이파이 공유", "share wifi", "wi-fi 共有", "分享 wifi"],
+    ["9:30 + 2시간 15분", "9:30 + 2 h 15 min", "9:30 + 90 min", "9:30 + 90 min"],
+    ["남은 용량", "disk space", "空き容量", "剩余空间"],
     ["유튜브 고양이", "youtube cats", "youtube 猫", "youtube 猫"],
     ["100달러", "100 eur", "100 usd", "100 usd"],
     ["글자 추출", "ocr", "ocr", "ocr"],
