@@ -166,6 +166,31 @@ void Dock::CheckGroups(auto& check, auto& pump, auto& dock) {
     dock.group.reset();
 }
 
+// A thin line after the second pin: narrow, nothing to press, and gone again.
+void Dock::CheckDividers(auto& check, auto& pump, auto& dock) {
+    const auto lines = [&] { return std::count_if(dock.all.begin(), dock.all.end(), [](const Item& item) { return PlaceOf(item.pin) == Place::Divider; }); };
+    if (dock.items.size() < 4 || !dock.items[2].pinned) return check(L"The dock has pins to divide", false);
+    const size_t stops = dock.Stops().size();
+    const std::wstring second = dock.items[1].pin.key, third = dock.items[2].pin.key;
+    const float before = dock.ItemX(2);
+    dock.AddDivider(second);
+    pump(700);
+    SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\dock-divider.png");
+    const bool placed = lines() == 1 && dock.items.size() > 3 && PlaceOf(dock.items[2].pin) == Place::Divider && dock.items[1].pin.key == second && dock.items[3].pin.key == third;
+    check(L"A divider stands behind the app it was asked for", placed);
+    if (!placed) return;
+    check(L"It is narrow", std::abs(dock.ItemX(3) - before - 17) < .5f);
+    check(L"The keyboard passes over it", dock.Stops().size() == stops);
+    check(L"No name is shown for it", dock.LabelOf(dock.items[2]).empty());
+    dock.AddDivider(third);
+    check(L"A second one can be added", lines() == 2);
+    for (const auto& item : std::vector<Item>(dock.all))
+        if (PlaceOf(item.pin) == Place::Divider) data::SetDockPinned({item.pin.key, item.pin.name, L"", item.pin.target, L""}, false);
+    dock.ReloadPins();
+    pump(300);
+    check(L"Taken out, the row is as before", lines() == 0 && std::abs(dock.ItemX(2) - before) < .5f && dock.items[2].pin.key == third);
+}
+
 // Auto-hide only while covered: a window of another process is put over the dock for a second and taken away again.
 void Dock::CheckCover(auto& check, auto& pump, auto& dock) {
     const auto wait = [&](int most, auto until) {
@@ -379,6 +404,26 @@ void Dock::CheckPreviewShapes(auto& check, auto& pump, auto& previews, const REC
     pump(900);
     check(L"A minimised window keeps its shape", tiles.size() == 3 && tiles[1].box.right - tiles[1].box.left < tiles[1].box.bottom - tiles[1].box.top);
     previews.Close();
+    // A tile pulled out of the popup is offered to the dock, and Escape lets it go.
+    {
+        int moves = 0, ends = 0;
+        const auto kept = previews.pull;
+        previews.pull = [&](HWND, POINT, WindowPreviews::Pull what) { ++(what == WindowPreviews::Pull::Move ? moves : ends); };
+        previews.ShowNow(L"pull", L"Pull", {wide}, button);
+        pump(500);
+        const float s = previews.surface.Scale();
+        const auto& box = tiles[0].image;
+        const LPARAM on = MAKELPARAM(int((box.left + 30) * s), int((box.top + 30) * s));
+        SendMessageW(previews.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, on);
+        check(L"A press on a preview holds its window", previews.pulled == wide && !previews.pulling);
+        previews.pulledFrom.x -= 500;
+        SendMessageW(previews.Handle(), WM_MOUSEMOVE, MK_LBUTTON, on);
+        check(L"Moved on, it is being pulled", previews.pulling && moves + ends == 1);
+        SendMessageW(previews.Handle(), WM_HOTKEY, 0, 0);
+        check(L"Escape ends it and keeps the popup", !previews.pulling && !previews.pulled && previews.Visible());
+        previews.Close();
+        previews.pull = kept;
+    }
     // The window of what plays has the player's keys under its picture.
     const MediaSession::State* before = MediaSession::sample;
     static MediaSession::State track;
@@ -593,6 +638,26 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
     CheckPlaces(check, pump, dock);
     CheckGroups(check, pump, dock);
     CheckCover(check, pump, dock);
+    CheckDividers(check, pump, dock);
+    // An app whose last window has gone is offered again, and no longer once it runs.
+    {
+        const auto kept = dock.all;
+        HWND own = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"closed test", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        Item app;
+        app.pin.key = app.pin.name = app.pin.appId = L"One.TaskBar.Closed";
+        app.pinned = false;
+        app.windows = {own};
+        dock.all.push_back(app);
+        dock.closedApps.clear();
+        dock.NoteClosed(kept);
+        check(L"An app out of sight is not closed", dock.closedApps.empty());
+        DestroyWindow(own);
+        dock.NoteClosed(kept);
+        check(L"An app whose window was closed is kept to be opened again", dock.closedApps.size() == 1 && dock.Closed().empty());
+        dock.all = kept;
+        check(L"and offered once it no longer runs", dock.Closed().size() == 1);
+        dock.closedApps.clear();
+    }
     CheckStops(check, pump, dock);
 
     CreateRowWindows(check, pump, rect, dock, newPlane, planeButton);

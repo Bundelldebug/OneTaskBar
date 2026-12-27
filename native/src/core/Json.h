@@ -21,6 +21,7 @@ public:
     double Number(double fallback = 0) const { return kind == Kind::Number ? number : fallback; }
     std::wstring String(const std::wstring& fallback = L"") const { return kind == Kind::String ? text : fallback; }
     const std::vector<Json>& Items() const { return items; }
+    const std::map<std::string, Json>& Members() const { return members; }
     // A member of an object, or a shared Null.
     const Json& operator[](const std::string& key) const;
 

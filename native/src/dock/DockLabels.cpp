@@ -55,7 +55,7 @@ float Dock::RowWidth(size_t count) const {
 }
 
 std::wstring Dock::LabelOf(const Item& item) const {
-    if (item.width <= 0) return {};
+    if (item.width <= 0 || PlaceOf(item.pin) == Place::Divider) return {};
     // Several windows in one button carry the app's name.
     if (item.windows.size() != 1) return item.pin.name;
     wchar_t title[160] = L"";

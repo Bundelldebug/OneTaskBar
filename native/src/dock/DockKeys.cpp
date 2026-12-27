@@ -25,8 +25,9 @@ std::vector<Dock::Stop> Dock::Stops() const {
         int last = -1;
         for (float dip = 1; dip < end; dip += step) {
             const int slot = HitItem(int(dip * apps.Scale()));
-            if (slot == -1 || slot == last) {
-                if (slot == last && slot != -1) stops.back().at.right = dip + step;
+            const bool line = slot >= 0 && slot < int(items.size()) && PlaceOf(items[size_t(slot)].pin) == Place::Divider;
+            if (line || slot == -1 || slot == last) {
+                if (!line && slot == last && slot != -1) stops.back().at.right = dip + step;
                 last = slot;
                 continue;
             }

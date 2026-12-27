@@ -414,6 +414,8 @@ void WidgetTile::DrawApps(ID2D1DeviceContext* context, const TileScheme& scheme)
     float w = Width(), h = Height();
     int across = columns >= 4 ? 6 : 2, down = rows >= 2 ? 2 : 1;
     apps = LoadDockPins();
+    // What only means something on the dock itself.
+    std::erase_if(apps, [](const Pin& pin) { return PlaceOf(pin) == Place::Group || PlaceOf(pin) == Place::Divider; });
     if (apps.size() > size_t(across * down)) apps.resize(size_t(across * down));
     if (apps.empty()) {
         Label(context, loc::T(L"독에 고정한 앱이 여기에 나옵니다"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(12, 0, w - 12, h), scheme.muted, true);

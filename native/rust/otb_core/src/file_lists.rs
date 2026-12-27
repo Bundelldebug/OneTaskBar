@@ -106,6 +106,10 @@ pub unsafe extern "C" fn otb_file_list(text: *const u16, len: usize) -> OtbText 
     paths(&first(&folders, list, deep, Duration::from_secs(2)))
 }
 
+pub fn downloads() -> Option<PathBuf> {
+    known(&FOLDERID_Downloads)
+}
+
 /// The newest in the downloads folder, for a menu that is about to open: what a sixth of a second allows. The folder
 /// itself comes first.
 #[no_mangle]

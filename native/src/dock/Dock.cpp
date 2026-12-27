@@ -243,6 +243,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
     start.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return StartMessage(m, w, l, r); });
     status.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return StatusMessage(m, w, l, r); });
     OfferAccess();
+    previews.pull = [this](HWND window, POINT at, WindowPreviews::Pull what) { PullWindow(window, at, what); };
     shellHook = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(apps.Handle());
     // Poll app badges/progress cheaply; repaint only when a signal changes or attention pulses.
@@ -420,6 +421,42 @@ void Dock::ApplyRuntimeOrder(auto& next) {
     items = all;
 }
 
+void Dock::NoteClosed(const std::vector<Item>& next) {
+    const auto explorer = [](const Item& item) { return custom::IsExplorer(item.pin.appId, item.pin.executable.empty() ? item.pin.target : item.pin.executable); };
+    const auto running = [&](const std::wstring& key) {
+        return std::any_of(next.begin(), next.end(), [&](const Item& item) { return !item.windows.empty() && _wcsicmp(item.pin.key.c_str(), key.c_str()) == 0; });
+    };
+    for (const auto& item : all) {
+        if (item.windows.empty() || PlaceOf(item.pin) != Place::None || explorer(item) || running(item.pin.key)) continue;
+        // Only out of sight (the tray, another desktop) is not closed.
+        if (std::any_of(item.windows.begin(), item.windows.end(), [](HWND window) { return IsWindow(window); })) continue;
+        std::erase_if(closedApps, [&](const Item& one) { return _wcsicmp(one.pin.key.c_str(), item.pin.key.c_str()) == 0; });
+        closedApps.insert(closedApps.begin(), item);
+        closedApps.front().windows.clear();
+        if (closedApps.size() > 8) closedApps.pop_back();
+    }
+    // Folders are told apart by what their windows show: File Explorer is asked when any of its windows changed.
+    const auto folders = std::find_if(next.begin(), next.end(), [&](const Item& item) { return !item.windows.empty() && explorer(item); });
+    std::wstring titles;
+    if (folders != next.end())
+        for (HWND window : folders->windows) {
+            wchar_t title[200] = L"";
+            InternalGetWindowText(window, title, 200);
+            titles += std::to_wstring(reinterpret_cast<ULONG_PTR>(window)) + title + L"\n";
+        }
+    if (titles != folderTitles) {
+        folderTitles = std::move(titles);
+        otb_folders_changed();
+    }
+}
+
+std::vector<Dock::Item> Dock::Closed() const {
+    std::vector<Item> closed;
+    for (const auto& one : closedApps)
+        if (std::none_of(all.begin(), all.end(), [&](const Item& item) { return !item.windows.empty() && _wcsicmp(item.pin.key.c_str(), one.pin.key.c_str()) == 0; })) closed.push_back(one);
+    return closed;
+}
+
 void Dock::Refresh() {
     if (!displayApps) {
         Layout();
@@ -435,6 +472,7 @@ void Dock::Refresh() {
     for (const auto& window : windows) {
         MatchPinnedApps(next, window);
     }
+    if (!master) NoteClosed(next);
     ApplyRuntimeOrder(next);
     // The row as it now stands, logged when it changes (probes find items by name from it).
     std::string order;
@@ -1103,6 +1141,13 @@ void Dock::DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scal
         float x = ItemX(i) + SlideOf(item.pin.key);
         float centre = x + pitch / 2;
         bool dragged = !dragKey.empty() && item.pin.key == dragKey;
+        if (PlaceOf(item.pin) == Place::Divider) {
+            const float middle = x + ItemWidth(i) / 2;
+            brush->SetColor(Ink(dragged ? .28f : 1.f));
+            context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(middle - .5f, 10, middle + .5f, 34)), .5f, .5f), brush.Get());
+            brush->SetColor(Ink());
+            continue;
+        }
         // The icon grows from its centre under the pointer and bounces on a click (Motion.Dock).
         const DockPress* motion = PressOf(int(i));
         // The whole cell (icon and dot) also scales about its centre (x + 23, 22) and fades with Motion.Button.
@@ -1838,7 +1883,7 @@ void Dock::ClickStatus(int part) {
 void Dock::PreviewHover() {
     HideTip();
     KillTimer(apps.Handle(), kTipTimer);
-    if (hover >= 0 && hover < int(items.size()) && items[size_t(hover)].windows.empty()) SetTimer(apps.Handle(), kTipTimer, 400, nullptr);
+    if (hover >= 0 && hover < int(items.size()) && items[size_t(hover)].windows.empty() && PlaceOf(items[size_t(hover)].pin) != Place::Divider) SetTimer(apps.Handle(), kTipTimer, 400, nullptr);
     if (hover < 0 || hover >= int(items.size())) {
         previews.Leave();
         return;
@@ -1888,6 +1933,7 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
     if (canElevate) entries.push_back({7, L"관리자 권한으로 실행", "shield"});
     AddWindowActions(item, program, entries);
     AddCloseAction(item, entries);
+    if (item.pinned && data::Writable()) entries.push_back({8, loc::Say(L"오른쪽에 구분선 넣기", L"Add a divider after it", L"右に区切り線を追加", L"在右侧添加分隔线"), "apps"});
     POINT at;
     input::PointerPosition(&at);
     menuOpen = true;
@@ -1908,6 +1954,8 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
         data::SetStartPinned(ref, !onStart);
     } else if (choice == 3) {
         if (data::SetDockPinned(ref, !item.pinned)) ReloadPins();
+    } else if (choice == 8) {
+        AddDivider(item.pin.key);
     } else if (choice == 4) {
         ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
     } else if (choice == 5) {
@@ -2489,6 +2537,10 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
 }
 
+namespace {
+constexpr int kClosedApp = 960, kClosedFolder = 970;
+}
+
 bool Dock::OpenStartMenu() {
     // The Start button's own menu: the app's settings, and (as the taskbar) a way back to Windows' taskbar.
     std::vector<GlassMenuItem> entries = {{1, L"One TaskBar 설정", "home"}};
@@ -2498,6 +2550,20 @@ bool Dock::OpenStartMenu() {
     entries.push_back({8, L"화면에서 크기 재기", "screenshot"});
     if (data::Writable()) entries.push_back({12, L"폴더를 작업표시줄에 고정", "folder"});
     if (data::Writable()) entries.push_back({13, loc::Say(L"열린 앱을 묶음으로 만들기", L"Make a group of the open apps", L"開いているアプリをグループにする", L"将打开的应用编为一组"), "apps"});
+    // What was closed last, to be opened again.
+    std::vector<Item> closed = Closed();
+    const auto folders = rust::Parted(otb_folders_closed());
+    if (!closed.empty() || !folders.empty()) {
+        GlassMenuItem list{950, loc::Say(L"최근에 닫은 항목", L"Recently closed", L"最近閉じた項目", L"最近关闭的项目"), "history"};
+        for (size_t i = 0; i < closed.size(); ++i) {
+            data::AppRef ref{closed[i].pin.key, closed[i].pin.name, closed[i].pin.appId, closed[i].pin.target, closed[i].pin.executable};
+            if (!closed[i].pinned) NameRunningApp(closed[i], ref);
+            list.children.push_back({kClosedApp + int(i), ref.name, "window"});
+        }
+        if (!closed.empty() && !folders.empty()) list.children.push_back({});
+        for (size_t i = 0; i < folders.size(); ++i) list.children.push_back({kClosedFolder + int(i), folders[i].substr(folders[i].find_last_of(L'\\', folders[i].size() - 2) + 1), "folder"});
+        entries.push_back(std::move(list));
+    }
     entries.push_back({3, L"창 배치 저장", "window"});
     entries.push_back({4, L"창 배치 복원", "window"});
     entries.push_back({10, L"열린 창 바둑판 정렬", "window"});
@@ -2509,7 +2575,13 @@ bool Dock::OpenStartMenu() {
     menuOpen = true;
     int choice = glass_menu::Run(entries, at);
     menuOpen = false;
-    if (choice == 1) {
+    if (choice >= kClosedFolder && choice < kClosedFolder + int(folders.size())) {
+        shell::Open(folders[size_t(choice - kClosedFolder)]);
+    } else if (choice >= kClosedApp && choice < kClosedApp + int(closed.size())) {
+        const Pin& pin = closed[size_t(choice - kClosedApp)].pin;
+        Log("dock", "open again");
+        LaunchApp(pin.appId, pin.target.empty() ? pin.executable : pin.target);
+    } else if (choice == 1) {
         if (openAppSettings) openAppSettings();
     } else if (choice >= 5 && choice <= 8) {
         otb_pick_start(choice - 5, rust::Lang());

@@ -159,8 +159,11 @@ bool Dock::MiddleOverStatus(UINT message) {
 
 void Dock::OpenByNumber(int index, bool another) {
     // Win+1 is the first app of the row, also one that has no room in it.
-    if (index < 0 || index >= int(all.size())) return;
-    const Item item = all[size_t(index)];
+    std::vector<size_t> apps_;
+    for (size_t i = 0; i < all.size(); ++i)
+        if (PlaceOf(all[i].pin) != Place::Divider) apps_.push_back(i);
+    if (index < 0 || index >= int(apps_.size())) return;
+    const Item item = all[apps_[size_t(index)]];
     otb_may_activate();
     if (another) OpenAnother(item);
     else if (item.windows.size() > 1) CycleWindows(item, 1);
@@ -180,7 +183,7 @@ void Dock::AcceptFiles() {
             const int along = Along(MAKELPARAM(at.x, at.y)), index = HitItem(along), gap = GapAt(along);
             DropOver(index, gap);
             // A file kept on the dock takes no others.
-            return gap >= 0 || (index >= 0 && index < int(items.size()) && PlaceOf(items[size_t(index)].pin) != Place::File && PlaceOf(items[size_t(index)].pin) != Place::Group);
+            return gap >= 0 || (index >= 0 && index < int(items.size()) && PlaceOf(items[size_t(index)].pin) != Place::File && PlaceOf(items[size_t(index)].pin) != Place::Group && PlaceOf(items[size_t(index)].pin) != Place::Divider);
         });
 }
 
@@ -217,7 +220,7 @@ void Dock::DropFiles(const std::vector<std::wstring>& paths) {
     if (const int gap = GapAt(along); gap >= 0) return PinPaths(paths, gap);
     if (index < 0 || index >= int(items.size()) || paths.empty()) return;
     const Item& item = items[size_t(index)];
-    if (PlaceOf(item.pin) == Place::File || PlaceOf(item.pin) == Place::Group) return;
+    if (PlaceOf(item.pin) == Place::File || PlaceOf(item.pin) == Place::Group || PlaceOf(item.pin) == Place::Divider) return;
     if (PlaceOf(item.pin) == Place::Folder) {
         const std::wstring all = rust::Joined(paths);
         otb_folder_take(item.pin.target.data(), item.pin.target.size(), all.data(), all.size(), GetKeyState(VK_CONTROL) < 0);

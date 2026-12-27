@@ -192,6 +192,13 @@ bool otb_single_claim(const wchar_t* name, size_t name_len, const wchar_t* cls, 
 void otb_single_release();
 void otb_exit_within(uint32_t milliseconds, int32_t code);
 
+// src/closed.rs: File Explorer's windows changed; the folders whose windows were closed, the last one first (Parted)
+void otb_folders_changed();
+OtbText otb_folders_closed();
+
+// src/report.rs: writes a report about a fault to the downloads folder and gives its path; nothing is sent
+OtbText otb_fault_report(const wchar_t* head, size_t head_len, const wchar_t* log, size_t log_len);
+
 // src/cover.rs: `message` (lParam 1 or 0) to `window` when another program's window comes to lie over one of the pieces or
 // none does any longer, and once at the start; no pieces ends it
 void otb_cover_watch(HWND window, uint32_t message, const RECT* pieces, size_t count);

@@ -9,6 +9,8 @@
 
 #include "core/Log.h"
 #include "dock/Dock.h"
+#include "ui/DockLook.h"
+#include "core/RustFeatures.h"
 #include "gfx/FrameClock.h"
 #include "shell/AppWindows.h"
 #include "shell/DataStore.h"
@@ -48,6 +50,12 @@ bool Dock::DragStart(int x, int y) {
     for (const auto& item : items)
         if (SameKey(item.pin.key, dragKey))
             ghost->Draw([&](ID2D1DeviceContext* context) {
+                if (PlaceOf(item.pin) == Place::Divider) {
+                    Com<ID2D1SolidColorBrush> line;
+                    context->CreateSolidColorBrush(dock_look::Ink(darkInk[1] ? 1.f : 0.f), line.Put());
+                    if (line) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(20.5f, 9, 21.5f, 33), .5f, .5f), line.Get());
+                    return;
+                }
                 if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(30 * scale * 1.08f + .5f), DockIconIdentity(item.pin)))
                     context->DrawBitmap(bitmap, D2D1::RectF(6, 6, 36, 36), .94f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             });
@@ -75,6 +83,8 @@ void Dock::DragMove() {
         if (dropPreview) dropPreview->Hide();
         return;
     }
+    for (const auto& item : items)
+        if (SameKey(item.pin.key, dragKey) && PlaceOf(item.pin) == Place::Divider) return;
     dropPlan = WindowDropPlan::At(at, dropPlan.kind);
     for (const auto& item : items) {
         if (!SameKey(item.pin.key, dragKey)) continue;
@@ -278,13 +288,30 @@ void Dock::PlaceWindow(const std::wstring& key) {
         return;
     }
     KillTimer(apps.Handle(), kPlaceTimer);
+    PutWindow(target, pendingDrop.partner, pendingDrop.plan);
+}
+
+void Dock::PullWindow(HWND window, POINT at, WindowPreviews::Pull what) {
+    if (what == WindowPreviews::Pull::Move) {
+        pullPlan = WindowDropPlan::At(at, pullPlan.kind);
+        if (!dropPreview) dropPreview.reset(new WindowDropPreview());
+        for (const auto& item : all)
+            if (std::find(item.windows.begin(), item.windows.end(), window) != item.windows.end()) return dropPreview->Update(pullPlan, item.pin);
+        return;
+    }
+    if (dropPreview) dropPreview->Hide();
+    const WindowDropPlan plan = std::exchange(pullPlan, {});
+    if (what != WindowPreviews::Pull::Drop || !plan.Valid()) return;
+    otb_may_activate();
+    PutWindow(window, GetForegroundWindow(), plan);
+}
+
+void Dock::PutWindow(HWND target, HWND partner, const WindowDropPlan& plan) {
     if (!CanArrangeWindow(target)) {
         SetForegroundWindow(target);
         Log("window-drop", "window cannot be resized");
         return;
     }
-    const WindowDropPlan& plan = pendingDrop.plan;
-    HWND partner = pendingDrop.partner;
     // A split takes the window that had the keyboard to the other half, when it is a dock app on that monitor.
     bool other = false;
     if ((plan.kind == WindowDropPlan::Left || plan.kind == WindowDropPlan::Right) && partner != target && CanArrangeWindow(partner)) {

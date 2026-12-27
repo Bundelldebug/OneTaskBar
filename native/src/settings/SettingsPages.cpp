@@ -1388,6 +1388,7 @@ static void CheckReleaseAnswer(auto& writer, auto& rows) {
             writer.context.refresh();
         });
     }, 12, 2, 12, 12));
+    rows.push_back(Buttons({L"문제 보고서 저장"}, [writer](int) { writer.Act("fault-report"); }, 12, 2, 12, 12));
     // A newer release was found: the installed copy installs it itself.
     Block install = Buttons({L"업데이트 설치"}, [writer](int) {
         if (asking || !writer.context.host->install) return;

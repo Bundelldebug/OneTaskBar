@@ -19,12 +19,13 @@
 namespace otb {
 
 namespace {
-constexpr const wchar_t kFolderKey[] = L"place:d:", kFileKey[] = L"place:f:", kGroupKey[] = L"place:g:";
+constexpr const wchar_t kFolderKey[] = L"place:d:", kFileKey[] = L"place:f:", kGroupKey[] = L"place:g:", kDividerKey[] = L"place:s:";
 }
 
 Place PlaceOf(const Pin& pin) {
     if (pin.key.starts_with(kFolderKey)) return Place::Folder;
     if (pin.key.starts_with(kGroupKey)) return Place::Group;
+    if (pin.key.starts_with(kDividerKey)) return Place::Divider;
     return pin.key.starts_with(kFileKey) ? Place::File : Place::None;
 }
 
@@ -35,7 +36,7 @@ Pin PlacePin(const std::wstring& path, Place kind) {
     pin.name = pin.target.substr(pin.target.find_last_of(L"\\/") + 1);
     if (pin.name.empty()) pin.name = pin.target;
     if (kind != Place::None) {
-        pin.key = (kind == Place::Folder ? kFolderKey : kind == Place::Group ? kGroupKey : kFileKey) + pin.target;
+        pin.key = (kind == Place::Folder ? kFolderKey : kind == Place::Group ? kGroupKey : kind == Place::Divider ? kDividerKey : kFileKey) + pin.target;
         return pin;
     }
     pin.key = pin.target;

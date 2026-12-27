@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <dwmapi.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,6 +38,9 @@ public:
     void Close();
     bool Visible() const { return surface.Visible(); }
     HWND Handle() const { return surface.Handle(); }
+    // A tile pulled out of the popup: the dock shows where its window would go, puts it there, or lets it be.
+    enum class Pull { Move, Drop, Cancel };
+    std::function<void(HWND window, POINT at, Pull)> pull;
     // Custom ClickShowsPreview: shows at once for the app under the pointer (its own key, so hovering keeps it).
     void ShowNow(const std::wstring& appKey, const std::wstring& appName, const std::vector<HWND>& windows, const RECT& button) {
         if (Visible() && shownKey == appKey && leaveFade >= 1.f) return;
@@ -131,6 +135,12 @@ private:
     bool PlayerCan(int which) const;
     void DrawPlayerKeys(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) const;
     void PressPlayerKey(int which);
+    HWND pulled = nullptr;  // the tile's window under the press
+    POINT pulledFrom{};
+    bool pulling = false;
+    void PullStart(float x, float y);
+    bool PullMove();
+    bool PullEnd(bool drop);
     bool hoverClose = false, tracking = false, overPopup = false;
     float width = 0;
     D2D1_RECT_F back{}, next{};

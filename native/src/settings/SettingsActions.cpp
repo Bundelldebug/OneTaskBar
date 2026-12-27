@@ -12,6 +12,7 @@
 
 #include <windows.h>
 #include <commdlg.h>
+#include <shellscalingapi.h>
 
 #include <optional>
 #include <thread>
@@ -19,6 +20,7 @@
 #include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 #include "desktop/DesktopWidgets.h"
 #include "desktop/WidgetScreens.h"
 #include "dock/Dock.h"
@@ -59,6 +61,34 @@ std::wstring Preview(const char* fileKey) {
     std::wstring file = settings[fileKey].String();
     if (file.empty()) return L"선택한 파일 없음";
     return sound::Play(file) ? L"" : L"선택한 소리 파일을 재생하지 못했습니다. WAV 또는 MP3 파일을 선택해 주세요.";
+}
+
+// What the app says about itself in a report: its version, the screens, and the switches and numbers of its settings.
+// Texts of the settings (places, names, files) stay out.
+std::wstring SaveFaultReport() {
+    std::string head = "One TaskBar " + Narrow(update::Detail()) + "\r\n";
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM target) -> BOOL {
+        MONITORINFO info{sizeof(info)};
+        UINT dpi = 96, same = 96;
+        GetMonitorInfoW(monitor, &info);
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &same);
+        *reinterpret_cast<std::string*>(target) += "Screen " + std::to_string(info.rcMonitor.right - info.rcMonitor.left) + "x" + std::to_string(info.rcMonitor.bottom - info.rcMonitor.top) +
+            " at " + std::to_string(dpi * 100 / 96) + " %" + (info.dwFlags & MONITORINFOF_PRIMARY ? ", main" : "") + "\r\n";
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&head));
+    const Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    head += "\r\nSettings\r\n";
+    for (const auto& [key, value] : settings.Members()) {
+        // Where the user is stays out too.
+        if ((value.Type() != Json::Kind::Bool && value.Type() != Json::Kind::Number) || key.find("Latitude") != std::string::npos || key.find("Longitude") != std::string::npos) continue;
+        head += key + " = " + value.Serialize() + "\r\n";
+    }
+    const std::wstring words(head.begin(), head.end()), log = DataFolder() + L"\\native.log";
+    const std::wstring path = rust::Take(otb_fault_report(words.data(), words.size(), log.data(), log.size()));
+    if (path.empty()) return loc::Say(L"보고서를 저장하지 못했습니다", L"The report could not be saved", L"レポートを保存できませんでした", L"无法保存报告");
+    shell::ShowInFolder(path);
+    return loc::Say(L"다운로드 폴더에 저장했습니다. 아무 데도 전송하지 않으며, 내용을 확인한 뒤 직접 보내면 됩니다", L"Saved to Downloads. Nothing was sent: look it through and send it yourself",
+                    L"ダウンロード フォルダーに保存しました。送信はしていません。内容を確認してからご自身で送ってください", L"已保存到下载文件夹。没有发送任何内容，请查看后自行发送");
 }
 
 // C# One TaskBar left beside this one: asked first, then removed by a plain copy while this app keeps running.
@@ -200,6 +230,7 @@ static std::wstring ApplyWidgetAction(auto& app, const std::string& name, int& v
     if (name == "wallpaper-apply") return ApplyWallpaper(app.window);
     if (name == "notification-access") return LinkNotifications(app.notices);
     if (name == "remove-classic") return RemoveClassic(app.window);
+    if (name == "fault-report") return SaveFaultReport();
     if (name == "backup-save") return SaveBackup(app.window);
     if (name == "backup-restore") return RestoreBackup(app.window, app.replacing);
     if (name == "sound-notification") return Preview("NotificationSoundFile");

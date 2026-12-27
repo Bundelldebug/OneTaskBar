@@ -65,6 +65,7 @@ void WindowPreviews::Leave() {
 }
 
 void WindowPreviews::Close() {
+    PullEnd(false);
     RestOverTile(false);
     SendClose();
     CancelMotion();
@@ -321,6 +322,58 @@ void WindowPreviews::PressPlayerKey(int which) {
     else session->Next();
 }
 
+namespace {
+constexpr int kPullEscape = 0x6177;
+}
+
+void WindowPreviews::PullStart(float x, float y) {
+    bool onClose = false;
+    const int tile = HitTile(x, y, onClose);
+    pulling = false;
+    pulled = tile >= 0 && !onClose && !tiles[size_t(tile)].isGroup && pull ? tiles[size_t(tile)].source : nullptr;
+    if (!pulled) return;
+    input::PointerPosition(&pulledFrom);
+    SetCapture(surface.Handle());
+}
+
+bool WindowPreviews::PullMove() {
+    if (!pulled || GetCapture() != surface.Handle()) return false;
+    POINT at{};
+    input::PointerPosition(&at);
+    if (!pulling) {
+        const float reach = surface.Scale();
+        if (std::abs(at.x - pulledFrom.x) < GetSystemMetrics(SM_CXDRAG) * 2 * reach && std::abs(at.y - pulledFrom.y) < GetSystemMetrics(SM_CYDRAG) * 2 * reach) return true;
+        pulling = true;
+        RestOverTile(false);
+        RegisterHotKey(surface.Handle(), kPullEscape, MOD_NOREPEAT, VK_ESCAPE);
+    }
+    overPopup = true;
+    KillTimer(surface.Handle(), kHideTimer);
+    // Back over the popup it is not taken anywhere.
+    RECT own{};
+    GetWindowRect(surface.Handle(), &own);
+    pull(pulled, at, PtInRect(&own, at) ? Pull::Cancel : Pull::Move);
+    return true;
+}
+
+// True when a pull has ended, whether or not anything was moved: the press is no click then.
+bool WindowPreviews::PullEnd(bool drop) {
+    const HWND window = std::exchange(pulled, nullptr);
+    if (!window) return false;
+    const bool moved = std::exchange(pulling, false);
+    if (GetCapture() == surface.Handle()) ReleaseCapture();
+    if (!moved) return false;
+    UnregisterHotKey(surface.Handle(), kPullEscape);
+    POINT at{};
+    input::PointerPosition(&at);
+    RECT own{};
+    GetWindowRect(surface.Handle(), &own);
+    const bool away = drop && IsWindow(window) && !PtInRect(&own, at);
+    pull(window, at, away ? Pull::Drop : Pull::Cancel);
+    if (away) Close();
+    return true;
+}
+
 float WindowPreviews::TitleInset(const Tile& tile) {
     return tile.isGroup ? 0.f : IsIconic(tile.source) ? 13.f : tile.source == GetForegroundWindow() ? 10.f : 0.f;
 }
@@ -500,6 +553,7 @@ std::optional<bool> WindowPreviews::HandlePreviewEvents(UINT& message, WPARAM& w
         }
         return true;
     case WM_MOUSEMOVE: {
+        if (PullMove()) return true;
         return TrackPreviewClose(x, y);
     }
     }
@@ -519,7 +573,17 @@ bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
         Render();
         Leave();
         return true;
+    case WM_LBUTTONDOWN:
+        PullStart(x, y);
+        return true;
+    case WM_CAPTURECHANGED:
+        PullEnd(false);
+        return true;
+    case WM_HOTKEY:
+        PullEnd(false);
+        return true;
     case WM_LBUTTONUP: {
+        if (PullEnd(true)) return true;
         return SwitchPreviewPage(result, x, y);
     }
     case WM_MBUTTONUP:

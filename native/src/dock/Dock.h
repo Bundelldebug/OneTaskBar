@@ -348,6 +348,20 @@ private:
     void DrawGap(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) const;
     static void CheckPlaces(auto& check, auto& pump, auto& dock);
     static void CheckCover(auto& check, auto& pump, auto& dock);
+    static void CheckDividers(auto& check, auto& pump, auto& dock);
+    // dock/DockPlaces.cpp: a thin line behind the pin `key`.
+    void AddDivider(const std::wstring& key);
+    void DividerMenu(const Item& item);
+    void NarrowDividers();
+    // A window taken by its preview (dock/DockDrag.cpp).
+    void PullWindow(HWND window, POINT at, WindowPreviews::Pull what);
+    void PutWindow(HWND target, HWND partner, const WindowDropPlan& plan);
+    WindowDropPlan pullPlan;
+    // Apps whose last window was closed, the last one first; what runs again is left out when they are offered.
+    std::vector<Item> closedApps;
+    std::wstring folderTitles;
+    void NoteClosed(const std::vector<Item>& next);
+    std::vector<Item> Closed() const;
     static void CheckLabels(auto& check, auto& pump, auto& dock);
     int HitStatus(int x) const;
     void ClickStatus(int part);

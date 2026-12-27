@@ -13,14 +13,55 @@
 #include "ui/Draw.h"
 #include "ui/FileDrop.h"
 #include "ui/GlassMenu.h"
+#include "ui/Loc.h"
+#include "ui/Style.h"
 
 namespace otb {
 
 namespace {
 constexpr float kGapReach = 8;  // DIPs on either side of the place between two apps
+constexpr float kDividerWidth = 17;
+}
+
+void Dock::AddDivider(const std::wstring& key) {
+    std::vector<std::wstring> before;
+    int number = 1;
+    for (const auto& item : all) {
+        if (!item.pinned) continue;
+        before.push_back(item.pin.key);
+        if (PlaceOf(item.pin) == Place::Divider) number = std::max(number, _wtoi(item.pin.target.c_str()) + 1);
+    }
+    Pin pin = PlacePin(std::to_wstring(number), Place::Divider);
+    pin.name = loc::Say(L"구분선", L"Divider", L"区切り線", L"分隔线");
+    if (!data::SetDockPinned({pin.key, pin.name, L"", pin.target, L""}, true)) return;
+    auto after = before;
+    const auto at = std::find(after.begin(), after.end(), key);
+    after.insert(at == after.end() ? at : at + 1, pin.key);
+    before.push_back(pin.key);
+    data::SetDockOrder(before, after);
+    ReloadDockOrder();
+    ReloadPins();
+}
+
+void Dock::DividerMenu(const Item& item) {
+    if (!data::Writable()) return;
+    POINT at;
+    input::PointerPosition(&at);
+    menuOpen = true;
+    const int choice = glass_menu::Run({{1, loc::Say(L"구분선 빼기", L"Remove divider", L"区切り線を削除", L"移除分隔线"), "close"}}, at);
+    menuOpen = false;
+    if (choice == 1 && data::SetDockPinned({item.pin.key, item.pin.name, L"", item.pin.target, L""}, false)) ReloadPins();
+}
+
+// Where the row may have buttons of different widths a divider takes little room; elsewhere a whole place.
+void Dock::NarrowDividers() {
+    if (style::DockVertical() || style::DexLowerBar()) return;
+    for (auto& item : items)
+        if (PlaceOf(item.pin) == Place::Divider) item.width = kDividerWidth;
 }
 
 void Dock::OpenPlace(const Item& item) {
+    if (PlaceOf(item.pin) == Place::Divider) return;
     if (PlaceOf(item.pin) == Place::Group) {
         groups::Open(item.pin.target);
         return;
@@ -41,6 +82,7 @@ void Dock::OpenPlace(const Item& item) {
 
 void Dock::PlaceMenu(const Item& item) {
     if (PlaceOf(item.pin) == Place::Group) return GroupMenu(item);
+    if (PlaceOf(item.pin) == Place::Divider) return DividerMenu(item);
     const std::wstring path = item.pin.target;
     std::vector<GlassMenuItem> entries;
     if (PlaceOf(item.pin) == Place::Folder) entries.push_back({1, L"탐색기에서 열기", "folder"});

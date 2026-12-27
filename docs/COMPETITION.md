@@ -27,21 +27,21 @@ private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar
 | The bar by keyboard alone (as Win+T, Win+B) | Windows, Nexus (hotkeys) | done: A1C9 (Win+T, Win+B, Tab), settings window A1D1 |
 | High contrast | Windows | done, A1C9 (`HighContrast`, or Windows' contrast themes) |
 | Several apps as one group that starts together | Start11 (workspaces), Nexus (Launch Pads) | done, A1D1 (`groups.rs`) |
-| Recently closed windows and apps, opened again | Start11 ("More") | open |
+| Recently closed windows and apps, opened again | Start11 ("More") | done, A1D3 (apps and folders, `closed.rs`) |
 | Memory: 25 to 37 MB against our 170 to 200 MiB | Smooth | open, find out what holds it |
 | A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | open |
-| A window moved by dragging its preview, also to another screen | Smooth | open |
+| A window moved by dragging its preview, also to another screen | Smooth | done, A1D3 |
 | Previous, pause and next in a player's window preview | Smooth | done, A1D2 |
 | "Dentist tomorrow 3 pm" typed into the calendar makes an entry | Smooth | open (search has reminders) |
 | Pictures in the clipboard list, dragged out of it | Smooth | open, check what is there |
 | An update that does not start is taken back by itself | Smooth | open |
 | More languages (16) | Smooth | open, after the rest: 4 now |
-| Dividers between pins | Start11 | open |
+| Dividers between pins | Start11 | done, A1D3 |
 | Hide only while a window covers the bar | StartAllBack, Smooth | done, A1D2 (`cover.rs`) |
 | Layouts per set of monitors | Nexus Ultimate, DisplayFusion | open |
 | Bar settings per monitor (edge, size, hiding) | DisplayFusion | open |
 | First start: choose the look and the basics in a minute | Start11 | open |
-| A report the user can send after a fault, without private data | paid products in general | open |
+| A report the user can send after a fault, without private data | paid products in general | done, A1D3 (`report.rs`) |
 | Signed setup | all | needs the owner: a certificate has to be bought |
 | Trial, licence keys, a shop | all | dropped: the owner decided on 2026-12-27 that it will not be sold |
 
