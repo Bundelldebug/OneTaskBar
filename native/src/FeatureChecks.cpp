@@ -215,6 +215,22 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
             SendMessageW(whole, WM_RBUTTONUP, MK_SHIFT, 0);
             Pump(150);
             check(IsWindow(whole) && SaveProbeWindow(whole, DataFolder() + L"\\shot-marked.png"), "annotate and undo without closing the picture");
+            SendMessageW(whole, WM_RBUTTONUP, MK_SHIFT | MK_CONTROL, 0);
+            Pump(150);
+            check(SaveProbeWindow(whole, DataFolder() + L"\\shot-redone.png"), "redo the bottom stroke");
+            SendMessageW(whole, WM_KEYDOWN, 'Z', 0);
+            SendMessageW(whole, WM_KEYDOWN, 'Y', 0);
+            SendMessageW(whole, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);
+            GetWindowRect(whole, &large);
+            check(large.right - large.left < 600, "shrink marked screenshot");
+            SendMessageW(whole, WM_KEYDOWN, '1', 0);
+            GetWindowRect(whole, &large);
+            check(large.right - large.left == 600 && large.bottom - large.top == 400, "restore source size");
+            SendMessageW(whole, WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL, -WHEEL_DELTA), 0);
+            SendMessageW(whole, WM_KEYDOWN, '0', 0);
+            SendMessageW(whole, WM_KEYDOWN, 'F', 0);
+            Pump(150);
+            check(SaveProbeWindow(whole, DataFolder() + L"\\shot-fit.png"), "fit marked image and restore opacity");
             SendMessageW(whole, WM_NCRBUTTONUP, 0, 0);
         }
         Pump(300);

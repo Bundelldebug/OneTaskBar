@@ -8,6 +8,8 @@ data files and writes them only while the C# app is not running. Working rules: 
 
 Click the screenshot preview to pin it. Drag with Shift to draw, Ctrl to highlight an area,
 or Ctrl+Shift to outline a rectangle. Shift+right-click undoes the last mark.
+Ctrl+Shift+right-click restores it. With the picture focused, press Z to undo or Y to redo.
+Press 1 for original size, F to fit within the current work area, or 0 to restore full opacity.
 Middle-click copies the marked image at its original resolution. Marks last until you close
 the pin. A plain drag moves it, the wheel zooms, and right-click closes it.
 

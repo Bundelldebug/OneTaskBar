@@ -113,6 +113,36 @@ impl Pin {
         }
     }
 
+    fn view_key(&mut self, window: HWND, key: usize) {
+        if key == 0x30 {
+            if self.alpha != 1. {
+                self.alpha = 1.;
+                self.redraw(window);
+            }
+            return;
+        }
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(window, &mut rect) }.is_err() {
+            return;
+        }
+        let center = POINT { x: rect.left + (rect.right - rect.left) / 2, y: rect.top + (rect.bottom - rect.top) / 2 };
+        let (scale, work) = scale_at(center);
+        let (w, h) = (work.right - work.left, work.bottom - work.top);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        self.scale = scale;
+        self.size = if key == 0x31 {
+            1.
+        } else {
+            (w as f32 / self.width as f32).min(h as f32 / self.height as f32).min(1.)
+        };
+        let (width, height) = self.shown();
+        let x = (center.x - width / 2).clamp(work.left, (work.right - width).max(work.left));
+        let y = (center.y - height / 2).clamp(work.top, (work.bottom - height).max(work.top));
+        self.show(window, POINT { x, y });
+    }
+
     fn point(&self, l: LPARAM) -> (i32, i32) {
         let coord = |v: i16, bound: i32| ((v as f32 / self.size).round() as i32).clamp(0, bound - 1);
         (coord(l.0 as i16, self.width), coord((l.0 >> 16) as i16, self.height))
@@ -188,6 +218,20 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             pin.middle = None;
             pin.ink.finish();
             pin.drag_base = None;
+        }
+        WM_RBUTTONUP if pin.note.is_none() && w.0 & 12 == 12 && !pin.ink.drawing() => {
+            if pin.ink.redo() {
+                pin.redraw(window);
+            }
+        }
+        WM_KEYDOWN if pin.note.is_none() && !pin.ink.drawing() && pin.middle.is_none() && l.0 & (1 << 30) == 0 => {
+            match w.0 {
+                0x5a if pin.ink.undo() => pin.redraw(window),
+                0x59 if pin.ink.redo() => pin.redraw(window),
+                0x30 | 0x31 | 0x46 => pin.view_key(window, w.0),
+                _ if w.0 as u16 == VK_ESCAPE.0 => pin.leave(),
+                _ => return DefWindowProcW(window, message, w, l),
+            }
         }
         WM_RBUTTONUP if pin.note.is_none() && w.0 & 4 != 0 => {
             let drawing = pin.ink.drawing();

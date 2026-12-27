@@ -13,6 +13,7 @@ enum Mark {
 #[derive(Default)]
 pub struct Ink {
     done: Vec<Mark>,
+    undone: Vec<Mark>,
     current: Option<Mark>,
 }
 
@@ -45,12 +46,27 @@ impl Ink {
 
     pub fn finish(&mut self) {
         if let Some(mark) = self.current.take() {
+            self.undone.clear();
             self.done.push(mark);
         }
     }
 
     pub fn undo(&mut self) -> bool {
-        self.current.take().or_else(|| self.done.pop()).is_some()
+        if self.current.take().is_some() {
+            return true;
+        }
+        let Some(mark) = self.done.pop() else { return false };
+        self.undone.push(mark);
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        if self.drawing() {
+            return false;
+        }
+        let Some(mark) = self.undone.pop() else { return false };
+        self.done.push(mark);
+        true
     }
 
     pub fn paint(&self, pixels: &mut [u32], width: i32, height: i32, zoom: f32) {
@@ -150,4 +166,12 @@ fn layered_marks_at_two_sizes() {
     assert_eq!(image[0], 0xffffffff);
     assert!(ink.undo());
     assert!(!ink.undo());
+    assert!(ink.redo());
+    assert!(matches!(ink.done.last(), Some(Mark::Highlight(..))));
+    assert!(ink.redo());
+    assert!(matches!(ink.done.last(), Some(Mark::Frame(..))));
+    ink.begin(4, (5, 5));
+    assert!(!ink.redo());
+    ink.finish();
+    assert!(!ink.redo());
 }
