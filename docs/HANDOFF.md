@@ -1,5 +1,9 @@
 # Shared handoff
 
+## A1E6 recheck running, code 9a6b7fa
+Initial 68cce82 build B0278D8600F0D5F54B9A0A10B6989FB179F0B5CEA214B1056EA4E316D8DB9E32 failed features-95 and features-100 only at "up starts at the last entry". The text fixture directly replaced the image list while retaining F2 selection. FeatureChecks.cpp now calls panel.Load() and checks its reset before the arrow assertions.
+- Session 29583, .qa-data/loop-a1e6/build2.log and retry.log, new SHA256 B6D89FBA2763405DB1DE3F02C41EF279ADE4DA7D13D4625A3F31F1D3E7ED87B8. Read retry/matrix/*/summary.json and inspect clipboard-page.png and clipboard-end.png for both UIs before verified installation and immediate A1E7 baseline. A1E5 still installed.
+
 ## A1E6 verification running, code 68cce82
 A1E5 installed. Base 03e09f2. Changes in clip_navigation.rs, lib.rs, RustFeatures.h, ClipboardPanel.cpp, FeatureChecks.cpp, README and four build identifiers. Page Up/Down, Home/End when search is empty, F2 pin/unpin with selection tracking and release of distant thumbnail bitmaps. Rust release 141 passed and 4 ignored.
 - Session 20500 runs native build and isolated loc, rows, features. Check .qa-data/loop-a1e6/build.log and checks.log, checks/matrix/*/summary.json, then inspect features-{95,100}/clipboard-page.png and clipboard-end.png. Do not duplicate. Verify and apply with backup, then immediately start A1E7 maintenance with before-idle/music baselines. No push or publication.
