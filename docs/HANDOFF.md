@@ -1,5 +1,15 @@
 # Shared handoff
 
+## A1D7 on c8612ed, 2026-12-27
+Owner wants immediate continuation after every verified PC application. Do not wait for a scheduled run. A1D7 code 5808e80, Release SHA256 D49FF22C64839808B679EBFDF8422C94367ECE28416E2C1851BC8AFE81323FB6. Applied and verified on the PC (.qa-data/loop-a1d7/applied). Next A1D8 monitor-specific settings.
+- outbound.rs, clip_image.rs, pin.rs, clip.rs, lib.rs and Cargo.toml, RustFeatures.h, ClipboardPanel.*, LauncherPanel.h and FeatureChecks.cpp: text and image cards, corner screenshots and marked pins drag out. In-memory Unicode and DIB plus virtual BMP. See [usage](../native/README.md). No actual third-party mouse drop tested.
+- AssistantActivities.cpp classifies each window once, LiveSources.cpp reuses window process facts. No changes to cadence. Updated four build identifiers.
+- Reports in .qa-data/loop-a1d7. Initial Rust compile failed on packed filename alignment (drag.log), corrected by assigning a complete array (drag2.log). Rust release 132 passed, 4 ignored. A1D6 baseline before-idle and before-music restored app. 16 logical CPUs, 35 s. CPU time 0.06% / 0.10%, cycles 1.2315 / 1.9554% of one core, private 170.09 / 192.64 MiB, music 36.08 fps. Rust compilation overlapped part of the music session.
+
+- A1D7 full/matrix: 110/111 passed. pinned-tray-95 reported four icons opened but failed the visibility/count check and yielded a blank popup capture. Same executable passed pinned-retry-1 to pinned-retry-3, each capture shows all four pins. Initial cause unresolved. UI 100 passed. Recovery, Panels and Runtime passed and restored the owner each time. Visually reviewed synthetic images in features-95 and features-100.
+
+- After-idle / after-music CPU times 0.0609% / 0.0941%, cycles 1.1054 / 2.0269% of one core, 185.38 / 207.80 MiB private, music 36.10 fps. Idle tray pin scans changed from 2 to 13. Consecutive 35 s idle rechecks on the same PC (recheck-a1d6, recheck-a1d7): CPU time 0.0581% vs 0.0360%, cycles 1.1765 vs 1.0413% of one core, 186.07 vs 185.74 MiB. All restored. No consistent memory benefit or reliable attainment of the targets.
+
 ## A1D6 on 1e09c9f, 2026-12-27
 
 Owner explicitly requested ongoing development and PC application. A1D5 applied with Apply-VerifiedNative.ps1, same hash as below, app and guard confirmed (.qa-data/loop-a1d5/applied). One active thread heartbeat. Do not start a second loop or run checks concurrently. No publication or push.
