@@ -1,6 +1,6 @@
 # Native (C++) app: working rules
 
-Read the root `AGENTS.md` and the last section of `docs/HANDOFF.md` first. This file holds the rules that apply to
+Read the root `AGENTS.md` and the first section of `docs/HANDOFF.md` first (newest on top). This file holds the rules that apply to
 `native/`, the C++ Win32 + DirectX rewrite of the C# app in `src/`. The goal is the same look, animation and behaviour
 as the C# app. `docs/NATIVE_PARITY.md` is the checklist; `native/README.md` describes the layout and the lessons
 learned (read "Things learned the hard way" before touching COM or WinRT code).
@@ -8,7 +8,10 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
 ## The owner's wishes
 
 - Reply in Korean. Say what a long command is about to do before starting it.
-- Keep porting without stopping to ask: commit each finished stage and go on to the next.
+- The port is done; new work comes from the owner or, when they ask for more, from `docs/COMPETITION.md`. Commit each finished stage.
+- New features go into Rust (`rust/otb_core`, bridge `src/core/RustFeatures.h`); C++ draws in the existing look and forwards input.
+- Do not change the look (glass, colours, shapes) without showing a real screenshot and getting an OK. No lower frame rates to save processor time.
+- Stable releases only, no betas or prereleases. After each version: a detailed report in Korean with screenshots.
 - Apply each finished item to this PC (it runs the native app), and report the installed hash.
 - Debug with real runs: take screenshots or recordings and look at the frames before calling something done.
 - When a reference video or description says where an animation starts or how it moves, take it literally.
@@ -42,6 +45,11 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
 
 - `Apply-VerifiedNative.ps1` also backs up the installed exe, checks app + guard and the hash, and rolls back on failure.
   `Test-Fullscreen.ps1` and `Test-DockEdges.ps1` check those areas.
+- `Test-All.ps1 -Report .qa-data/<new>` runs every isolated check and the sessions on one frozen exe (about 25 minutes); one mode: `Test-NativeProbe.ps1 -Mode features -UIVersion 95 -Executable native/out/OneTaskBarNative.exe -Report .qa-data/<new>`. Do not build or run another check that shows windows meanwhile.
+- `Measure-Work.ps1 -Report .qa-data/<new> [-Music]`: processor by cycles, private memory and what the time goes to.
+- The compiler and Rust's GNU toolchain are at `F:/AI/otb-toolchain/mingw64/bin` (`Build-Native.ps1` finds it). `cargo +stable-x86_64-pc-windows-gnu test --offline --release` in `rust/otb_core` runs the Rust tests.
+- From bash, unset `PSModulePath` before starting Windows PowerShell 5.1, or its own cmdlets are missing.
+- The build code (A1D4) stands in `Build-Native.ps1`, `CMakeLists.txt`, `packaging/Build-Package.ps1` and `.github/workflows/windows-build.yml`.
 - Make the data copy from the `*.json` files in `%LOCALAPPDATA%\OneTaskBar\Data`, under the ignored `.qa-data/`.
 - Own-window checks that send no input (run the built exe with the flag): `--band-test`, `--island-test`,
   `--fullscreen-test`, `--drop-test`, `--flight-test` (record it with ffmpeg gdigrab), `--nowbar-ink-test`, `--loc-test` (translations and dates as text, no window). `--data-test` covers the data writes on a copy.

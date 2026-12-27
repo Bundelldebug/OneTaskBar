@@ -294,3 +294,5 @@ Not in the C# app: dark pill live activities, island date pill with a day view, 
 2026-12-23, A1A7: Windows key, dock clicks, Alt+Tab and closing over administrator games reworked with a versioned helper. The owner updated the helper and confirmed it in a real game the same day.
 
 2026-12-25, 10.0.0 A1A9 (native only, not in the C# app): search answers, clipboard search and keys, calendar due items, stash facts, dock mouse / wheel / Win+number / jump lists / app mute / CPU, memory and network readings, preview and Alt+Tab closing, menu keys, settings backup. Logic in `native/rust/otb_core`. Several real uses are unconfirmed, see HANDOFF.
+
+2026-12-27, 10.0.0 A1C8 to A1D4 (native only): not a matter of parity any more; what each version added is in `docs/HANDOFF.md`, the comparison with other programs in `docs/COMPETITION.md`.

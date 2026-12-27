@@ -16,19 +16,19 @@ Added by the owner on 2026-12-27: [Smooth](https://github.com/fursonek/smooth) 0
 closest one to One TaskBar: glass bar, a pill that grows into a home panel, Start, Alt+Tab, quick settings. It is under
 the GPL 3: since 2026-12-27 One TaskBar is as well (the owner: it will not be sold), so its code may be used. Whatever is taken
 keeps its authors' notice and is named in `THIRD_PARTY_NOTICES.txt` and at the top of the file. Its page names 25 MB of
-private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar A1D4 has about 167 MiB and 0.8 % (185 MiB and 1.35 % with music).
+private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar A1D4 has about 168 MiB and 0.7 to 0.8 % (182 MiB and 1.24 % with music).
 
 | Gap | Who has it | State |
 | --- | --- | --- |
 | App names, a button for every window, combine when full or never | Start11, StartAllBack, DisplayFusion, Windows 11 | done, A1C8 (`DockCombine`) |
 | Folders and files on the bar, opened as a grid; drop files into them | Start11, Nexus (Grid Stacks), MyDockFinder | done, A1C8 (`FolderPanel`) |
-| Words that stay readable on glass over a bright screen | all (solid or tuned plates) | done, A1C9: at least 4.5:1 over a white window |
+| Words that stay readable on glass over a bright screen | all (solid or tuned plates) | decided against: tried in A1C9 and taken back. The owner keeps the original glass, over white windows too; do not raise it again |
 | Screen readers: names, roles and presses for what the bar and panels show | Windows' own taskbar; nobody advertises it | done: dock and panels A1C9 (`access.rs`), settings window A1D1 |
 | The bar by keyboard alone (as Win+T, Win+B) | Windows, Nexus (hotkeys) | done: A1C9 (Win+T, Win+B, Tab), settings window A1D1 |
 | High contrast | Windows | done, A1C9 (`HighContrast`, or Windows' contrast themes) |
 | Several apps as one group that starts together | Start11 (workspaces), Nexus (Launch Pads) | done, A1D1 (`groups.rs`) |
 | Recently closed windows and apps, opened again | Start11 ("More") | done, A1D3 (apps and folders, `closed.rs`) |
-| Memory: 25 to 37 MB against our 167 to 185 MiB | Smooth | open; the graphics driver holds most of it (see HANDOFF) |
+| Memory: 25 to 37 MB against our 167 to 182 MiB | Smooth | open; what is known stands in HANDOFF |
 | A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | partly, A1D4: it waits and can be kept on the screen; not dragged into a program or drawn on |
 | A window moved by dragging its preview, also to another screen | Smooth | done, A1D3 |
 | Previous, pause and next in a player's window preview | Smooth | done, A1D2 |

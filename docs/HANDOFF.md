@@ -1,6 +1,29 @@
 # Shared handoff
 
-## Improvement loop against paid taskbars, 2026-12-27 (active)
+## For the next agent (2026-12-27): the improvement loop has ended
+
+The owner ended the loop with A1D4 and gives further work to another agent. **Nothing is pending and no next version is planned; wait for the owner's request.** Write to them in Korean.
+
+**State.** Branch `codex/release-9-5-0`, everything committed, **not pushed**. Public is still 10.0.0 A1C7. On this PC runs 10.0.0 A1D4. A1C8 to A1D4 are local; the owner decides about publishing.
+
+**Left alone on purpose:** the local changes in `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the untracked `PORT_FROM_VELORABAR.md`, `native/.build-stable/`, `native/.build-tmp.pl` are older than this work and not to be committed or reverted.
+
+**The owner's standing decisions:**
+- The look is not changed without a real screenshot and an OK. The original glass stays, over white windows too; do not raise it again.
+- Processor 0.05 % of all cores, memory under 170 MB, sparing on laptops, but never with fewer pictures a second or a changed function.
+- New features in Rust. Stable releases only. Local only until told to publish. A detailed Korean report with screenshots after each version.
+- Not for sale; GPL 3.0. Code from [Smooth](https://github.com/fursonek/smooth) may be used with its notice (nothing taken so far).
+- If more versions are wanted: at least four improvements each, basically from the reference programs in [COMPETITION.md](COMPETITION.md) (its open rows are the list), and a debugging and optimization pass every third version, which does not count as one of them. The next one of those would be A1D7.
+
+**How to work here:** [native/AGENTS.md](../native/AGENTS.md) has building, applying, checking (`Test-All.ps1`), measuring (`Measure-Work.ps1`) and the safety limits; [DEBUGGING.md](DEBUGGING.md) leads from a symptom to the code.
+
+**Open, in the order I would take them:**
+1. Hear from the owner about what no check could try: a second monitor (windows back in place, dividers, previews pulled to it), a real failed update, a screenshot taken with Win+Shift+S, dragging with a real mouse, Narrator, a Windows contrast theme.
+2. The open rows of COMPETITION.md: pictures in the clipboard list, drawing on or dragging out a new screenshot, bar settings per monitor, a first start with choices (new screens, so show the owner first), more languages, a signed setup (the owner would have to buy a certificate).
+3. With music the processor is at 0.08 % of all cores. What is left is mostly Windows taking the wave's moves 36 times a second; a further saving must not cost smoothness.
+4. Memory, looked at in A1D1: about 119 MiB private in 139 regions (two of 31 MiB, whose owner was not found) and 56 MiB of DLL data, of it 26 `nvwgf2umx.dll` (graphics driver) and 20 `nvml.dll`, which gives the graphics card's watts. Windows' own reading of the watts differs by 2 to 4 W and was not taken.
+
+## Improvement loop against paid taskbars, 2026-12-27 (ended with A1D4)
 
 Owner, 2026-12-27: repeat development without end, with a new rule: compare with the well-known paid taskbars and keep improving until One TaskBar is complete enough to be sold. The points rule of the earlier loops no longer applies. Each version is committed, applied to this PC and recorded here; nothing is pushed or published until the owner says so. The comparison and the open gaps are in [COMPETITION.md](COMPETITION.md): take the top open row, finish it, record it, go on.
 
@@ -61,6 +84,18 @@ Commit 5c55c06, installed SHA256 FA11F827A56FCFE625802FEF1B164CF1991BDB4EDFD9542
 - `report.rs`: "문제 보고서 저장" on the About page writes a text file to Downloads. Only whitelisted log parts, no titles, files, places or user name; nothing is sent.
 - Checks: 111 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d3/full`). With media 1.24 % of one core by cycles, 188 MiB private.
 - Not tried for real: closing and reopening real apps from the menu, pulling a preview with a mouse, a second monitor, pressing the report button (its choice of lines was read on this PC's real log).
+
+### 10.0.0 A1D4 (the last one: windows back with their monitors, debugging and optimization), 2026-12-27
+Commit 28ab02a, installed SHA256 B01EDAB635CACA53AA0D3800982321B6D706423A2F347F786D2971E45B4F1F2B (`.qa-data/loop-a1d4/applied`).
+- `screens.rs` (`KeepWindowPlaces`, off by default): the places of the windows are remembered for each set of monitors, in memory only, and put back when a set seen before has been still for a second.
+- `packaging/Install.ps1`: an update of a running app that has not been up for ten seconds within 45 is taken back and the earlier program started. Only the wait was tried, on made-up process lists; no real setup was run.
+- `pin.rs` (`ShotShelf`, off by default): a picture copied by Windows' screenshot programs waits at the bottom right for six seconds; a press keeps it on the screen.
+- `answers.rs` `noted`: "내일 오후 3시 치과", "tomorrow 3pm dentist" make a reminder. A day, a time and something to do are all needed; the time stays in the title.
+- Debugging: one unfinished download left in a browser's history had its database read every two seconds for good. A PC without a power meter is no longer asked for one (a third of a second of work at every start, and about 5 MiB kept). The `[stall]` lines in this PC's log are nearly all from times when builds or checks ran.
+- Measured by cycles, panels closed: at rest 0.67 and 0.80 % of one core (0.04 to 0.05 % of all), before the changes 0.77 to 0.83 %; 1.13 and 2.70 % in two runs in which Windows announced a change of the app list and it was read a second time. Private 167 to 170 MiB, before 172 to 174. With music 1.24 % (0.08 % of all) and 182 MiB.
+- **Next idea for the processor:** that second reading of the app list (`system/CatalogRefresh.cpp`) is the largest single cost left at rest; it has no `WorkSpan` yet, so it does not show in the `[work]` lines.
+- Checks: 111 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d4/full`).
+- Not tried for real: a monitor taken away and brought back, Win+Shift+S, a failed update.
 
 ## Native 10.0.0 A1C7 stable published, 2026-12-27
 

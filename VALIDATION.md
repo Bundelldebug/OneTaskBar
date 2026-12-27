@@ -1,5 +1,9 @@
 # Validation
 
+## Native 10.0.0 A1C8 to A1D4 development, 2026-12-27
+
+Each version ran the 111 probe runs and the Recovery, Panels and Runtime sessions on its own frozen program; hashes, results, measurements and what was not tried are with each version in `docs/HANDOFF.md`, private reports in `.qa-data/loop-a1c8` to `loop-a1d4`. The one failure is A1D1's `features-95` line about words over a white window, which asked for a glass the owner had turned down.
+
 ## Native 10.0.0 A1C7 development, 2026-12-27
 
 E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524E74945C8C636F1E95. Private reports in `.qa-data/loop-a1c7`.
