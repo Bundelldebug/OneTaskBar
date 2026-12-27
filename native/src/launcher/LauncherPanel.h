@@ -207,6 +207,7 @@ protected:
 
     Surface surface;
     float width = 0, height = 0, radius;
+    int PressedId() const { return down; }
     int Hovered() const { return hover; }
     // The panel's top inside its window: above it is room for a taller outline the panel took over (OpenReplacing).
     float originY = 0;

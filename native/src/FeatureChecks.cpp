@@ -195,6 +195,7 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
         GetMonitorInfoW(MonitorFromWindow(shot, MONITOR_DEFAULTTONEAREST), &screen);
         check(box.right < screen.rcWork.right && box.bottom < screen.rcWork.bottom && box.left > (screen.rcWork.left + screen.rcWork.right) / 2, "a new screenshot waits at the bottom right");
         check(SaveProbeWindow(shot, DataFolder() + L"\\shot-shelf.png"), "picture shot-shelf");
+        SendMessageW(shot, WM_LBUTTONDOWN, MK_LBUTTON, 0);
         SendMessageW(shot, WM_LBUTTONUP, 0, 0);
         Pump(400);
         const HWND whole = otb_pin_window();
@@ -397,6 +398,8 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
     panel.Render();
     capture(panel.Handle(), L"clipboard-images");
     check(panel.shown.size() == 2 && panel.shown.front().thumb, "image preview uploaded");
+    check(!panel.Pointer(WM_LBUTTONDOWN, 40, 130) && !panel.Pointer(WM_MOUSEMOVE, 42, 133),
+          "small movements preserve clipboard clicks");
     if (first.image) {
         check(otb_clip_display(first.image.get(), 0, 0), "history opens the original as a screen pin");
         for (int i = 0; i < 40 && !otb_pin_window(); ++i) Pump(25);

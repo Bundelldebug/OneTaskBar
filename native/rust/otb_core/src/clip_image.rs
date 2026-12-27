@@ -94,6 +94,12 @@ pub extern "C" fn otb_clip_restore(image: &Image, owner: HWND) -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn otb_drag_image(image: &Image) -> bool {
+    let dib = clip::marked_bitmap(&image.pixels, image.width, image.height, &Ink::default());
+    crate::outbound::image(&dib, false)
+}
+
+#[no_mangle]
 pub extern "C" fn otb_clip_display(image: &Image, x: i32, y: i32) -> bool {
     let (scale, work) = scale_at(POINT { x, y });
     let (width, height) = (image.width, image.height);

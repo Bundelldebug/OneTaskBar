@@ -8,6 +8,7 @@
 
 #include "shell/DataStore.h"
 #include "shell/AppWindows.h"
+#include "shell/WindowTable.h"
 #include "ui/Loc.h"
 
 #include <windows.h>
@@ -830,13 +831,9 @@ HWND ClaudeWindow(std::wstring& title) {
         if (!IsWindowVisible(window) || GetWindow(window, GW_OWNER)) return TRUE;
         DWORD process = 0;
         GetWindowThreadProcessId(window, &process);
-        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
-        if (!handle) return TRUE;
-        wchar_t image[MAX_PATH] = L"";
-        DWORD size = MAX_PATH;
-        bool claude = QueryFullProcessImageNameW(handle, 0, image, &size) && _wcsicmp(Leaf(image).c_str(), L"claude.exe") == 0;
-        CloseHandle(handle);
-        if (!claude) return TRUE;
+        if (!process) return TRUE;
+        const auto facts = window_table::Facts(window, process);
+        if (_wcsicmp(Leaf(facts.executable).c_str(), L"claude.exe") != 0) return TRUE;
         wchar_t text[512] = L"";
         GetWindowTextW(window, text, 512);
         if (!text[0]) return TRUE;

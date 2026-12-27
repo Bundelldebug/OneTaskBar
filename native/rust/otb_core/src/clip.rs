@@ -111,7 +111,7 @@ pub fn text_now() -> Option<String> {
     }
 }
 
-fn bytes_of<T: Copy>(items: &[T]) -> &[u8] {
+pub(crate) fn bytes_of<T: Copy>(items: &[T]) -> &[u8] {
     unsafe { core::slice::from_raw_parts(items.as_ptr() as *const u8, core::mem::size_of_val(items)) }
 }
 

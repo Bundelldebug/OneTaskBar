@@ -210,7 +210,6 @@ static void UpdateAssistantSession(auto& automation, const ULONGLONG& now, auto&
     session.exact = false;
     bool answering = false;
     for (const auto& window : windows) {
-        if (Identify(window.executable, window.appId) != index) continue;
         if (!first.handle) first = window;
         if (Answering(automation, window.handle, index == 0, clients[index].desktop)) {
             selected = window;
@@ -282,14 +281,19 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
     if (!checked || now - checked >= (answering ? 3000 : otb_idle_pause(3000))) {
         // Its second look comes two seconds early: from then on it does not fall into the second Claude is read in.
         checked = checked ? now : now - 2000;
-        const auto windows = ListAppWindows(true);
+        // Classify each window once, preserving front-to-back order for each client.
+        std::array<std::vector<AppWindow>, clientCount> windows;
+        for (auto& window : ListAppWindows(true)) {
+            const int client = Identify(window.executable, window.appId);
+            if (client >= 0) windows[client].push_back(std::move(window));
+        }
         for (int i = 0; i < clientCount; ++i) {
             auto& session = sessions[i];
             if (!settings[clients[i].setting].Bool(true)) {
                 session = {};
                 continue;
             }
-            UpdateAssistantSession(automation, now, windows, i, session);
+            UpdateAssistantSession(automation, now, windows[i], i, session);
         }
     }
     return AppendAssistantActivity(settings, sessions, now);

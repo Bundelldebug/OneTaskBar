@@ -1,6 +1,6 @@
 #pragma once
 // the One UI clipboard panel (C# ClipboardHistory / ClipboardWindow). An in-memory history of
-// copied text (40 entries, pinned ones kept; nothing is written to disk; content a password manager marks private is
+// copied text and optional images (40 entries, pinned ones kept; nothing is written to disk; content a password manager marks private is
 // skipped), opened from the quick settings header. A press on an entry pastes it into the app that was in front.
 #include <windows.h>
 
@@ -55,6 +55,8 @@ private:
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;
     void Pressed(int id) override;
+    bool Pointer(UINT message, float x, float y) override;
+    D2D1_POINT_2F dragStart{};
     void Wheel(int delta) override;
     void Context(int id) override;
     bool Back() override;

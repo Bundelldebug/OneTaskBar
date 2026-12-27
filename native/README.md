@@ -22,6 +22,14 @@ It accepts standard 24/32-bit Windows bitmaps without accompanying text and trea
 It skips oversized images and items excluded from history. Turning it off clears saved images,
 including pinned history entries. Images already pinned to the desktop remain separate.
 
+## Dragging out of One TaskBar
+
+Drag a text or picture card from clipboard history into a compatible app. You can also drag
+a fresh screenshot from its corner preview. On a pinned picture, drag with the middle button
+to include your marks at the original resolution. A middle click still copies it.
+Image drops offer a Windows bitmap and a virtual BMP file for file managers. A drop only
+copies. Esc cancels it, and One TaskBar creates no temporary file.
+
 ## Build
 
 MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio needed.

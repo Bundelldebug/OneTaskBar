@@ -637,6 +637,21 @@ void ClipboardPanel::Wheel(int delta) {
     Render();
 }
 
+bool ClipboardPanel::Pointer(UINT message, float x, float y) {
+    if (message == WM_LBUTTONDOWN) dragStart = {x, y};
+    const int index = PressedId() - kEntries;
+    if (message != WM_MOUSEMOVE || index < 0 || index >= int(shown.size()) || GetCapture() != surface.Handle()) return false;
+    if (std::abs(x - dragStart.x) < 6 && std::abs(y - dragStart.y) < 6) return false;
+    // Keep the entry alive across the OLE message loop, even if the panel closes.
+    const auto entry = shown[size_t(index)];
+    ResetPresses();
+    ReleaseCapture();
+    Render();
+    bool copied = entry.image ? otb_drag_image(entry.image.get()) : otb_drag_text(entry.text.data(), entry.text.size());
+    if (copied && Visible()) HideNow();
+    return true;
+}
+
 void ClipboardPanel::Pressed(int id) {
     if (id == kClear) {
         clipboard_history::ClearUnpinned();

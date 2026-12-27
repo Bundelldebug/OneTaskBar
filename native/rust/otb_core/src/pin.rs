@@ -3,6 +3,7 @@
 
 use crate::ffi::string;
 use crate::ink::Ink;
+use windows::Win32::UI::WindowsAndMessaging::{KillTimer, WM_NCMBUTTONDOWN, WM_MBUTTONDOWN};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_SHIFT, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::{HTCLIENT, WM_LBUTTONDOWN, WM_CAPTURECHANGED, WM_NCMBUTTONUP, WM_MBUTTONUP};
 use crate::files::aside;
@@ -31,7 +32,18 @@ static KEPT: AtomicI32 = AtomicI32::new(0);
 static LAST: AtomicIsize = AtomicIsize::new(0);
 static SHOT: AtomicIsize = AtomicIsize::new(0);
 
+fn pointer() -> Option<POINT> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    Some(p)
+}
+
+fn pulled(start: POINT, scale: f32) -> bool {
+    pointer().is_some_and(|p| (p.x - start.x).abs().max((p.y - start.y).abs()) as f32 >= 6. * scale)
+}
+
 struct Pin {
+    middle: Option<POINT>,
     ink: Ink,
     drag_base: Option<(i32, i32, Vec<u32>)>,
     piece: Vec<u32>,
@@ -162,7 +174,18 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
                 let _ = ReleaseCapture();
             }
         }
+        WM_NCMBUTTONDOWN | WM_MBUTTONDOWN if pin.note.is_none() && !pin.ink.drawing() => {
+            pin.middle = pointer();
+            SetCapture(window);
+        }
+        WM_MOUSEMOVE if pin.middle.is_some_and(|at| pulled(at, pin.scale)) => {
+            pin.middle = None;
+            let dib = crate::clip::marked_bitmap(&pin.piece, pin.width, pin.height, &pin.ink);
+            let _ = ReleaseCapture();
+            crate::outbound::image(&dib, true);
+        }
         WM_CAPTURECHANGED => {
+            pin.middle = None;
             pin.ink.finish();
             pin.drag_base = None;
         }
@@ -177,8 +200,9 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             }
         }
         WM_RBUTTONUP => pin.leave(),
-        WM_NCMBUTTONUP | WM_MBUTTONUP if pin.note.is_none() => {
+        WM_NCMBUTTONUP | WM_MBUTTONUP if pin.middle.take().is_some() => {
             let bytes = crate::clip::marked_bitmap(&pin.piece, pin.width, pin.height, &pin.ink);
+            let _ = ReleaseCapture();
             crate::clip::copy_bitmap(window, &bytes);
         }
         WM_NCHITTEST => return LRESULT(HTCAPTION as isize),
@@ -240,7 +264,7 @@ pub(crate) fn keep_sized(piece: Vec<u32>, width: i32, height: i32, at: POINT, sc
         KEPT.fetch_sub(1, Ordering::AcqRel);
         return false;
     }
-    let pin = Box::new(Pin { drag_base: None, ink: Ink::default(), piece, width, height, scale, size, alpha: note.as_ref().map_or(1., |note| note.alpha), rest: 0, note });
+    let pin = Box::new(Pin { middle: None, drag_base: None, ink: Ink::default(), piece, width, height, scale, size, alpha: note.as_ref().map_or(1., |note| note.alpha), rest: 0, note });
     let started = aside("screen pin", move || {
         live(pin, POINT { x: at.x, y: at.y });
         KEPT.fetch_sub(1, Ordering::AcqRel);
@@ -257,6 +281,7 @@ const STAYS: u32 = 6000;
 
 /// The small picture waiting in the corner, and the whole one.
 struct Shot {
+    press: Option<POINT>,
     small: Pin,
     whole: Option<(Vec<u32>, i32, i32)>,
 }
@@ -264,10 +289,35 @@ struct Shot {
 unsafe extern "system" fn shot_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(shot) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Shot).as_mut() else { return DefWindowProcW(window, message, w, l) };
     match message {
+        WM_LBUTTONDOWN => {
+            shot.press = pointer();
+            let _ = KillTimer(Some(window), 1);
+            SetCapture(window);
+        }
+        WM_CAPTURECHANGED if shot.press.take().is_some() => {
+            SetTimer(Some(window), 1, STAYS, None);
+        }
+        WM_MOUSEMOVE if shot.press.is_some() => {
+            if shot.press.is_some_and(|at| pulled(at, shot.small.scale)) {
+                shot.press = None;
+                let Some((pixels, width, height)) = &shot.whole else { return LRESULT(0) };
+                let dib = crate::clip::marked_bitmap(pixels, *width, *height, &Ink::default());
+                let _ = ReleaseCapture();
+                if crate::outbound::image(&dib, false) {
+                    PostQuitMessage(0);
+                } else {
+                    SetTimer(Some(window), 1, STAYS, None);
+                }
+            }
+        }
         // Looked at, it stays.
         WM_MOUSEMOVE => _ = SetTimer(Some(window), 1, STAYS, None),
         WM_LBUTTONUP => {
-            if let Some((piece, width, height)) = shot.whole.take() {
+            let whole = shot.whole.take();
+            if shot.press.take().is_some() {
+                let _ = ReleaseCapture();
+            }
+            if let Some((piece, width, height)) = whole {
                 // In the middle of its screen, no larger than fits there.
                 let mut at = RECT::default();
                 let _ = GetWindowRect(window, &mut at);
@@ -290,7 +340,7 @@ fn wait_in_corner(whole: (Vec<u32>, i32, i32), near: POINT) {
     let (piece, width, height) = &whole;
     // Small enough to be out of the way, and never larger than it is.
     let size = (240. * scale / *width as f32).min(160. * scale / *height as f32).min(1.);
-    let mut shot = Box::new(Shot { small: Pin { drag_base: None, ink: Ink::default(), piece: shrunk(piece, *width, *height, size), width: (*width as f32 * size).round().max(1.) as i32, height: (*height as f32 * size).round().max(1.) as i32, scale, size: 1., alpha: 1., rest: 0, note: None }, whole: Some(whole) });
+    let mut shot = Box::new(Shot { press: None, small: Pin { middle: None, drag_base: None, ink: Ink::default(), piece: shrunk(piece, *width, *height, size), width: (*width as f32 * size).round().max(1.) as i32, height: (*height as f32 * size).round().max(1.) as i32, scale, size: 1., alpha: 1., rest: 0, note: None }, whole: Some(whole) });
     let gap = (16. * scale) as i32;
     let at = POINT { x: work.right - gap - shot.small.width, y: work.bottom - gap - shot.small.height };
     unsafe {
@@ -415,7 +465,7 @@ mod tests {
     use super::*;
 
     fn pin(width: i32, height: i32) -> Pin {
-        Pin { drag_base: None, ink: Ink::default(), piece: vec![0x336699; (width * height) as usize], width, height, scale: 1., size: 1., alpha: 1., rest: 0, note: None }
+        Pin { middle: None, drag_base: None, ink: Ink::default(), piece: vec![0x336699; (width * height) as usize], width, height, scale: 1., size: 1., alpha: 1., rest: 0, note: None }
     }
 
     #[test]

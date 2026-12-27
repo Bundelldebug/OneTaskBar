@@ -144,6 +144,8 @@ ClipImage* otb_clip_image(const void* dib, size_t bytes, ClipPreview* preview);
 void otb_clip_release(ClipImage* image);
 bool otb_clip_restore(const ClipImage* image, HWND owner);
 bool otb_clip_display(const ClipImage* image, int x, int y);
+bool otb_drag_text(const wchar_t* text, size_t len);
+bool otb_drag_image(const ClipImage* image);
 bool otb_clip_same(const ClipImage* a, const ClipImage* b);
 OtbText otb_clip_link(const wchar_t* text, size_t len);
 int32_t otb_clip_colour(const wchar_t* text, size_t len);
