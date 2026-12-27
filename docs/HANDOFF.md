@@ -1,5 +1,13 @@
 # Shared handoff
 
+## Native 10.0.0 A1C2 development: battery marks and Samsung power settings, 2026-12-27
+
+Owner: next version. (1) a shield instead of the bolt once the plugged-in battery is full or at its limit, (2) One UI's saving mark in the capsule while saving power, never instead of the bolt, (3) Samsung performance mode, battery protection and its limit changed from the power page. Base 464c53f, commit c1e5374, local only. Installed here, SHA256 2DA0D18BB35B7440E8F5CC5B2CEE3477D762A4320491510ABCA6C597B1C669D9 (`.qa-data/a1c2/applied`).
+- `battery.rs` chooses the mark for every capsule (dock, top bar, quick settings, power page). Full means 100 %, Samsung's limit reached, or eight seconds on the charger without charging or draining (other makers' limits). Saving means Windows energy saver or the best-efficiency mode (the "전력 절약" toggle). The duo status icon and the desktop battery widgets are unchanged.
+- `samsung.rs`: Samsung's service refuses other programs by signature; that check is not worked around. A press opens Samsung Settings' own page out of sight, presses its control through UI Automation, and counts only what the registry then says. It closes only the window it opened. Limits are 50 to 90 % in tens, shown when the PC has `SupportExtand`.
+- **Not tried on a Galaxy Book:** this PC has no battery and Samsung Settings shows "서비스가 동작하지 않습니다" here, so its page was never seen with the controls on it. Their ids come from the installed 8.5.7.0 package. If a change fails, read the `[samsung] change` lines in native.log: 1 no app, 2 control not found, 3 not confirmed.
+- Next: the owner tries it on the laptop. Publish only when asked.
+
 ## Native 10.0.0 A1C1 stable published, 2026-12-26
 
 Owner: publish it as a stable version. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C1 (latest, unsigned) from 3586828; the downloaded assets match the checksums. The packaged exe is the one that was checked and is installed here, SHA256 3A0D22C419D482C6DB635A93FCADB51BDD550EC37F282FC8C3F542C6A40222C9.

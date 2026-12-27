@@ -1,5 +1,12 @@
 # Validation
 
+## Native 10.0.0 A1C2 development, 2026-12-27
+
+2DA0D18BB35B7440E8F5CC5B2CEE3477D762A4320491510ABCA6C597B1C669D9 (source c1e5374). Private reports in `.qa-data/a1c2`.
+- `cargo test`: 85 pass, 2 ignored; the ignored lookup of Samsung's page name was run by hand and passed. `features` and `loc`, `dock-power`, `topbar-power`, `topbar-art`, `dock-edges`, `reference-ui`, `dex` (UI 95 and/or 100): 11 runs, exit 0. `rows` and `thread-lifetime` passed on the build before a wording change (9612A097...).
+- Pictures of the five capsule states and the power page looked at, with made-up battery and Samsung readings.
+- Not run: a real battery, charger, energy saver or Samsung change; a runtime measurement; the full mode list.
+
 ## Native 10.0.0 A1C1 development, 2026-12-26
 
 3A0D22C419D482C6DB635A93FCADB51BDD550EC37F282FC8C3F542C6A40222C9 (source b996628). Private reports in `.qa-data/loop-a1c1`.
