@@ -29,7 +29,7 @@ private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar
 | Several apps as one group that starts together | Start11 (workspaces), Nexus (Launch Pads) | done, A1D1 (`groups.rs`) |
 | Recently closed windows and apps, opened again | Start11 ("More") | done, A1D3 (apps and folders, `closed.rs`) |
 | Memory: 25 to 37 MB against our 167 to 182 MiB | Smooth | open; what is known stands in HANDOFF |
-| A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | partly, A1D5 adds drawing, highlighting, outlining, undo and copying to A1D4's pinned screenshot. A1D7 adds drag-out of previews and marked pins as bitmaps or virtual BMP files. Physical drops into third-party apps unverified. |
+| A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | partly, A1D5 adds drawing, highlighting, outlining, undo and copying to A1D4's pinned screenshot. A1D7 adds drag-out of previews and marked pins as bitmaps or virtual BMP files. A1E3 adds redo, keyboard undo and redo, fit to work area, original size and opacity reset. Physical drops into third-party apps unverified. |
 | A window moved by dragging its preview, also to another screen | Smooth | done, A1D3 |
 | Previous, pause and next in a player's window preview | Smooth | done, A1D2 |
 | "Dentist tomorrow 3 pm" typed into the calendar makes an entry | Smooth | done, A1D4, in the search |

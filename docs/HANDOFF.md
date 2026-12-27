@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1E3 applied, A1E4 maintenance started on a9a0b6a
+2026-12-27 23:37 KST. A1E3 code 03f1e70 installed SHA256 CC521C73D3961741CA8883DF844104CF94B45CD7D13053D7D534F2449695F0D1. Backup A1E2 hash verified under .qa-data/loop-a1e3/applied. App and guard 12572 and 17816 responding before measurements. No push or publication.
+- .qa-data/loop-a1e3/checks passed 4/4 (features 95 and 100, rows, loc). Inspected features-95/shot-marked.png, shot-redone.png and shot-fit.png. Bottom stroke returns and remains after keyboard actions. Both UI versions produced identical redo PNG hashes. Tested by messages to the synthetic pin, no physical keyboard test.
+- A1E4 baseline started immediately, session 64267, .qa-data/loop-a1e4/before-idle and before-music. Wait for both summaries and owner restoration before building or running any other tests. Check profiles, optimize and add four improvements per docs/COMPETITION.md, then full Test-All and after-idle/music measurements before local application. Continue directly with A1E5.
+
 ## A1E3 verification in progress, code 03f1e70
 Rust release 138 passed and 4 ignored. Session 31659 runs the native build and isolated features, rows, loc in .qa-data/loop-a1e3. Check build.log, checks.log and checks/matrix/*/summary.json. Inspect shot-marked.png, shot-redone.png and shot-fit.png before verified application. Then immediately start A1E4 with idle/music baselines. A1E2 installed.
 
