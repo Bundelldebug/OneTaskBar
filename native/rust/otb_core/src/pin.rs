@@ -2,6 +2,9 @@
 //! Ctrl and the wheel, gone with a right click, a double click or Esc.
 
 use crate::ffi::string;
+use crate::ink::Ink;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_SHIFT, VK_CONTROL};
+use windows::Win32::UI::WindowsAndMessaging::{HTCLIENT, WM_LBUTTONDOWN, WM_CAPTURECHANGED, WM_NCMBUTTONUP, WM_MBUTTONUP};
 use crate::files::aside;
 use crate::notes::{self, Note};
 use crate::pick::{beyond, inside, mix, paper, scale_at, Canvas};
@@ -29,6 +32,8 @@ static LAST: AtomicIsize = AtomicIsize::new(0);
 static SHOT: AtomicIsize = AtomicIsize::new(0);
 
 struct Pin {
+    ink: Ink,
+    drag_base: Option<(i32, i32, Vec<u32>)>,
     piece: Vec<u32>,
     width: i32,
     height: i32,
@@ -45,9 +50,17 @@ impl Pin {
     }
 
     /// The picture at its size with round corners and a thin edge.
-    fn draw(&self) -> Option<Canvas> {
+    fn draw(&mut self) -> Option<Canvas> {
         let (width, height) = self.shown();
         let mut canvas = Canvas::new(width, height)?;
+        // Cache the resampled background only during an active drag.
+        if let Some((w, h, base)) = &self.drag_base {
+            if (*w, *h) == (width, height) {
+                canvas.pixels_mut().copy_from_slice(base);
+                self.ink.paint(canvas.pixels_mut(), width, height, self.size);
+                return Some(canvas);
+            }
+        }
         let whole = RECT { left: 0, top: 0, right: width, bottom: height };
         let radius = (10. * self.scale).min(width.min(height) as f32 / 4.);
         let at = |x: i32, y: i32| self.piece[(y.clamp(0, self.height - 1) * self.width + x.clamp(0, self.width - 1)) as usize];
@@ -67,14 +80,30 @@ impl Pin {
                 canvas.pixels_mut()[(y * width + x) as usize] = mix(0, edged, much) | ((much * 255. + 0.5) as u32) << 24;
             }
         }
+        if self.ink.drawing() {
+            self.drag_base = Some((width, height, canvas.pixels_mut().to_vec()));
+        }
+        self.ink.paint(canvas.pixels_mut(), width, height, self.size);
         Some(canvas)
     }
 
-    fn show(&self, window: HWND, at: POINT) {
+    fn show(&mut self, window: HWND, at: POINT) {
         let Some(canvas) = self.draw() else { return };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: (self.alpha * 255.) as u8, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
         let size = SIZE { cx: canvas.width, cy: canvas.height };
         let _ = unsafe { UpdateLayeredWindow(window, None, Some(&at), Some(&size), Some(canvas.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA) };
+    }
+
+    fn redraw(&mut self, window: HWND) {
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(window, &mut rect) }.is_ok() {
+            self.show(window, POINT { x: rect.left, y: rect.top });
+        }
+    }
+
+    fn point(&self, l: LPARAM) -> (i32, i32) {
+        let coord = |v: i16, bound: i32| ((v as f32 / self.size).round() as i32).clamp(0, bound - 1);
+        (coord(l.0 as i16, self.width), coord((l.0 >> 16) as i16, self.height))
     }
 
     /// Where and how a note is now.
@@ -111,7 +140,47 @@ impl Pin {
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(pin) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Pin).as_mut() else { return DefWindowProcW(window, message, w, l) };
     match message {
-        // Windows itself moves it, as by a title bar.
+        // Keep the normal caption drag and leave text notes alone.
+        WM_NCHITTEST if pin.note.is_none() && (pin.ink.drawing()
+            || GetKeyState(VK_SHIFT.0.into()) < 0 || GetKeyState(VK_CONTROL.0.into()) < 0) => {
+            return LRESULT(HTCLIENT as isize);
+        }
+        WM_LBUTTONDOWN if pin.note.is_none() => {
+            if pin.ink.begin(w.0, pin.point(l)) {
+                SetCapture(window);
+                pin.redraw(window);
+            }
+        }
+        WM_MOUSEMOVE | WM_LBUTTONUP if pin.ink.drawing() => {
+            pin.ink.extend(pin.point(l));
+            if message == WM_LBUTTONUP {
+                pin.ink.finish();
+            }
+            pin.redraw(window);
+            if message == WM_LBUTTONUP {
+                pin.drag_base = None;
+                let _ = ReleaseCapture();
+            }
+        }
+        WM_CAPTURECHANGED => {
+            pin.ink.finish();
+            pin.drag_base = None;
+        }
+        WM_RBUTTONUP if pin.note.is_none() && w.0 & 4 != 0 => {
+            let drawing = pin.ink.drawing();
+            if pin.ink.undo() {
+                pin.redraw(window);
+            }
+            if drawing {
+                pin.drag_base = None;
+                let _ = ReleaseCapture();
+            }
+        }
+        WM_RBUTTONUP => pin.leave(),
+        WM_NCMBUTTONUP | WM_MBUTTONUP if pin.note.is_none() => {
+            let bytes = crate::clip::marked_bitmap(&pin.piece, pin.width, pin.height, &pin.ink);
+            crate::clip::copy_bitmap(window, &bytes);
+        }
         WM_NCHITTEST => return LRESULT(HTCAPTION as isize),
         WM_MOUSEWHEEL => {
             let steps = crate::window_ops::otb_wheel_notches(&mut pin.rest, i32::from((w.0 >> 16) as u16 as i16));
@@ -171,7 +240,7 @@ fn keep_sized(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32, n
         KEPT.fetch_sub(1, Ordering::AcqRel);
         return false;
     }
-    let pin = Box::new(Pin { piece, width, height, scale, size, alpha: note.as_ref().map_or(1., |note| note.alpha), rest: 0, note });
+    let pin = Box::new(Pin { drag_base: None, ink: Ink::default(), piece, width, height, scale, size, alpha: note.as_ref().map_or(1., |note| note.alpha), rest: 0, note });
     let started = aside("screen pin", move || {
         live(pin, POINT { x: at.x, y: at.y });
         KEPT.fetch_sub(1, Ordering::AcqRel);
@@ -221,7 +290,7 @@ fn wait_in_corner(whole: (Vec<u32>, i32, i32), near: POINT) {
     let (piece, width, height) = &whole;
     // Small enough to be out of the way, and never larger than it is.
     let size = (240. * scale / *width as f32).min(160. * scale / *height as f32).min(1.);
-    let mut shot = Box::new(Shot { small: Pin { piece: shrunk(piece, *width, *height, size), width: (*width as f32 * size).round().max(1.) as i32, height: (*height as f32 * size).round().max(1.) as i32, scale, size: 1., alpha: 1., rest: 0, note: None }, whole: Some(whole) });
+    let mut shot = Box::new(Shot { small: Pin { drag_base: None, ink: Ink::default(), piece: shrunk(piece, *width, *height, size), width: (*width as f32 * size).round().max(1.) as i32, height: (*height as f32 * size).round().max(1.) as i32, scale, size: 1., alpha: 1., rest: 0, note: None }, whole: Some(whole) });
     let gap = (16. * scale) as i32;
     let at = POINT { x: work.right - gap - shot.small.width, y: work.bottom - gap - shot.small.height };
     unsafe {
@@ -346,7 +415,7 @@ mod tests {
     use super::*;
 
     fn pin(width: i32, height: i32) -> Pin {
-        Pin { piece: vec![0x336699; (width * height) as usize], width, height, scale: 1., size: 1., alpha: 1., rest: 0, note: None }
+        Pin { drag_base: None, ink: Ink::default(), piece: vec![0x336699; (width * height) as usize], width, height, scale: 1., size: 1., alpha: 1., rest: 0, note: None }
     }
 
     #[test]

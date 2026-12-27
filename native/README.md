@@ -4,6 +4,13 @@ The owner asked (2026-11-27) to recreate One TaskBar on Win32 with DirectX and c
 (`../src`) remains the behavioural reference; the native app is now used daily and reads the C# app's
 data files and writes them only while the C# app is not running. Working rules: [AGENTS.md](AGENTS.md).
 
+## Marking a pinned screenshot
+
+Click the screenshot preview to pin it. Drag with Shift to draw, Ctrl to highlight an area,
+or Ctrl+Shift to outline a rectangle. Shift+right-click undoes the last mark.
+Middle-click copies the marked image at its original resolution. Marks last until you close
+the pin. A plain drag moves it, the wheel zooms, and right-click closes it.
+
 ## Build
 
 MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio needed.

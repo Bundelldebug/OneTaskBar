@@ -201,7 +201,21 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
         RECT large{};
         GetWindowRect(whole, &large);
         check(whole && !IsWindow(shot) && large.right - large.left == 600 && large.bottom - large.top == 400, "a press keeps the whole picture on the screen");
-        if (whole) SendMessageW(whole, WM_NCRBUTTONUP, 0, 0);
+        if (whole) {
+            const auto mark = [&](WPARAM keys, int x, int y, int endX, int endY) {
+                SendMessageW(whole, WM_LBUTTONDOWN, keys | MK_LBUTTON, MAKELPARAM(x, y));
+                SendMessageW(whole, WM_MOUSEMOVE, keys | MK_LBUTTON, MAKELPARAM((x + endX) / 2, endY));
+                SendMessageW(whole, WM_LBUTTONUP, keys, MAKELPARAM(endX, endY));
+            };
+            mark(MK_SHIFT, 120, 90, 280, 150);
+            mark(MK_CONTROL, 110, 250, 490, 292);
+            mark(MK_CONTROL | MK_SHIFT, 80, 60, 520, 330);
+            mark(MK_SHIFT, 50, 360, 550, 360);
+            SendMessageW(whole, WM_RBUTTONUP, MK_SHIFT, 0);
+            Pump(150);
+            check(IsWindow(whole) && SaveProbeWindow(whole, DataFolder() + L"\\shot-marked.png"), "annotate and undo without closing the picture");
+            SendMessageW(whole, WM_NCRBUTTONUP, 0, 0);
+        }
         Pump(300);
         const HWND older = shelf(), newer = shelf();
         check(newer && newer != older && !IsWindow(older), "a newer screenshot takes the place of the older");

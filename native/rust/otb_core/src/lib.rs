@@ -49,6 +49,7 @@ pub mod mini;
 pub mod notes;
 pub mod ports;
 pub mod pick;
+mod ink;
 pub mod pin;
 pub mod power_plan;
 pub mod qr;

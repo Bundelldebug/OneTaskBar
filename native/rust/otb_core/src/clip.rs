@@ -155,6 +155,49 @@ pub unsafe extern "C" fn otb_copy_files(paths: *const u16, len: usize) -> bool {
     Clipboard::take().is_some_and(|clipboard| clipboard.put(CF_HDROP.0.into(), &bytes))
 }
 
+// A negative DIB height preserves top-down row order without a second image buffer.
+pub fn marked_bitmap(source: &[u32], width: i32, height: i32, ink: &crate::ink::Ink) -> Vec<u32> {
+    let head = BITMAPINFOHEADER {
+        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: width,
+        biHeight: -height,
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB.0,
+        biSizeImage: (source.len() * 4) as u32,
+        ..Default::default()
+    };
+    let mut pixels = Vec::with_capacity(source.len() + 10);
+    pixels.extend(bytes_of(&[head]).chunks_exact(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())));
+    let start = pixels.len();
+    pixels.extend(source.iter().map(|rgb| rgb | 0xff000000));
+    ink.paint(&mut pixels[start..], width, height, 1.);
+    pixels
+}
+
+pub fn copy_bitmap(owner: windows::Win32::Foundation::HWND, bitmap: &[u32]) -> bool {
+    unsafe {
+        if OpenClipboard(Some(owner)).is_err() {
+            return false;
+        }
+        let clipboard = Clipboard;
+        EmptyClipboard().is_ok() && clipboard.put(CF_DIB.0.into(), bytes_of(bitmap))
+    }
+}
+
+#[test]
+fn annotated_image_roundtrip() {
+    let mut ink = crate::ink::Ink::default();
+    ink.begin(4, (0,0));
+    ink.finish();
+    let source: Vec<u32> = (0..24).collect();
+    let (pixels,w,h) = pixels_of(bytes_of(&marked_bitmap(&source, 6, 4, &ink))).unwrap();
+    assert_eq!((w,h),(6,4));
+    assert_eq!(pixels[0],0xff394d);
+    assert_eq!(pixels[23],23);
+    assert_eq!(source[0],0);
+}
+
 /// A black and white picture, `side` by `side`.
 pub fn put_picture(side: i32, dark: impl Fn(i32, i32) -> bool) -> bool {
     let pixels: Vec<u32> = (0..side).rev().flat_map(|y| (0..side).map(move |x| (x, y))).map(|(x, y)| if dark(x, y) { 0xFF00_0000 } else { 0xFFFF_FFFF }).collect();
