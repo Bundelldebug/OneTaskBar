@@ -67,6 +67,67 @@ void Dock::CheckLoadingParts(auto& check, auto& pump, auto& dock) {
     check(L"Without a running bar no part is drawn", !dock.DrawLoadingParts());
 }
 
+// Names beside the icons: a button for every window, together again when it gets tight, and nothing left of it after.
+void Dock::CheckLabels(auto& check, auto& pump, auto& dock) {
+    const auto keptAll = dock.all;
+    if (keptAll.size() < 3) return check(L"Dock fixture has apps for the names", false);
+    HWND own[4]{};
+    const wchar_t* const titles[] = {L"보고서 초안 - 메모장", L"A very long window title that cannot fit in its button at all", L"받은 편지함", L"설정"};
+    for (int i = 0; i < 4; ++i)
+        own[i] = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", titles[i], WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    dock.all.resize(3);
+    for (auto& item : dock.all) item.windows.clear(), item.pinned = true;
+    dock.all[0].windows = {own[0], own[1], own[2]};
+    dock.all[1].windows = {own[3]};
+    dock.foreground = own[1];
+    dock.combine = 1;
+    dock.Layout();
+    dock.DrawApps();
+    pump(900);
+    const bool apart = dock.items.size() == 5 && dock.items[0].width > dock.pitch && dock.items[4].width == 0 && !dock.items[0].further && dock.items[1].further;
+    check(L"Every window has a button with its name", apart);
+    if (apart) {
+        bool found = true;
+        for (size_t i = 0; i < dock.items.size(); ++i) {
+            const float at = dock.ItemX(i), to = at + dock.ItemWidth(i);
+            found = found && dock.HitItem(int((at + 1) * dock.apps.Scale() + 1)) == int(i) && dock.HitItem(int((to - 1) * dock.apps.Scale())) == int(i);
+        }
+        check(L"A press on either end of a button reaches it", found);
+        check(L"The row is as wide as its buttons", std::abs(dock.appsWidth - (dock.ItemX(4) + dock.pitch + 22)) < .5f);
+        check(L"Windows of one app are pressed and shown apart", dock.PressKey(0) != dock.PressKey(1) && dock.PressKey(1) != dock.PressKey(2));
+        const auto first = dock.items[0].windows, third = dock.items[2].windows;
+        std::swap(dock.all[0].windows[0], dock.all[0].windows[2]);
+        dock.Layout();
+        check(L"A window that comes forward keeps its place", dock.items[0].windows == first && dock.items[2].windows == third);
+        SetWindowTextW(own[2], L"받은 편지함 (3)");
+        check(L"A new title is noticed", dock.AppSignalsChanged());
+        dock.DrawApps();
+        check(L"and then drawn once", !dock.AppSignalsChanged());
+        SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\dock-names.png");
+        // Moving the second app before the first takes all three windows of the first along.
+        dock.dragKey = dock.all[1].pin.key;
+        DockDrop drop;
+        drop.inside = true;
+        drop.target = dock.all[0].pin.key;
+        const auto order = dock.Arranged(drop);
+        check(L"Dragging moves an app with all its windows", order.size() == 3 && order[0].first == dock.all[1].pin.key && order[1].first == dock.all[0].pin.key);
+        dock.dragKey.clear();
+    }
+    dock.SplitOverflow(dock.MinimumApps(2000) + 12 + dock.appFirst + 22 + 340);
+    check(L"The app with the most windows goes together first", dock.items.size() == 3 && dock.items[0].windows.size() == 3 && dock.items[0].width > 0 && dock.hidden.empty());
+    dock.SplitOverflow(dock.MinimumApps(2000) + 12 + dock.appFirst + 22 + 150);
+    check(L"Only icons are left when names do not fit", dock.items.size() == 3 && dock.items[0].width == 0);
+    dock.combine = 2;
+    dock.SplitOverflow(dock.MinimumApps(2000) + 12 + dock.appFirst + 22 + 300);
+    check(L"Kept apart, what does not fit goes behind the more key", !dock.hidden.empty() && dock.RowWidth(dock.items.size()) + dock.pitch <= 300.5f);
+    dock.combine = 0;
+    for (HWND window : own) DestroyWindow(window);
+    dock.all = keptAll;
+    dock.Layout();
+    dock.DrawApps();
+    check(L"Icons alone are back as they were", dock.items.empty() || dock.items[0].width == 0);
+}
+
 // A window that asks glows up and down for ten seconds and then stays lit without being drawn again and again.
 void Dock::CheckAttentionRests(auto& check, auto& dock) {
     HWND window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"One TaskBar attention test", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr,
@@ -326,6 +387,7 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
     CheckPendingLaunch(check, dock);
     CheckLoadingParts(check, pump, dock);
     CheckAttentionRests(check, dock);
+    CheckLabels(check, pump, dock);
 
     CreateRowWindows(check, pump, rect, dock, newPlane, planeButton);
 }

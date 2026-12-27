@@ -49,6 +49,7 @@ pub mod power_plan;
 pub mod qr;
 pub mod quiet;
 pub mod room;
+pub mod row;
 pub mod samsung;
 pub mod single;
 pub mod sites;

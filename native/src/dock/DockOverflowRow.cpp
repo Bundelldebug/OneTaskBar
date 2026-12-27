@@ -1,5 +1,6 @@
 // Dock: which apps fit on the pill, and the "more" key's panel (C# DockHost.Refresh with DockLayout.Capacity).
 #include "dock/Dock.h"
+#include "ui/Style.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,7 +12,19 @@ void Dock::SplitOverflow(float statusX) {
     hidden.clear();
     // DockLayout.Compute: what fits between the start piece (66 from the left) and the status pill, 12 apart.
     float fixed = appFirst + 22;
-    size_t capacity = size_t(std::max(0.f, std::floor((std::max(fixed, statusX - MinimumApps(statusX) - 12) - fixed) / kAppPitch)));
+    const float room = std::max(fixed, statusX - MinimumApps(statusX) - 12) - fixed;
+    size_t capacity = size_t(std::max(0.f, std::floor(room / kAppPitch)));
+    if (combine && !style::DockVertical()) {
+        SplitWindows(room);
+        // As many as fit; when not all do, one place less for the "more" key.
+        if (RowWidth(items.size()) > room + .5f) {
+            capacity = 0;
+            while (capacity < items.size() && RowWidth(capacity + 1) <= room - kAppPitch) ++capacity;
+            ++capacity;
+        } else {
+            capacity = items.size();
+        }
+    }
     if (forcedCapacity) capacity = std::min(capacity, forcedCapacity);
     if (items.size() > capacity) {
         capacity = std::max(size_t(1), capacity);
@@ -19,13 +32,13 @@ void Dock::SplitOverflow(float statusX) {
         hidden.assign(items.begin() + (capacity - 1), items.end());
         items.resize(capacity - 1);
     }
-    moreX = appFirst + kAppPitch * float(items.size()) + kAppGroupGap;
+    moreX = appFirst + RowWidth(items.size()) + kAppGroupGap;
     if (overflow) overflow->Update(OverflowEntries());
 }
 
 std::vector<DockOverflowPanel::Entry> Dock::OverflowEntries() const {
     std::vector<DockOverflowPanel::Entry> list;
-    for (const auto& item : hidden) list.push_back({item.pin.name, DockIconSource(item.pin), DockIconIdentity(item.pin), !item.windows.empty()});
+    for (const auto& item : hidden) list.push_back({item.width > 0 ? LabelOf(item) : item.pin.name, DockIconSource(item.pin), DockIconIdentity(item.pin), !item.windows.empty()});
     return list;
 }
 

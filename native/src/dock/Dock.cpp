@@ -549,7 +549,7 @@ void Dock::ReserveMediaSpace(float& screenWidth, float& statusLimit) {
     }
     if (style::DockBottomLeft() && mediaSpace > 0) statusLimit = std::min(statusLimit, (screenWidth - mediaSpace) / 2);
     SplitOverflow(statusLimit);
-    appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
+    appsWidth = appFirst + RowWidth(items.size()) + (hidden.empty() ? 0 : kItem) + kTrailing;
 }
 
 bool Dock::ResolveDockMonitor(MONITORINFO& info) {
@@ -801,7 +801,7 @@ void Dock::DrawStart() {
 
 float Dock::ItemX(size_t index) const {
     bool unpinned = index < items.size() && !items[index].pinned;
-    return appFirst + pitch * float(index) + (unpinned ? groupGap : 0);
+    return appFirst + RowWidth(index) + (unpinned ? groupGap : 0);
 }
 
 std::wstring Dock::PressKey(int index) const {
@@ -813,7 +813,9 @@ std::wstring Dock::PressKey(int index) const {
     if (index == kDexBackSlot) return L"#back";
     if (index == kMoreSlot) return L"#more";
     if (index < 0 || index >= int(items.size())) return {};
-    return Lower(items[index].pin.key);
+    std::wstring key = Lower(items[index].pin.key);
+    if (items[index].further) key += L"|" + std::to_wstring(reinterpret_cast<ULONG_PTR>(items[index].windows.front()));
+    return key;
 }
 
 const DockPress* Dock::PressOf(int index) const {
@@ -859,6 +861,7 @@ void Dock::AnimateStatus() {
 }
 
 Dock::AppSignal Dock::ReadAppSignal(const Item& item) const {
+    if (item.further) return {0, false, -1, false, LabelOf(item)};
     int count = 0;
     for (HWND window : item.windows) {
         wchar_t title[64] = L"";
@@ -870,7 +873,7 @@ Dock::AppSignal Dock::ReadAppSignal(const Item& item) const {
         if (number > 0 && (*end == L')' || *end == L']')) count = std::max(count, number);
     }
     const std::wstring program = ProgramOf(item);
-    return {count, !item.pin.appId.empty() && custom::AppAlert(item.pin.appId), custom::AppProgress(program), otb_mute_is(program.data(), program.size())};
+    return {count, !item.pin.appId.empty() && custom::AppAlert(item.pin.appId), custom::AppProgress(program), otb_mute_is(program.data(), program.size()), LabelOf(item)};
 }
 
 bool Dock::AppSignalsChanged() const {
@@ -958,7 +961,15 @@ void Dock::DrawLauncherButtons(ID2D1DeviceContext*& context, const bool& dex, au
         for (const auto& entry : order) pinned += entry.second ? 1 : 0;
     }
     if (pinned > 0 && pinned < items.size()) {
-        float divider = appFirst + pitch * float(pinned) + (dex ? 10 : kDividerGap);
+        float before = RowWidth(pinned);
+        if (!dragKey.empty()) {
+            const auto order = Arranged(preview);
+            before = 0;
+            for (size_t i = 0; i < items.size(); ++i)
+                for (const auto& entry : order)
+                    if (entry.second && _wcsicmp(entry.first.c_str(), items[i].pin.key.c_str()) == 0) before += ItemWidth(i);
+        }
+        float divider = appFirst + before + (dex ? 10 : kDividerGap);
         context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(divider, 10, divider + 1, 34)), .5f, .5f), brush.Get());
     }
 }
@@ -1069,6 +1080,7 @@ void Dock::DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scal
         // The whole cell (icon and dot) also scales about its centre (x + 23, 22) and fades with Motion.Button.
         float cell = motion ? motion->cell.scale.value : 1.f, fade = (motion ? motion->cell.opacity.value : 1.f) * (dragged ? .28f : 1.f);
         float baseline = dex ? 21.f : 22.f;
+        if (item.width > 0) DrawLabel(context, brush.Get(), item, x, fade, hover == int(i));
         float icon = iconSize * cell * (motion ? motion->Scale() : 1.f);
         float middle = baseline + ((dex ? 21.f : 20.f) + (motion ? motion->lift : 0) - baseline) * cell;
         D2D1_RECT_F box = AppRect(D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2));
@@ -1079,6 +1091,10 @@ void Dock::DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scal
             brush->SetColor(Ink());
         }
         DrawPinnedItem(scale, context, brush, item, fade, box);
+        if (item.further) {
+            DrawAppIndicator(now, animateLoading, context, dex, brush, i, item, centre, cell, fade);
+            continue;
+        }
         // a count in its window title ("(3) ...") as a red badge at the icon's corner.
         {
             int count = paintedAppSignals[i].titleCount;
@@ -1142,7 +1158,7 @@ bool Dock::DrawLoadingParts() {
         const float x = ItemX(i) + SlideOf(key);
         bool moving = false;
         partItem = int(i);
-        apps.DrawPart(AppRect(D2D1::RectF(x, 0, x + pitch, kHeight)), [&](ID2D1DeviceContext* context) { DrawDexOverflow(now, moving, scale, context); });
+        apps.DrawPart(AppRect(D2D1::RectF(x, 0, x + ItemWidth(i), kHeight)), [&](ID2D1DeviceContext* context) { DrawDexOverflow(now, moving, scale, context); });
         partItem = -1;
         if (!moving) return false;
     }
@@ -1551,7 +1567,7 @@ int Dock::HitItem(int x) const {
     if (!style::DexLowerBar() && desktopsButton && dip >= desktopsX && dip < desktopsX + kSearchWidth) return kDesktopsSlot;
     for (size_t i = 0; i < items.size(); ++i) {
         float left = ItemX(i);
-        if (dip >= left && dip < left + pitch) return int(i);
+        if (dip >= left && dip < left + ItemWidth(i)) return int(i);
     }
     if (!hidden.empty() && dip >= moreX && dip < moreX + pitch) return kMoreSlot;
     return -1;
@@ -1748,9 +1764,9 @@ void Dock::PreviewHover() {
         return;
     }
     // The button in screen pixels: the apps pill's window and the item's column.
-    RECT button = AppColumn(ItemX(size_t(hover)), pitch);
+    RECT button = AppColumn(ItemX(size_t(hover)), ItemWidth(size_t(hover)));
     const Item& item = items[size_t(hover)];
-    previews.Enter(item.pin.key, item.pin.name, item.windows, button);
+    previews.Enter(PressKey(hover), item.pin.name, item.windows, button);
 }
 
 void Dock::ShowTip() {
@@ -1952,7 +1968,7 @@ RECT Dock::IconOnScreen(const Item& item) const {
     GetWindowRect(apps.Handle(), &box);
     float s = apps.Scale();
     for (size_t i = 0; i < items.size(); ++i) {
-        if (items[i].pin.key != item.pin.key) continue;
+        if (items[i].pin.key != item.pin.key || (items[i].width > 0 && items[i].windows != item.windows)) continue;
         // exactly where the icon is drawn (Paint): its centre is 20 down, not 22, and it may be grown by the
         // pointer or a press — the launch picture starts from that very picture, so it does not jump.
         const bool dex = style::DexLowerBar();
@@ -2011,8 +2027,8 @@ void Dock::ActivateItemWindow(auto& item) {
         if (previewsAtPress) return;
         auto at = std::find_if(items.begin(), items.end(), [&](const Item& shown) { return shown.pin.key == item.pin.key; });
         if (at != items.end()) {
-            RECT button = AppColumn(ItemX(size_t(at - items.begin())), pitch);
-            previews.ShowNow(item.pin.key, item.pin.name, item.windows, button);
+            RECT button = AppColumn(ItemX(size_t(at - items.begin())), ItemWidth(size_t(at - items.begin())));
+            previews.ShowNow(PressKey(int(at - items.begin())), item.pin.name, item.windows, button);
             return;
         }
     }
@@ -2756,6 +2772,7 @@ void Dock::LoadDockOptions(auto& settings) {
     MONITORINFO display{sizeof(display)};
     localWindowsOnly = settings["SecondaryDockOpenWindowsOnly"].Bool(false) && GetMonitorInfoW(Monitor(), &display) &&
                        !(display.dwFlags & MONITORINFOF_PRIMARY);
+    combine = std::clamp(int(settings["DockCombine"].Number(0)), 0, 2);
     clockMode = std::clamp(int(settings["DockClockMode"].Number(0)), 0, 2);
     spacing = float(std::clamp(int(settings["DockSpacing"].Number(12)), 0, 16));
     edgeGap = float(std::clamp(int(settings["DockEdgeGap"].Number(12)), 0, 40));

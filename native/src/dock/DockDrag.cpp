@@ -103,13 +103,18 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
     // Slot centres as they stand (not the sliding neighbours): the nearest one, and which half of it.
     float best = 1e9f;
     for (size_t i = 0; i < items.size(); ++i) {
-        float centre = ItemX(i) + pitch/2, distance = std::abs(x - centre);
+        // The windows of an app that stand side by side move as one.
+        size_t last = i;
+        while (last + 1 < items.size() && items[last + 1].further) ++last;
+        const float left = ItemX(i), right = ItemX(last) + ItemWidth(last), centre = (left + right) / 2;
+        const float distance = std::max(0.f, std::abs(x - centre) - (right - left) / 2);
         if (distance < best) {
             best = distance;
             drop.target = items[i].pin.key;
             drop.after = x >= centre;
             drop.pinned = items[i].pinned;
         }
+        i = last;
     }
     // Past the last pin with nothing running after it, or into an empty group: the group itself.
     if (pinnedCount == 0 && x < ItemX(0)) {
@@ -121,7 +126,8 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
 
 std::vector<std::pair<std::wstring, bool>> Dock::Arranged(const DockDrop& drop) const {
     std::vector<std::pair<std::wstring, bool>> order;
-    for (const auto& item : items) order.emplace_back(item.pin.key, item.pinned);
+    for (const auto& item : items)
+        if (!item.further) order.emplace_back(item.pin.key, item.pinned);
     if (!drop.inside) return order;
     auto find = [&](const std::wstring& key) {
         return std::find_if(order.begin(), order.end(), [&](const auto& entry) { return SameKey(entry.first, key); });
@@ -147,10 +153,14 @@ void Dock::PreviewDrop(const DockDrop& drop) {
     preview = drop;
     const size_t pins=std::count_if(order.begin(),order.end(),[](const auto& item){return item.second;});
     const float gap=style::DexLowerBar()?(pins>0&&pins<order.size()?dex::GroupGap:0):groupGap;
+    float along = appFirst;
     for (size_t slot = 0; slot < order.size(); ++slot) {
         for (size_t i = 0; i < items.size(); ++i) {
             if (!SameKey(items[i].pin.key, order[slot].first)) continue;
-            float target = appFirst + pitch * float(slot) + (order[slot].second ? 0 : gap) - ItemX(i);
+            const float from = along;
+            along += ItemWidth(i);
+            if (items[i].further) continue;
+            float target = from + (order[slot].second ? 0 : gap) - ItemX(i);
             auto found = slides.find(items[i].pin.key);
             if (found == slides.end()) {
                 Tween still;
@@ -198,7 +208,8 @@ void Dock::CommitPinDrop(bool& commit, std::wstring& key, auto& drop, auto& orde
     if (commit && !drop.inside && windowDrop && dropPlan.Valid()) PlaceApp(key, dropPlan, dropPartner);
     dropPlan = {};
     std::vector<std::wstring> visible;
-    for (const auto& item : items) visible.push_back(item.pin.key);
+    for (const auto& item : items)
+        if (!item.further) visible.push_back(item.pin.key);
     const Item* moving = nullptr;
     for (const auto& item : items)
         if (SameKey(item.pin.key, key)) moving = &item;

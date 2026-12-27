@@ -481,6 +481,9 @@ static void AddDockEdgeRows(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"보조 모니터에 열린 창만 표시", L"주 모니터가 아닌 작업표시줄에는 고정 앱을 빼고 그 모니터에 열린 창만 표시합니다",
                         "SecondaryDockOpenWindowsOnly", false));
     rows.push_back(PrefSlider(writer, L"작업표시줄 크기", "desktops", "DockScalePercent", 100, 60, 140, 5, L"%"));
+    rows.push_back(Chips(L"앱 이름 표시", {L"아이콘만", L"자리가 있으면", L"항상"}, 3,
+                         [writer] { return std::clamp(writer.prefs().Int("DockCombine", 0), 0, 2); }, [writer](int value) { writer.Set("DockCombine", value); }));
+    rows.back().detail = L"열린 창마다 버튼과 이름을 따로 표시합니다. 자리가 있으면을 고르면 좁아질 때 창이 많은 앱부터 하나로 묶습니다. 위쪽과 아래쪽 작업표시줄에만 적용됩니다";
     rows.push_back(Heading(L"작업표시줄 배치"));
     // dock spacing, alignment and the show-desktop strip.
     rows.push_back(PrefSlider(writer, L"작업표시줄 위·아래 여백", "desktops", "DockSpacing", 12, 0, 16, 1, L"px"));

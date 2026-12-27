@@ -76,6 +76,8 @@ public:
         std::vector<HWND> windows;
         bool pinned = true;
         unsigned long long started = 0;  // earliest process start of its windows
+        float width = 0;                 // of a button with a name (DockCombine); 0 for an icon alone
+        bool further = false;            // one more window of the app before it, which carries its badge and progress
     };
     const std::vector<Item>& Items() const { return items; }
     HWND AppsWindow() const { return apps.Handle(); }
@@ -286,6 +288,16 @@ private:
     bool StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     int HitItem(int x) const;
     float ItemX(size_t index) const;
+    float ItemWidth(size_t index) const { return index < items.size() && items[index].width > 0 ? items[index].width : pitch; }
+    // DockLabels.cpp: the windows of the apps side by side with their names.
+    int combine = 0;
+    std::vector<HWND> windowOrder;
+    size_t SeenAt(HWND window) const;
+    void SplitWindows(float room);
+    float RowWidth(size_t count) const;
+    std::wstring LabelOf(const Item& item) const;
+    void DrawLabel(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, const Item& item, float x, float fade, bool hot) const;
+    static void CheckLabels(auto& check, auto& pump, auto& dock);
     int HitStatus(int x) const;
     void ClickStatus(int part);
     void WatchCover(bool fullscreen);
@@ -418,6 +430,7 @@ private:
         bool alert;
         double progress;
         bool muted;
+        std::wstring label;
         bool operator==(const AppSignal&) const = default;
     };
     AppSignal ReadAppSignal(const Item& item) const;
