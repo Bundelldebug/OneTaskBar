@@ -276,7 +276,7 @@ void FeatureChecks::Plans(auto& check, auto& capture) {
     search.OpenResult(search.navigation.front());
     check(search.query == L"창 배치 복원 업무" && search.command.answer.find(L"업무") != std::wstring::npos && search.command.act == 1, "saving tells what was kept");
     capture(search.Handle(), L"search-layout");
-    for (const auto& [asked, type, name] : {std::tuple{L"음력 8월 15일", search::Command::Date, L"search-lunar"}, std::tuple{L"9:30 + 2시간 15분", search::Command::Date, L"search-moment"}, std::tuple{L"남은 용량", search::Command::State, L"search-room"}, std::tuple{L"base64 Hello", search::Command::Text, L"search-text"},
+    for (const auto& [asked, type, name] : {std::tuple{L"음력 8월 15일", search::Command::Date, L"search-lunar"}, std::tuple{L"9:30 + 2시간 15분", search::Command::Date, L"search-moment"}, std::tuple{L"남은 용량", search::Command::State, L"search-room"}, std::tuple{L"다음 공휴일", search::Command::Date, L"search-holiday"}, std::tuple{L"핑 localhost", search::Command::Ping, L"search-ping"}, std::tuple{L"base64 Hello", search::Command::Text, L"search-text"},
                                             std::tuple{L"1시간 뒤 음악 멈춤", search::Command::Power, L"search-quiet"}, std::tuple{L"무거운 앱", search::Command::Heavy, L"search-heavy"}}) {
         search.OpenWith(asked);
         check(search.command.type == type && !search.command.answer.empty(), "a new question has its answer");

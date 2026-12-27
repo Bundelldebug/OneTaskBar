@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Background.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/Pins.h"
@@ -99,12 +100,29 @@ bool Save(UINT state) {
     return done;
 }
 
+// One change of the taskbar at a time: the keeping goes on on a worker, the rest comes from the UI thread and the tray's.
+SRWLOCK turn = SRWLOCK_INIT;
+struct Turn {
+    Turn() { AcquireSRWLockExclusive(&turn); }
+    ~Turn() { ReleaseSRWLockExclusive(&turn); }
+    Turn(const Turn&) = delete;
+    Turn& operator=(const Turn&) = delete;
+};
+
 bool revealed = false;
-std::atomic<bool> heldOut{false};  // set by the tray's worker, read by Maintain on the UI thread
+std::atomic<bool> heldOut{false};  // set by the tray's worker
+
+// Within a turn. A taskbar given back meanwhile has no saved state and is left alone.
+void Keep() {
+    if (revealed || Saved() < 0) return;
+    if (!heldOut && !(BarState() & ABS_AUTOHIDE)) SetBarState(UINT(Saved()) | ABS_AUTOHIDE);
+    for (HWND window : Taskbars()) Mask(window);
+}
 
 }  // namespace
 
 void takeover::Take() {
+    const Turn mine;
     // Without a record of how it was, the taskbar is left alone.
     if (Saved() < 0) {
         UINT state = BarState();
@@ -119,14 +137,25 @@ void takeover::Take() {
         if (!saved) return;
     }
     revealed = false;
-    Maintain();
+    Keep();
     Log("takeover", "taken, was " + std::to_string(Saved()));
 }
 
 void takeover::Maintain() {
-    if (revealed || Saved() < 0) return;
-    if (!heldOut && !(BarState() & ABS_AUTOHIDE)) SetBarState(UINT(Saved()) | ABS_AUTOHIDE);
-    for (HWND window : Taskbars()) Mask(window);
+    // Explorer answers these, and a busy one takes its time.
+    background::Run("Takeover.Maintain", [] {
+        const Turn mine;
+        Keep();
+    });
+}
+
+void takeover::StartKeeping() {
+    background::Run("Takeover.Keep", [] {
+        while (background::Pause(1500)) {
+            const Turn mine;
+            Keep();
+        }
+    });
 }
 
 void takeover::MaskWindow(HWND window) {
@@ -138,6 +167,7 @@ void takeover::UnmaskWindow(HWND window) { Unmask(window); }
 void takeover::Hide(HWND window) { Mask(window); }
 
 void takeover::Restore() {
+    const Turn mine;
     // The overflow may have been left transparent by a tray panel.
     for (const wchar_t* name : {L"TopLevelWindowForOverflowXamlIsland", L"NotifyIconOverflowWindow"})
         if (HWND overflow = FindWindowW(name, nullptr)) Unmask(overflow);
@@ -157,17 +187,19 @@ bool takeover::AutoHide() {
 }
 
 void takeover::SetAutoHide(bool value) {
+    const Turn mine;
     int saved = Saved();
     if (saved < 0) return;
     Save(value ? UINT(saved) | ABS_AUTOHIDE : UINT(saved) & ~UINT(ABS_AUTOHIDE));
-    Maintain();
+    Keep();
 }
 
 void takeover::Reveal(bool show) {
+    const Turn mine;
     if (Saved() < 0) return;
     revealed = show;
     if (!show) {
-        Maintain();
+        Keep();
         return;
     }
     // Leave auto-hide intact during fallback so maximized windows keep their bounds.
@@ -175,6 +207,7 @@ void takeover::Reveal(bool show) {
 }
 
 void takeover::HoldOut(bool on) {
+    const Turn mine;
     static UINT before = 0;
     static bool taken = false;
     if (on) {

@@ -3,7 +3,7 @@
 
 use crate::dates::{self, Day};
 use crate::ffi::{say, string, OtbText};
-use crate::{chance, heavy, layouts, lunar, moments, money, ports, power_plan, qr, room, sites, texts, wifi_share};
+use crate::{chance, close_app, heavy, holidays, layouts, lunar, moments, money, ping, ports, power_plan, qr, room, sites, texts, wifi_share};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
@@ -44,6 +44,10 @@ pub enum Kind {
     Heavy,
     /// Something about this PC, to read.
     State,
+    /// An app to close; its program in `copy`.
+    Close,
+    /// How fast a host answers; a conversion while that is awaited.
+    Ping,
 }
 
 /// What Enter does and the card shows. `copy` is what is copied (the reminder's title, the QR code's text).
@@ -548,7 +552,6 @@ fn qr_code(query: &str) -> Option<Answer> {
     Some(Answer { kind: Kind::Qr, copy: text.into(), words: text.into(), ..Default::default() })
 }
 
-/// What this PC does at once (files::Task). Only the whole question: "lock" yes, "lock screen settings" no.
 /// The network as a code to scan, or why there is none.
 fn network(text: &str, lang: i32) -> Option<Answer> {
     if !wifi_share::asked(text) {
@@ -562,6 +565,7 @@ fn network(text: &str, lang: i32) -> Option<Answer> {
     })
 }
 
+/// What this PC does at once (files::Task). Only the whole question: "lock" yes, "lock screen settings" no.
 fn pc_task(text: &str, lang: i32) -> Option<Answer> {
     const SAID: [(&str, [&str; 4]); 9] = [
         ("잠금|pc 잠금|화면 잠금|잠그기|lock|lock pc|ロック|锁定", ["PC 잠그기", "Lock this PC", "この PC をロック", "锁定此电脑"]),
@@ -609,6 +613,9 @@ fn later(text: &str, query: &str, lang: i32) -> Option<Answer> {
     if let Some((words, conversion)) = heavy::answer(text, lang) {
         return Some(Answer { kind: Kind::Heavy, conversion, words, ..Default::default() });
     }
+    if let Some((words, copy)) = close_app::answer(text, lang) {
+        return Some(Answer { kind: Kind::Close, words, copy, ..Default::default() });
+    }
     let words = chance::draw(text, tidy(query), lang)?;
     Some(Answer { kind: Kind::Chance, copy: words.clone(), words, ..Default::default() })
 }
@@ -627,6 +634,8 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
         .or_else(|| network(text, lang))
         .or_else(|| room::answer(text, lang).map(|words| Answer { kind: Kind::State, copy: words.clone(), words, ..Default::default() }))
         .or_else(|| moments::answer(text, lang, length, spoken).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
+        .or_else(|| ping::answer(text, lang).map(|(words, conversion)| Answer { kind: Kind::Ping, conversion, copy: words.clone(), words, ..Default::default() }))
+        .or_else(|| holidays::answer(text, today, lang).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
         .or_else(|| later(text, query, lang))
         .or_else(|| session(text, lang))
         .or_else(|| reminder(query, today))
@@ -645,12 +654,13 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
 }
 
 /// Shown while nothing is typed, in the four languages.
-pub const EXAMPLES: [[&str; 4]; 22] = [
+pub const EXAMPLES: [[&str; 4]; 23] = [
     ["도쿄 시간", "time in tokyo", "東京 時間", "东京 时间"],
     ["30평", "100 km/h", "100 km/h", "100 km/h"],
     ["타이머 10분", "timer 10 min", "timer 10 min", "timer 10 min"],
     ["30분 뒤 종료", "shut down in 30 min", "シャットダウン 23:30", "关机 23:30"],
     ["1시간 뒤 음악 멈춤", "stop music in 1 hour", "音楽を停止 23:30", "停止音乐 23:30"],
+    ["다음 공휴일", "next korean holiday", "韓国の祝日", "韩国节假日"],
     ["무거운 앱", "heavy apps", "重いアプリ", "内存占用"],
     ["음력 8월 15일", "lunar 8/15", "旧暦 8月15日", "农历 8月15日"],
     ["글자 수 안녕하세요", "character count hello", "文字数 こんにちは", "字数 你好"],
@@ -729,6 +739,37 @@ mod tests {
     fn ask(query: &str) -> Answer {
         crate::money::otb_money_probe();
         answer(query, Day { year: 2026, month: 12, day: 25 }, 0)
+    }
+
+    /// Pieces of real questions put together at random: a panic in here would take the whole app with it.
+    #[test]
+    fn nothing_breaks_it() {
+        let odd = ["", " ", "0", "1", "-1", "9:30", "24:00", "00", "99999999999999999999", "1e308", "0.0000001", "2027-02-30", "2월 30일", "13월 1일", "12월 31일", "윤6월 1일", "+", "-", "*", "/", "^", "%", "(", ")", "~", ":", ",", ".", "=", "의", "부터", "까지", "뒤", "전", "분", "시간", "초", "일", "년", "개월", "시", "반", "오후", "pm", "to", "k", "é", "İ", "ß", "😀", "\u{301}", "\u{0}", "%E", "%ED%95", "#12", "#ffffff", "rgb(", "==", "닫기", "chrome", "공휴일", "연휴"];
+        let pieces: Vec<&str> = EXAMPLES.iter().flatten().flat_map(|text| std::iter::once(*text).chain(text.split(' '))).chain(odd).collect();
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 16) as usize % below
+        };
+        let mut rounds = 0;
+        let began = std::time::Instant::now();
+        while rounds < 200_000 && began.elapsed().as_secs() < 8 {
+            let mut query = String::new();
+            for _ in 0..1 + next(5) {
+                query += pieces[next(pieces.len())];
+                if next(3) > 0 {
+                    query.push(' ');
+                }
+            }
+            let lang = next(4) as i32;
+            if std::panic::catch_unwind(|| answer(&query, Day { year: 2026, month: 12, day: 31 }, lang)).is_err() {
+                panic!("{query:?} in {lang}");
+            }
+            rounds += 1;
+        }
+        println!("{rounds} questions");
     }
 
     #[test]

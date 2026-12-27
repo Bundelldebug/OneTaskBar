@@ -37,7 +37,7 @@ fn icu() -> Option<&'static Icu> {
         .as_ref()
 }
 
-struct Calendar(&'static Icu, *mut c_void);
+pub struct Calendar(&'static Icu, *mut c_void);
 
 impl Drop for Calendar {
     fn drop(&mut self) {
@@ -46,14 +46,14 @@ impl Drop for Calendar {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Lunar {
-    month: u32,
-    day: u32,
-    again: bool, // the leap month, which repeats the one before
+pub struct Lunar {
+    pub month: u32,
+    pub day: u32,
+    pub again: bool, // the leap month, which repeats the one before
 }
 
 impl Calendar {
-    fn new(lang: i32) -> Option<Calendar> {
+    pub fn new(lang: i32) -> Option<Calendar> {
         let icu = icu()?;
         let locale: &[u8] = if lang == 3 { b"zh_CN@calendar=chinese\0" } else { b"ko_KR@calendar=dangi\0" };
         let mut status = 0;
@@ -73,7 +73,7 @@ impl Calendar {
     }
 
     /// The first day from `from` on with this lunar date, within `most` days.
-    fn find(&self, wanted: Lunar, from: i64, most: i64) -> Option<i64> {
+    pub fn find(&self, wanted: Lunar, from: i64, most: i64) -> Option<i64> {
         let mut day = from;
         while day < from + most {
             let now = self.of(day)?;

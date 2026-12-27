@@ -171,7 +171,7 @@ void SearchPanel::Rebuild() {
     bool changed = trimmed != query;
     query = trimmed;
     command = search::ParseCommand(query);
-    if ((command.type == search::Command::Money || command.type == search::Command::Heavy) && command.unit) SetTimer(surface.Handle(), kMoneyTimer, 150, nullptr);
+    if ((command.type == search::Command::Money || command.type == search::Command::Heavy || command.type == search::Command::Ping) && command.unit) SetTimer(surface.Handle(), kMoneyTimer, 150, nullptr);
     else KillTimer(surface.Handle(), kMoneyTimer);
     qr.assign(command.type == search::Command::Qr ? 64 * 64 : 0, 0);
     qrSide = qr.empty() ? 0 : otb_qr_make(command.copy.data(), command.copy.size(), qr.data(), qr.size());
@@ -545,6 +545,8 @@ const wchar_t* SearchPanel::AnswerTitle() const {
     case Command::Text: return L"글 변환";
     case Command::Heavy: return L"많이 쓰는 앱";
     case Command::State: return L"이 PC";
+    case Command::Close: return L"앱 닫기";
+    case Command::Ping: return L"응답 시간";
     case Command::Layout: return command.act ? L"창 배치 복원" : L"창 배치 저장";
     default: return L"집중";
     }
@@ -563,6 +565,7 @@ const wchar_t* SearchPanel::AnswerHint() const {
     case Command::Snippet:
         return command.act == Command::CopySnippet ? L"Enter: 복사" : command.act == Command::RemoveSnippet ? L"Enter: 삭제" : command.act == Command::ListSnippets ? L"" : L"Enter: 저장";
     case Command::Heavy: return L"Enter: 작업 관리자";
+    case Command::Close: return L"Enter: 닫기";
     case Command::Money: return command.value > 0 ? L"Enter: 결과 복사" : L"";
     case Command::Layout: return command.act ? L"Enter: 복원" : L"Enter: 저장";
     default: return L"Enter: 결과 복사";
@@ -629,7 +632,7 @@ void SearchPanel::DrawEditChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F&
         return;
     }
     static const char* const tasks[] = {"lock", "moon", "power", "folder", "close", "smart-select", "dock-theme", "pin", "screenshot"};
-    const char* glyph = command.type == search::Command::Power ? (command.act == 5 ? "pause" : "power") : command.type == search::Command::Text ? "edit" : command.type == search::Command::Heavy || command.type == search::Command::State ? "task-manager" : command.type == search::Command::Web ? "internet" : command.type == search::Command::Chance ? "shuffle" : command.type == search::Command::Money ? "repeat" : command.type == search::Command::Snippet ? "clipboard" : command.type == search::Command::Layout ? "window" : command.type == search::Command::Pc ? tasks[command.task] : command.type == search::Command::Date ? "calendar" : command.type == search::Command::Reminder ? "notification" : command.type == search::Command::Password ? "lock" : command.type == search::Command::Address || command.type == search::Command::Port ? "network" : command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
+    const char* glyph = command.type == search::Command::Power ? (command.act == 5 ? "pause" : "power") : command.type == search::Command::Text ? "edit" : command.type == search::Command::Heavy || command.type == search::Command::State ? "task-manager" : command.type == search::Command::Close ? "close" : command.type == search::Command::Web ? "internet" : command.type == search::Command::Chance ? "shuffle" : command.type == search::Command::Money ? "repeat" : command.type == search::Command::Snippet ? "clipboard" : command.type == search::Command::Layout ? "window" : command.type == search::Command::Pc ? tasks[command.task] : command.type == search::Command::Date ? "calendar" : command.type == search::Command::Reminder ? "notification" : command.type == search::Command::Password ? "lock" : command.type == search::Command::Address || command.type == search::Command::Port || command.type == search::Command::Ping ? "network" : command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
     const auto center = D2D1::Point2F(bounds.left + 26, (bounds.top + bounds.bottom) / 2);
     if (command.type == search::Command::Colour) {
         Com<ID2D1SolidColorBrush> swatch;
@@ -922,8 +925,10 @@ void SearchPanel::OpenResult(int id) {
         } else if (chosen.type == search::Command::Qr) {
             Launch([text = chosen.copy] { otb_qr_copy(text.data(), text.size()); }, query);
         } else if (chosen.type == search::Command::Date || chosen.type == search::Command::Colour || chosen.type == search::Command::Address ||
-                   chosen.type == search::Command::Chance || chosen.type == search::Command::Port || chosen.type == search::Command::Text || chosen.type == search::Command::State) {
+                   chosen.type == search::Command::Chance || chosen.type == search::Command::Port || chosen.type == search::Command::Text || chosen.type == search::Command::State || chosen.type == search::Command::Ping) {
             Launch([text = chosen.copy] { shell::CopyText(text); }, query);
+        } else if (chosen.type == search::Command::Close) {
+            Launch([path = chosen.copy] { otb_close_app(path.data(), path.size()); }, query);
         } else if (chosen.type == search::Command::Heavy) {
             Launch([] { shell::Open(L"taskmgr.exe"); }, query);
         } else if (chosen.type == search::Command::Password) {

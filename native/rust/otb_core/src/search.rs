@@ -588,6 +588,14 @@ fn contains_ascii_word(haystack: &[u8], pattern: &[u8]) -> bool {
     false
 }
 
+/// The other names of a program, each after a space.
+pub fn said_otherwise(name: &str, file: &str) -> String {
+    let (name, file): (Vec<u16>, Vec<u16>) = (name.encode_utf16().collect(), file.encode_utf16().collect());
+    let mut out = [0u16; 512];
+    let length = unsafe { otb_search_aliases(name.as_ptr(), name.len(), file.as_ptr(), file.len(), out.as_mut_ptr(), out.len()) };
+    String::from_utf16_lossy(&out[..length.min(out.len())])
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn otb_search_aliases(
     name: *const u16,

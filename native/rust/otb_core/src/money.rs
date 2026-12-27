@@ -211,7 +211,7 @@ pub fn answer(text: &str, lang: i32) -> Option<Reply> {
 /// The rates are still on their way: ask again a little later.
 #[no_mangle]
 pub extern "C" fn otb_money_loading() -> bool {
-    kept().loading || crate::heavy::loading()
+    kept().loading || crate::heavy::loading() || crate::ping::loading()
 }
 
 /// For the checks: these rates instead of the ones on the internet.

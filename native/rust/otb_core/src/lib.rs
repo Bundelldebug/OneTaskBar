@@ -1,5 +1,6 @@
 pub mod ai_scan;
 pub mod json;
+pub mod ping;
 pub mod pixels;
 pub mod search;
 
@@ -15,6 +16,7 @@ pub mod breaks;
 pub mod chance;
 pub mod clip;
 pub mod clicks;
+pub mod close_app;
 pub mod corners;
 pub mod darker;
 pub mod dates;
@@ -27,6 +29,7 @@ pub mod files;
 pub mod find_mouse;
 pub mod grid;
 pub mod heavy;
+pub mod holidays;
 pub mod jump_list;
 pub mod keys_shown;
 pub mod layouts;

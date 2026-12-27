@@ -32,6 +32,7 @@ AppControl::AppControl(bool replace) : replace(replace) {
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     takeover::StartGuard();
     takeover::Take();
+    takeover::StartKeeping();
     SetTimer(window, kKeepTimer, 1500, nullptr);
     keys.reset(new StartKey(window, kKeyMessage));
 }
@@ -99,7 +100,6 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
         return 0;
     case WM_TIMER:
         if (wParam == kKeepTimer) {
-            takeover::Maintain();
             if (maintainWidgets) maintainWidgets();
             if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
                 admin::EnsureRunning();

@@ -338,7 +338,12 @@ void EnsureRunning() {
     ULONGLONG now = GetTickCount64();
     if (started && now - started < 30000) return;
     started = now;
-    if (!logon::Start(kTask)) Log("admin", "helper did not start");
+    // The task scheduler may take its time.
+    background::Run("AdminSupport.EnsureRunning", [] {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if (!logon::Start(kTask)) Log("admin", "helper did not start");
+        if (SUCCEEDED(com)) CoUninitialize();
+    });
 }
 
 void Quit() {

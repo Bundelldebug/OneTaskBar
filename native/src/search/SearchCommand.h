@@ -21,15 +21,17 @@ namespace otb::search {
 //   web:    "유튜브 고양이", "지도 강남역", "번역 hello"
 //   chance: "주사위", "동전", "뽑기 치킨, 피자", "랜덤 1-100", "로또"
 //   layout: "창 배치 저장", "창 배치 복원 업무"
+//   close:  "크롬 닫기"
+//   ping:   "핑 google.com"
 //   focus:  "집중", "집중 25", "focus 50"
 struct Command {
-    enum Type { None, Sum, Timer, Focus, Pc, Date, Reminder, Colour, Password, Address, Qr, Power, Web, Chance, Money, Layout, Snippet, Port, Text, Heavy, State };
+    enum Type { None, Sum, Timer, Focus, Pc, Date, Reminder, Colour, Password, Address, Qr, Power, Web, Chance, Money, Layout, Snippet, Port, Text, Heavy, State, Close, Ping };
     enum Task { Lock, Sleep, ScreenOff, RecycleBin, EmptyBin, PickText, PickColour, PickPiece, PickSize };
     enum SnippetAct { CopySnippet, AddSnippet, AddCopied, RemoveSnippet, ListSnippets };
     int act = 0;          // Power: what to do after `seconds` (none: call it off); Layout: 0 save, 1 restore; Snippet: a SnippetAct
     Type type = None;
     double value = 0;     // Sum: the result
-    bool unit = false;    // Sum: a conversion; Money: the rates are on their way; Heavy: being measured
+    bool unit = false;    // Sum: a conversion; Money: the rates are on their way; Heavy and Ping: being measured
     Task task = Lock;     // Pc: what to do
     double seconds = 0;   // Timer / Focus: the length
     int colour = -1;      // Colour: 0xRRGGBB

@@ -12,7 +12,10 @@ namespace takeover {
 // Saves the taskbar's state (unless a saved one is waiting, after a crash) and hides it.
 void Take();
 // Hides it again if Explorer brought it back (after a restart of Explorer or a settings change).
+// On a worker: Explorer may be slow to answer.
 void Maintain();
+// The same again and again until the app closes.
+void StartKeeping();
 // The same mask on another of Explorer's windows (the tray overflow), only while the taskbar is taken; and undone.
 void MaskWindow(HWND window);
 void UnmaskWindow(HWND window);
