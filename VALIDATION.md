@@ -7,6 +7,7 @@ E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524E74945C8C636F1E95. Private report
 - Settings pages looked at in light mode, one in dark mode. New checks: every icon exists; drawing only the running bar leaves the rest of the dock unchanged on the screen; the attention glow rests after ten seconds.
 - Processor, media playing, panels closed, 30 s, by cycles: A1C6 3.66 %, A1C7 before the dock changes 3.71 %, A1C7 3.75 % of one core, 36 pictures a second, 202 MiB private. No gain in this case. By ticks the same runs read 1.0 to 7.0 %. The savings for an asking or answering app were not measured.
 - Two earlier profile runs failed because the copied program had another name than the tool looks for; the app had not stopped.
+- Before publishing, at rest without media, 30 s: 1.11 % of one core by cycles, no pictures drawn, 172 MiB private. Package of the same exe: setup and zip agree, 16 files, not signed, Defender found nothing; downloaded assets match.
 
 ## Native 10.0.0 A1C6 development, 2026-12-27
 

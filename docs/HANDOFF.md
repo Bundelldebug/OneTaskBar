@@ -1,8 +1,14 @@
 # Shared handoff
 
+## Native 10.0.0 A1C7 stable published, 2026-12-27
+
+Owner: publish A1C7 with everything since A1C4. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C7 (latest, unsigned) from 11a4ca6 (code 2d1f24e); the downloaded assets match the checksums. The same exe is installed here, SHA256 E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524E74945C8C636F1E95. Package `dist/native-A1C7-20261227-stable`: 16 files, Defender found nothing. `main` and the READMEs were not updated.
+- Not run: a real install or update from the setup.
+- Next: no task pending.
+
 ## Improvement loop, resumed 2026-12-27
 
-Owner, 2026-12-27: after A1C3 run the endless loop again. Same rules as below (four points a version; new features in Rust count 1, improvements 0.5, a debugging and optimization pass 1 and at most every second version). It ended with A1C7. Only A1C3 was cleared for publication: later versions are committed, installed on this PC and recorded here, not pushed.
+Owner, 2026-12-27: after A1C3 run the endless loop again. Same rules as below (four points a version; new features in Rust count 1, improvements 0.5, a debugging and optimization pass 1 and at most every second version). It ended with A1C7. A1C4 to A1C6 were local only; A1C7, which carries them, is published.
 
 ### 10.0.0 A1C4 (4 features, no debugging pass), 2026-12-27
 Commit ecd7fa6, installed SHA256 C0344F1B5D76959823B22E14FB6E3F9D3BE9C5B3CD9921405A4ADCF1944C042B (`.qa-data/loop-a1c4/applied`).
@@ -40,7 +46,7 @@ Commit 2d1f24e, installed SHA256 E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524
 - Next idea if the processor is to go down further: while music plays the interface thread takes about 3 % of one core, mostly handing the wave's pictures to the compositor.
 - Not tried for real: an app that asks for attention, displays off, the settings window in other languages or with a mouse.
 
-**The loop has ended with A1C7.** No next version is planned. A1C4 to A1C7 are neither pushed nor published; that waits for the owner.
+**The loop has ended with A1C7.** No next version is planned. A1C7 was then published, see above.
 
 ## Native 10.0.0 A1C3 stable published, 2026-12-27
 
