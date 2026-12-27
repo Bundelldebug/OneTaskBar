@@ -1,5 +1,8 @@
 # Shared handoff
 
+## A1E3 verification in progress, code 03f1e70
+Rust release 138 passed and 4 ignored. Session 31659 runs the native build and isolated features, rows, loc in .qa-data/loop-a1e3. Check build.log, checks.log and checks/matrix/*/summary.json. Inspect shot-marked.png, shot-redone.png and shot-fit.png before verified application. Then immediately start A1E4 with idle/music baselines. A1E2 installed.
+
 ## A1E2 applied, A1E3 started on c7794b7
 2026-12-27 23:32 KST. A1E2 code 853a871 installed SHA256 B94692C6B2B4871706A8D2F5C8B8EB85941BE9738309040ABC429BB434319EA4. Verified backup A1E1 in .qa-data/loop-a1e2/applied and responding app/guard 19840 and 50068. No push or publication.
 - .qa-data/loop-a1e2/checks passed 4/4 (features 95 and 100, rows, loc). Inspected features-95/clipboard-images.png and clipboard-pinned.png. Synthetic images only. Real third-party drops unverified. Compression depends on content and the 16 MiB limit remains.
