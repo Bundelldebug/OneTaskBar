@@ -39,7 +39,7 @@ private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar
 | Dividers between pins | Start11 | done, A1D3 |
 | Hide only while a window covers the bar | StartAllBack, Smooth | done, A1D2 (`cover.rs`) |
 | Layouts per set of monitors | Nexus Ultimate, DisplayFusion | done, A1D4 |
-| Bar settings per monitor (edge, size, hiding) | DisplayFusion | A1D8 supports per-display hide-when-covered, app names, clock format, Search and Task View. Edge, size and enabling auto-hide remain global. |
+| Bar settings per monitor (edge, size, hiding) | DisplayFusion | A1D8 supports per-display hide-when-covered, app names, clock format, Search and Task View. A1D9 adds seconds, Show Desktop and margins beside the bar and Start. Edge, size and enabling auto-hide remain global. |
 | First start: choose the look and the basics in a minute | Start11 | open |
 | A report the user can send after a fault, without private data | paid products in general | done, A1D3 (`report.rs`) |
 | Signed setup | all | needs the owner: a certificate has to be bought |

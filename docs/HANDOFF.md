@@ -1,5 +1,11 @@
 # Shared handoff
 
+## A1D9 on 0174fdd, 2026-12-27
+Code 071945d. Installed SHA256 FD55EDFAB91DBCF337943124D5A584237F465832E37FE8EC6C500042BF0D735C with backup, verified app and guard (.qa-data/loop-a1d9/applied). Local only.
+- display_options.rs, RustFeatures.h, Dock.cpp, DockAlignmentChecks.cpp, SettingsPages.cpp, SettingsNavigation.cpp, native README and four build IDs. Each display can override clock seconds, Show Desktop, side margins and Start gap. Search prefers global settings on ties and includes the display in the path. See [usage](../native/README.md).
+- .qa-data/loop-a1d9/rust.log: 134 passed, four ignored. Initial build B7D7B3D64EB96D9BE3D33A08CD1BABB522AC496F0EF8A49F2189386C6DAFED04 failed options-95 and options-100 because clock seconds opened the per-display setting before the global one (checks/matrix). Fixed search ranking. All 10 final/matrix runs passed including rows, clock, options, alignment and display parts. Reviewed settings-18-bottom.png under options-100. A1D8 rows crash not reproduced, cause still unknown. No physical second monitor tested.
+- A1E1 is next (A1C9 led to A1D1). Start immediately with the scheduled debugging and optimization pass, plus at least four improvements. Continue locally with no push or publication.
+
 ## A1D8 on 29e96ea, 2026-12-27
 Code 6d02788, installed D56E5FC5727B663AE255B57214CE1A1537B0830520D0662C8A0CC5E29A53D5FA. Backup and verified app and guard under .qa-data/loop-a1d8/applied. Local only.
 - display_options.rs, lib.rs, RustFeatures.h, Dock.cpp, DockAlignmentChecks.cpp, SettingsPages.cpp, SettingsWindow.cpp, LocNative.cpp, native README and four build IDs. Per-display overrides for labels, clock, Search, Task View and hide-when-covered plus reset. Global settings remain the fallback. See [usage](../native/README.md).
