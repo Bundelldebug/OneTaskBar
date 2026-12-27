@@ -8,7 +8,6 @@
 #include "ui/Fluid.h"
 #include "ui/FluidLook.h"
 #include "ui/DockLook.h"
-#include "ui/Readability.h"
 #include "ui/Style.h"
 #include "ui/TileOptics.h"
 
@@ -139,7 +138,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         // Before 9.5: PanelMaterial.Surface(true, modern: false), black at 30 %, no GlassLens; panels keep the window's
         // #38FFFFFF .7 border, the dock has none.
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
-        Flat(context, box, r, coloured ? tinted : deep ? Argb(224, 13, 16, 20) : D2D1::ColorF(0, 0, 0, readability::Film(level)), 1);
+        Flat(context, box, r, coloured ? tinted : deep ? Argb(224, 13, 16, 20) : Argb(77, 0, 0, 0), 1);
         if (!edge) return;
         Com<ID2D1SolidColorBrush> line;
         context->CreateSolidColorBrush(Argb(0x38, 255, 255, 255), line.Put());
@@ -148,7 +147,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         return;
     }
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(coloured ? tinted : deep ? Argb(224, 13, 16, 20) : D2D1::ColorF(18 / 255.f, 23 / 255.f, 32 / 255.f, readability::Film(level)), brush.Put());
+    context->CreateSolidColorBrush(coloured ? tinted : deep ? Argb(224, 13, 16, 20) : Argb(77, 18, 23, 32), brush.Put());
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());

@@ -55,12 +55,9 @@ int readability::At(HWND window, float scale) {
     return GetWindowRect(window, &box) ? For(box, scale) : 0;
 }
 
-int readability::For(const RECT& box, float scale) { return !style::Fluid() && style::Dark() ? 0 : Level(Around(box, scale)); }
-
-float readability::Film(int level) {
-    static constexpr float kShare[kSteps] = {.302f, .41f, .52f, .62f, .71f};
-    return kShare[std::clamp(level, 0, kSteps - 1)];
-}
+// Only the Fluid field has steps. The glass of 9.5 and before keeps its one film whatever is behind it: darker steps
+// over a bright window (A1C9) made Start and the quick settings look muddy, and the owner wants the glass as it was.
+int readability::For(const RECT& box, float scale) { return style::Fluid() ? Level(Around(box, scale)) : 0; }
 
 int readability::Level(double brightness) {
     // The light Fluid mode writes in dark ink: there a dark screen behind is what works against the words.

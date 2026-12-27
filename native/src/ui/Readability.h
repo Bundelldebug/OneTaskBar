@@ -11,12 +11,10 @@ namespace readability {
 double Around(const RECT& box, float scale);
 // Dark and mid backdrops need nothing; the tint deepens as the backdrop approaches white.
 int Level(double brightness);
-// The step for a panel at `box`; 0 in the dark colour mode, whose plates are all but solid already.
+// The step for a panel at `box`; 0 outside the Fluid UI.
 int For(const RECT& box, float scale);
 // The same for a popup already placed.
 int At(HWND window, float scale);
-// How much of the dark film such a step takes before the Fluid UI, whose field has its own: light words keep 4.5 : 1.
-float Film(int level);
 
 }  // namespace readability
 

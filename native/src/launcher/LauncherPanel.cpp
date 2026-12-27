@@ -259,8 +259,8 @@ void LauncherPanel::Place() {
 
 bool LauncherPanel::Read(bool fresh) {
     if (fresh) brightness = -1;
-    int level = style::Fluid() && PlainTint() ? -1 : 0;
-    if (style::Fluid() ? !PlainTint() : !style::Dark()) {
+    int level = PlainTint() ? -1 : 0;
+    if (style::Fluid() && !PlainTint()) {
         double now = readability::Around(panelScreen, surface.Scale());
         // Small changes are ignored (LiquidReadability.Hysteresis).
         if (now < 0 || (brightness >= 0 && std::abs(now - brightness) < .045)) return false;
@@ -800,7 +800,7 @@ void LauncherPanel::PlacePanelSurface(bool& reopening, const bool& noActivate, U
         admin::Front(surface.Handle());
     }
     if(reopening && elastic)CompanionResumed();
-    if (style::Fluid() || !style::Dark()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
+    if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
     LogOpening(began, stillFrom, drawFrom, showFrom);
 }
 
@@ -1803,7 +1803,7 @@ std::optional<bool> LauncherPanel::HandlePanelHover(UINT& message, WPARAM& wPara
             return true;
         }
         if (wParam != kReadTimer) return Extra(message, wParam, lParam, result);  // the panel's own timers
-        // The backdrop may have changed under an open panel.
+        // The backdrop may have changed under an open Fluid panel.
         if (!closing && fade < 0 && appear >= 1 && Read(false)) {
             AdvanceStatusMotion();
         }

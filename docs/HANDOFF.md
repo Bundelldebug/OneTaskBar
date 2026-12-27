@@ -4,6 +4,16 @@
 
 Owner, 2026-12-27: repeat development without end, with a new rule: compare with the well-known paid taskbars and keep improving until One TaskBar is complete enough to be sold. The points rule of the earlier loops no longer applies. Each version is committed, applied to this PC and recorded here; nothing is pushed or published until the owner says so. The comparison and the open gaps are in [COMPETITION.md](COMPETITION.md): take the top open row, finish it, record it, go on.
 
+**Rules, set anew by the owner on 2026-12-27 (they replace all earlier ones):**
+1. Every third version has a full debugging and optimization pass; it does not count as a feature or improvement. (A1D1, A1D4, A1D7 ...)
+2. Every version adds at least two improvements or new features, basically taken from the reference programs.
+3. The design language is not changed. Where a change is clearly needed (readability), an example is applied on the real PC, a screenshot shown to the owner and their OK waited for.
+4. Targets: 0.05 % of the processor (all cores, as Task Manager counts) and under 170 MB; as little battery and power as possible, for laptops.
+5. Optimization changes no use and no function; above all animations never get less smooth for it.
+6. New code in Rust; older code may be turned into Rust while optimizing, working exactly as before.
+
+After every version the owner gets a detailed report in Korean with screenshots.
+
 **Licence, 2026-12-27:** the owner decided that One TaskBar will not be sold and is under the GNU GPL 3.0 from now on (it was MIT up to A1C7, which stays noted in `THIRD_PARTY_NOTICES.txt`). "Good enough to be sold" remains the measure of quality. The owner also named [Smooth](https://github.com/fursonek/smooth) (GPL 3.0, Rust) as a reference; its code may be used now, with its authors' notice in `THIRD_PARTY_NOTICES.txt` and at the top of the file. Nothing was taken so far.
 
 ### 10.0.0 A1C8 (app names, folders on the bar), 2026-12-27
@@ -19,6 +29,7 @@ Commit bb3fbfd, installed SHA256 47ECF72008831BD3E94B1E3AECD639D9AE89355EE6C0F51
 - `launcher/LauncherKeys.cpp`: Tab, Enter and Space in every panel. `dock/DockKeys.cpp`: Win+T and Win+B put the keyboard on the dock. Over an administrator window these two stay Windows' own: the helper does not forward them.
 - `style::Contrast()`: black faces with white lines with a Windows contrast theme or `HighContrast`; the Fluid look falls back to 9.5 then.
 - Glass gets darker over a bright screen in every look (`readability::Film`); measured over a white window 6.7:1 and 5.0:1, was 4.9:1 and 3.7:1.
+- **Taken back the same day:** the darker glass over a bright screen. It made Start and the quick settings flat grey and the owner did not want it. A1C9 with only that put back is installed: SHA256 5D6D6B3B44759C39EB434CC04ABB59FCF0952855EF4D42265A73083AC8E9C8FB (`.qa-data/loop-a1d1/hot`); its quick settings have A1C8's colours.
 - Checks: all 111 probe runs and the three sessions passed (`.qa-data/loop-a1c9/full`). With media playing one run read 6.96 % of one core by cycles; repeated back to back A1C9 3.46 % and A1C8 4.01 %, about 205 MiB private each. The first reading is unexplained.
 - Not tried for real: Narrator, a Windows contrast theme, Win+T and Win+B on the keyboard.
 
