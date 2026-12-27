@@ -33,7 +33,7 @@ private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar
 | A window moved by dragging its preview, also to another screen | Smooth | done, A1D3 |
 | Previous, pause and next in a player's window preview | Smooth | done, A1D2 |
 | "Dentist tomorrow 3 pm" typed into the calendar makes an entry | Smooth | done, A1D4, in the search |
-| Pictures in the clipboard list, dragged out of it | Smooth | A1D6 adds opt-in bitmap history, preview, copy, paste and screen pinning. A1D7 adds text and image drag-out. A1E2 packs RGB losslessly, accepts 16-bit RGB555/565 and fits compressible 4K screenshots within the existing limit. Third-party targets unverified. |
+| Pictures in the clipboard list, dragged out of it | Smooth | A1D6 adds opt-in bitmap history, preview, copy, paste and screen pinning. A1D7 adds text and image drag-out. A1E2 packs RGB losslessly, accepts 16-bit RGB555/565 and fits compressible 4K screenshots within the existing limit. A1E4 adds combined search filters for pinned entries, images, text, links, hex colors and multiline text. Third-party targets unverified. |
 | An update that does not start is taken back by itself | Smooth | done, A1D4, by the setup |
 | More languages (16) | Smooth | open, after the rest: 4 now |
 | Dividers between pins | Start11 | done, A1D3 |
