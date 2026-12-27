@@ -1,5 +1,14 @@
 # Shared handoff
 
+## A1D6 on 1e09c9f, 2026-12-27
+
+Owner explicitly requested ongoing development and PC application. A1D5 applied with Apply-VerifiedNative.ps1, same hash as below, app and guard confirmed (.qa-data/loop-a1d5/applied). One active thread heartbeat. Do not start a second loop or run checks concurrently. No publication or push.
+
+- A1D6 code d2d8500. Rust clip_image.rs, clip.rs, pin.rs, lib.rs, core/RustFeatures.h, custom/ClipboardPanel.*, FeatureChecks.cpp, Dock.cpp, SettingsPages.cpp, LocNative.cpp, native README and four build identifiers. New ClipboardImages setting off by default. See [usage](../native/README.md). History holds up to 16 MiB of original RGB pixels plus thumbnails. The listener coalesces updates and respects both exclusion formats. Delayed paste checks the foreground app and clipboard sequence.
+- .qa-data/loop-a1d6/ contains rust.log (130 passed, 4 ignored) and features95 (passed, intermediate SHA256 3EE11C280C5D83B7E2256EC12198CA6144D32BFCF8796188CD06D39438A64BA9). Final Release SHA256 A056540EFF786CDFD71E1251018E63078CC04E3E4DA2DFE55AC1413E3338820A. Passed final95 features and settings/matrix loc-95, options-95, options-100. Earlier probe summaries show the pre-commit base. Visually verified final95/clipboard-images.png and clipboard-pinned.png. Applied to this PC with backup and verified path, hash and two processes (applied/installed.json).
+- Synthetic Windows bitmaps only. No global input, real clipboard history, third-party paste or physical mouse checks. No performance claims from these checks.
+- Next A1D7 requires a separate debugging and optimization pass including full Test-All and Measure-Work idle and music, plus at least four improvements. Continue [COMPETITION.md](COMPETITION.md) image drag-out for clipboard and screenshots. Keep personal images in memory, use synthetic data in checks. No design changes without approval.
+
 ## 10.0.0 A1D5, 2026-12-27, loop restarted by owner
 
 Base 022f873, code b22021f. The restart supersedes the stop below. Local Release build only, no install, push or publication. Installed state was not verified. Keep the pre-existing edits listed below untouched.
