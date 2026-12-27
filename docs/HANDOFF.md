@@ -1,5 +1,11 @@
 # Shared handoff
 
+## A1E1 applied, A1E2 started on 118eca0
+2026-12-27 23:27 KST. Code 63c807c. Installed SHA256 1C8AE2EEC7B82EE95317A19D4DB13E054A790BED5DCF4AAD905BC946DE88D7A2. Backup A1D9 verified in .qa-data/loop-a1e1/applied. App and guard 1412 and 21084 responding. No push or publication.
+- Fresh full run passed 111/111 plus Recovery, Panels, Runtime. All restored the installed pair. Inspected full/matrix/options-{95,100}/settings-18-bottom.png. No physical second-monitor test.
+- First after-idle command conflicted with its own log before launching. Corrected output paths. Both after-idle and after-music passed and restored. CPU time 0.0638% / 0.0416%, cycles 0.9683 / 1.4345% of one core, private 167.66 / 184.73 MiB, music 36.07 fps. Single samples, idle CPU and music memory still above targets.
+- Started A1E2 immediately. Work in clip_image.rs, clip.rs, RustFeatures.h, ClipboardPanel.cpp, FeatureChecks.cpp, README and four build identifiers. Check Rust results, build, run isolated features and inspect clipboard images, then apply and start A1E3. Next full maintenance A1E4.
+
 ## A1E1 under test, base 046d342, code 63c807c
 Started directly after A1D9. Baseline .qa-data/loop-a1e1/before-idle and before-music, A1D9 installed SHA256 below, both restored. 35.25 s on 16 logical processors. CPU time 0.0887% / 0.0831%, cycles 1.1798 / 1.6613% of one core, private 168.58 / 186.33 MiB, music 36.08 fps. 14 tray reads cost 343 Mcycles at idle.
 - A1E1 Release 1C8AE2EEC7B82EE95317A19D4DB13E054A790BED5DCF4AAD905BC946DE88D7A2. Rust 135 passed, 4 ignored. Added each monitor's hover magnification, running dots, notification badge and charging color in display_options.rs, RustFeatures.h, Dock.cpp, DockAlignmentChecks.cpp, SettingsPages.cpp, README and four build identifiers. PinnedTray.cpp, PinnedTrayRead.cpp, TrayChanges.h deduplicate name events and keep a stable batch during COM calls. Power.cpp avoids querying NVIDIA while a valid whole-system meter supplies the reading.
