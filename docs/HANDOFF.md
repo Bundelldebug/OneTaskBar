@@ -1,5 +1,9 @@
 # Shared handoff
 
+## A1E5 applied, A1E6 started on f31ae72
+2026-12-28 08:40 KST. Code b32e486. Installed SHA256 C1C9F4A74669DC91FE49DD0F304DF3F2005D7BF57D1F0260C6CA16E3FAEFA81F, A1E4 backup verified under .qa-data/loop-a1e5/applied. App and guard 8004 and 38916 responding. 10/10 checks passed. Inspected both checks/matrix/options-{95,100}/settings-18-bottom.png. Secondary physical monitor and mouse actions not exercised.
+A1E6 started immediately with clipboard keyboard navigation, pinning and offscreen thumbnail lifetime. Next full maintenance A1E7. No push or publication.
+
 ## A1E5 restarted by owner, base 9241978
 Owner explicitly restarted the loop after A1E4. Continue local improvements and verified PC application, no publication or push. Next full maintenance A1E7. Code b32e486 adds per-monitor middle click, wheel switching, wheel volume and Windows logo. Updated display_options.rs, RustFeatures.h, Dock.cpp, DockAlignmentChecks.cpp, DockInput.cpp, SettingsPages.cpp, README and four identifiers. Ctrl+wheel over Task View respects disabled switching.
 - Rust release 140 passed, 4 ignored. Session 18270 runs Build-Native then isolated loc, rows, dock-alignment, options, display-parts and dock-row-motion. Check .qa-data/loop-a1e5/build.log and checks.log, then checks/matrix/*/summary.json. Do not duplicate. Inspect options-95 and options-100 settings-18-bottom.png. A1E4 still installed. If verified use native/tools/Apply-VerifiedNative.ps1 -Report .qa-data/loop-a1e5/applied, verify both processes and SHA256. Update COMPETITION and handoff, then immediately start A1E6. Automation 816c036e-2fbe-426b-9d9a-c656c3fb8a3b is the fallback. Older stop entries below are historical.
