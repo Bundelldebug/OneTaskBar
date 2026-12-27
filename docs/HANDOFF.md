@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1E4 build and full verification in progress, base e692e4c, code f0eebf3
+- A1E3 installed SHA256 below. Fresh .qa-data/loop-a1e4/before-idle and before-music passed and restored app/guard. CPU time 0.0389% / 0.1053%, cycles 0.9824 / 1.5436% of one core, private 167.38 / 194.54 MiB, music 37.05 fps. Idle assistants used 203 Mcycles, including shared window enumeration.
+- AppWindows.cpp removes duplicate title length queries and process string copies, uses actual title length. ClipboardPanel.cpp bounds preview allocations, avoids splitting surrogate pairs and keeps surviving thumbnails during search. Rust clip_search.rs, clip.rs, lib.rs, RustFeatures.h, FeatureChecks.cpp, README and four identifiers add composable pin/image/text/link/color/multiline filters. Rust release 139 passed, 4 ignored.
+- Session 34146 runs Build-Native and Test-All. Check .qa-data/loop-a1e4/build.log and test-all.log. Do not duplicate. Check full/matrix summaries and all three session summaries, inspect features-95 and features-100 clipboard-filtered.png. Next measure after-idle and after-music, compare, verify hash and apply with backup, then start A1E5 immediately. No push or publication.
+
 ## A1E3 applied, A1E4 maintenance started on a9a0b6a
 2026-12-27 23:37 KST. A1E3 code 03f1e70 installed SHA256 CC521C73D3961741CA8883DF844104CF94B45CD7D13053D7D534F2449695F0D1. Backup A1E2 hash verified under .qa-data/loop-a1e3/applied. App and guard 12572 and 17816 responding before measurements. No push or publication.
 - .qa-data/loop-a1e3/checks passed 4/4 (features 95 and 100, rows, loc). Inspected features-95/shot-marked.png, shot-redone.png and shot-fit.png. Bottom stroke returns and remains after keyboard actions. Both UI versions produced identical redo PNG hashes. Tested by messages to the synthetic pin, no physical keyboard test.
