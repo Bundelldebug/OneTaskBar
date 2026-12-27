@@ -243,8 +243,12 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
         fixture.Set("RunningDots", Json::Of(false));
         fixture.Set("NotificationBadge", Json::Of(true));
         fixture.Set("DockChargingColor", Json::Of(false));
+        fixture.Set("DockMiddleClick", Json::Of(1.0));
+        fixture.Set("DockWheelWindows", Json::Of(true));
+        fixture.Set("DockWheelVolume", Json::Of(false));
+        fixture.Set("StartIconWindows", Json::Of(false));
         Json& profiles = fixture.MutableMember("DockPerDisplay");
-        profiles.Set(key, Json::Parse(R"({"DockSearchButton":2,"DockDesktopsButton":1,"DockHideCovered":1,"DockClockMode":3,"DockCombine":2,"Seconds":2,"ShowDesktopButton":1,"DockEdgeGap":1,"DockStartGap":11,"Hover":2,"RunningDots":1,"NotificationBadge":2,"DockChargingColor":1})"));
+        profiles.Set(key, Json::Parse(R"({"DockSearchButton":2,"DockDesktopsButton":1,"DockHideCovered":1,"DockClockMode":3,"DockCombine":2,"Seconds":2,"ShowDesktopButton":1,"DockEdgeGap":1,"DockStartGap":11,"Hover":2,"RunningDots":1,"NotificationBadge":2,"DockChargingColor":1,"DockMiddleClick":3,"DockWheelWindows":2,"DockWheelVolume":1,"StartIconWindows":1})"));
         profiles.Set("other", Json::Parse(R"({"DockClockMode":2,"DockCombine":3})"));
         check(L"Display preferences saved to fixture", data::Save(L"settings.json", fixture));
         dock.ApplySettings();
@@ -254,6 +258,8 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
               !dock.seconds && dock.desktopStrip && dock.edgeGap == 0 && dock.startGap == 40);
         check(L"This monitor can override hover, running dots, notification badge and charge color",
               !dock.hoverGrow && dock.runningDots && !dock.noticeBadge && dock.coloredCharging);
+        check(L"Local mouse actions and Start logo",
+              dock.middleClick == 2 && !dock.wheelWindows && dock.wheelVolume && dock.startLogo);
         profiles.Remove(key);
         check(L"Only this output reset", data::Save(L"settings.json", fixture));
         dock.ApplySettings();
@@ -263,6 +269,8 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
               dock.seconds && !dock.desktopStrip && dock.edgeGap == 13 && dock.startGap == 9);
         check(L"Reset restores global hover, running dots, notification badge and charge color",
               dock.hoverGrow && !dock.runningDots && dock.noticeBadge && !dock.coloredCharging);
+        check(L"Reset restores global mouse actions and Start logo",
+              dock.middleClick == 1 && dock.wheelWindows && !dock.wheelVolume && !dock.startLogo);
         check(L"Restore settings after display override", data::Save(L"settings.json", saved));
     }
 }

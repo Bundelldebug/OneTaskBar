@@ -493,6 +493,10 @@ static void AddDisplayOptions(const Writer& writer, std::vector<Block>& rows, co
     choice(L"실행 중인 앱 표시", "RunningDots", {L"켜기", L"끄기"});
     choice(L"알림 표시 점", "NotificationBadge", {L"켜기", L"끄기"});
     choice(L"상태 알약 충전 색상", "DockChargingColor", {L"켜기", L"끄기"});
+    choice(L"앱 목록 아이콘을 Windows 로고로", "StartIconWindows", {L"켜기", L"끄기"});
+    choice(L"앱 가운데 클릭", "DockMiddleClick", {L"새 창 열기", L"창 닫기", L"사용 안 함"});
+    choice(L"앱에서 휠로 창 전환", "DockWheelWindows", {L"켜기", L"끄기"});
+    choice(L"휠로 음량 조절", "DockWheelVolume", {L"켜기", L"끄기"});
     choice(L"창이 가릴 때만 숨기기", "DockHideCovered", {L"창이 가릴 때", L"항상 자동 숨기기"});
     group.children.back().detail = L"작업표시줄 자동 숨기기가 켜져 있을 때 적용됩니다";
     group.children.push_back(Buttons({L"이 화면 설정 초기화"}, [writer, key](int) {

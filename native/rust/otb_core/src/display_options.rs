@@ -49,6 +49,10 @@ pub struct DockOptions {
     running: i32,
     badge: i32,
     charge: i32,
+    middle: i32,
+    wheel_windows: i32,
+    wheel_volume: i32,
+    logo: i32,
 }
 
 // Position zero in both gap selectors inherits the global pixel value.
@@ -88,7 +92,37 @@ pub extern "C" fn otb_display_options(global: DockOptions, local: DockOptions) -
         running: flag(local.running, global.running),
         badge: flag(local.badge, global.badge),
         charge: flag(local.charge, global.charge),
+        middle: mode(local.middle, global.middle),
+        wheel_windows: flag(local.wheel_windows, global.wheel_windows),
+        wheel_volume: flag(local.wheel_volume, global.wheel_volume),
+        logo: flag(local.logo, global.logo),
     }
+}
+
+#[test]
+fn monitor_mouse_actions_and_logo() {
+    let global = DockOptions {
+        middle: 1,
+        wheel_windows: 1,
+        ..Default::default()
+    };
+    let local = DockOptions {
+        middle: 3,
+        wheel_windows: 2,
+        wheel_volume: 1,
+        logo: 1,
+        ..Default::default()
+    };
+    let result = otb_display_options(global, local);
+    assert_eq!((result.middle, result.wheel_windows, result.wheel_volume, result.logo), (2, 0, 1, 1));
+    let invalid = DockOptions {
+        middle: 4,
+        wheel_windows: -1,
+        wheel_volume: 3,
+        logo: 9,
+        ..Default::default()
+    };
+    assert_eq!(otb_display_options(global, invalid), global);
 }
 
 #[test]

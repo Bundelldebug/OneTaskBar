@@ -2948,6 +2948,9 @@ void Dock::LoadDockOptions(auto& settings) {
     startLogo = settings["StartIconWindows"].Bool(false);
     desktopStrip = settings["ShowDesktopButton"].Bool(false);
     coloredCharging = settings["DockChargingColor"].Bool(false);
+    middleClick = std::clamp(int(settings["DockMiddleClick"].Number(0)), 0, 2);
+    wheelWindows = settings["DockWheelWindows"].Bool(true);
+    wheelVolume = settings["DockWheelVolume"].Bool(true);
     if (settings.Has("DockPerDisplay")) {
         MONITORINFOEXW info{};
         info.cbSize = sizeof(info);
@@ -2960,10 +2963,11 @@ void Dock::LoadDockOptions(auto& settings) {
             };
             const auto options = otb_display_options(
                 {combine, clockMode, searchButton, desktopsButton, hideCovered, seconds, desktopStrip, int(edgeGap), int(startGap),
-                 hoverGrow, runningDots, noticeBadge, coloredCharging},
+                 hoverGrow, runningDots, noticeBadge, coloredCharging, middleClick, wheelWindows, wheelVolume, startLogo},
                 {read("DockCombine"), read("DockClockMode"), read("DockSearchButton"), read("DockDesktopsButton"), read("DockHideCovered"),
                  read("Seconds"), read("ShowDesktopButton"), read("DockEdgeGap", 11), read("DockStartGap", 11),
-                 read("Hover"), read("RunningDots"), read("NotificationBadge"), read("DockChargingColor")});
+                 read("Hover"), read("RunningDots"), read("NotificationBadge"), read("DockChargingColor"),
+                 read("DockMiddleClick"), read("DockWheelWindows"), read("DockWheelVolume"), read("StartIconWindows")});
             combine = options.combine;
             clockMode = options.clock;
             searchButton = options.search;
@@ -2977,6 +2981,10 @@ void Dock::LoadDockOptions(auto& settings) {
             runningDots = options.running;
             noticeBadge = options.badge;
             coloredCharging = options.charge;
+            middleClick = options.middle;
+            wheelWindows = options.wheelWindows;
+            wheelVolume = options.wheelVolume;
+            startLogo = options.logo;
         }
     }
     spacing = float(std::clamp(int(settings["DockSpacing"].Number(12)), 0, 16));
@@ -2996,9 +3004,6 @@ void Dock::LoadDockOptions(auto& settings) {
         if (extras.size() < 4 && ShortcutGlyph(key) && std::find(extras.begin(), extras.end(), key) == extras.end()) extras.push_back(key);
     }
     WatchMeters(OnBattery());
-    middleClick = std::clamp(int(settings["DockMiddleClick"].Number(0)), 0, 2);
-    wheelWindows = settings["DockWheelWindows"].Bool(true);
-    wheelVolume = settings["DockWheelVolume"].Bool(true);
     if (!master && replace) {
         const char* const keys[] = {"HotCornerTopLeft", "HotCornerTopRight", "HotCornerBottomLeft", "HotCornerBottomRight"};
         int corners[4];

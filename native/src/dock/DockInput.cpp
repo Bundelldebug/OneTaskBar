@@ -127,8 +127,11 @@ bool Dock::WheelOverApps(WPARAM w, LPARAM point) {
     if (!wheelWindows && !sound) return true;
     POINT at{GET_X_LPARAM(point), GET_Y_LPARAM(point)};
     ScreenToClient(apps.Handle(), &at);
-    const int index = HitItem(Along(MAKELPARAM(at.x, at.y))), notches = otb_wheel_notches(&appWheel, GET_WHEEL_DELTA_WPARAM(w));
-    if (!notches || (index != kDesktopsSlot && (index < 0 || index >= int(items.size())))) return true;
+    const int index = HitItem(Along(MAKELPARAM(at.x, at.y)));
+    if (index == kDesktopsSlot && !wheelWindows) return true;
+    if (index != kDesktopsSlot && (index < 0 || index >= int(items.size()))) return true;
+    const int notches = otb_wheel_notches(&appWheel, GET_WHEEL_DELTA_WPARAM(w));
+    if (!notches) return true;
     if (sound && index != kDesktopsSlot) {
         const Item& item = items[size_t(index)];
         const std::wstring program = ProgramOf(item), &shown = item.pin.name;

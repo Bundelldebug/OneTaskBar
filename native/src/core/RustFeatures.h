@@ -139,6 +139,7 @@ struct DockOptions {
     int32_t combine, clock, search, desktops, covered;
     int32_t seconds, strip, edgeGap, startGap;
     int32_t hover, running, badge, charge;
+    int32_t middle, wheelWindows, wheelVolume, logo;
 };
 OtbText otb_display_key(const wchar_t* name, size_t len);
 DockOptions otb_display_options(DockOptions global, DockOptions local);
