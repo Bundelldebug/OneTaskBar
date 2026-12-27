@@ -1,6 +1,15 @@
 # Shared handoff
 
-## For the next agent (2026-12-27): the improvement loop has ended
+## 10.0.0 A1D5, 2026-12-27, loop restarted by owner
+
+Base 022f873, code b22021f. The restart supersedes the stop below. Local Release build only, no install, push or publication. Installed state was not verified. Keep the pre-existing edits listed below untouched.
+
+- Rust ink.rs, pin.rs, clip.rs and lib.rs add pen, highlighter, rectangle, undo and original-size copy. Gestures in [native README](../native/README.md). FeatureChecks.cpp exercises the pin on a synthetic picture. Build identifiers updated in the four build files.
+- SHA256 7E49EDB0F9CEBC2F68445CD6CD523546E6113E038CD225C9EDF9728BA42E84B0. Built before committing, so the UI 95 features probe records the base. Passed, visually checked shot-shelf.png and shot-marked.png in .qa-data/loop-a1d5/features95. Rust first run had three failures (ping, ports, single) in the sandbox, then 129 passed and four ignored on the host after the drag cache and export changes. See rust.log and rust-host.log in .qa-data/loop-a1d5.
+- No global input or real clipboard write. Real capture, mouse modifiers, paste into another program, full suite and runtime measurements remain unverified.
+- Next A1D6 candidate from [COMPETITION.md](COMPETITION.md) is image history and dragging images out. Start with ClipboardPanel.cpp's worker, honor private formats and bound memory. A1D7 includes the debugging and optimization pass.
+
+## Historical handoff at A1D4 (2026-12-27)
 
 The owner ended the loop with A1D4 and gives further work to another agent. **Nothing is pending and no next version is planned; wait for the owner's request.** Write to them in Korean.
 
