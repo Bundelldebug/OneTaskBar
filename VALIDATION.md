@@ -1,5 +1,15 @@
 # Validation
 
+## Native 10.0.0 A1C3, 2026-12-27
+
+5313023AC0FE4C5BE5CDCD1F3990DB8C38A4CA179F7C42952CCD8FF0F0CFED65 (source 535cd7b). Private reports in `.qa-data/a1c3`.
+- `cargo test` 88 pass, 2 ignored. Full matrix `r1`: 111 of 111 runs exit 0 (11 plain modes, 50 modes in UI 95 and 100).
+- `Test-SingleInstance.ps1` on the installed app: eight starts at once while it runs, while it closes and from nothing; one app and one guard each time. The start that is refused by rights (an app running as administrator) was reproduced in a Rust test with a name this user may not open, not with a real elevated app.
+- Processor, panels closed, playing sample and an AI answer's bar, 30 s, the UI thread's own cycles in the `[loop]` lines: about 1.42 s before, 1.11 s with fewer pictures, 0.93 s with both decorations in the same pictures (-34 %). Windows' sampled per-thread figure for the whole process jumped between 6.9 and 3.8 % of one core on the same earlier build and read 0.8 and 1.1 % after; it is too coarse to state the gain. Private bytes about 203 MiB before and after.
+- The installed app right after a restart, an AI answer's bar moving, no media: 3.8 % of one core (0.24 % of 16), private 178 MiB; packaging ran at the same time.
+- Sessions on the same exe, installed app put back each time: Panels full (55 pictures), Panels stress, Recovery: passed. No stall line. Package `dist/native-A1C3-20261227-stable`: 16 files, not signed, Defender found nothing.
+- Not run: displays really going off (the pause was checked with a made-up state), an elevated app beside a normal start, a real Galaxy Book, a real install or update from the setup, a second monitor.
+
 ## Native 10.0.0 A1C2 development, 2026-12-27
 
 2DA0D18BB35B7440E8F5CC5B2CEE3477D762A4320491510ABCA6C597B1C669D9 (source c1e5374). Private reports in `.qa-data/a1c2`.
