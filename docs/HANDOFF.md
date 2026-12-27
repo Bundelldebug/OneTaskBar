@@ -53,6 +53,15 @@ Commit ed16f9e, installed SHA256 42885858B86677E65CC67E0C0CFA9097F126A2F9359EF0E
 - Checks: 111 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d2/full`). With media 1.32 % of one core by cycles, 195 MiB private.
 - Not tried for real: a real player's keys, other apps' windows over the dock in daily use, a second monitor.
 
+### 10.0.0 A1D3 (dividers, recently closed, windows by their preview, problem report), 2026-12-27
+Commit 5c55c06, installed SHA256 FA11F827A56FCFE625802FEF1B164CF1991BDB4EDFD9542DA8EA51393BEFF103 (`.qa-data/loop-a1d3/applied`).
+- `Place::Divider` (`place:s:<n>` among the pins): added from an app's menu, 17 wide, passed over by the keyboard and Win+number.
+- `closed.rs`, `Dock::NoteClosed`: closed apps and File Explorer folders in the Start button's menu. In memory only.
+- `WindowPreviews::pull`, `Dock::PullWindow`: a preview pulled out of its popup puts the window on a half of the screen or in the middle.
+- `report.rs`: "문제 보고서 저장" on the About page writes a text file to Downloads. Only whitelisted log parts, no titles, files, places or user name; nothing is sent.
+- Checks: 111 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d3/full`). With media 1.24 % of one core by cycles, 188 MiB private.
+- Not tried for real: closing and reopening real apps from the menu, pulling a preview with a mouse, a second monitor, pressing the report button (its choice of lines was read on this PC's real log).
+
 ## Native 10.0.0 A1C7 stable published, 2026-12-27
 
 Owner: publish A1C7 with everything since A1C4. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C7 (latest, unsigned) from 11a4ca6 (code 2d1f24e); the downloaded assets match the checksums. The same exe is installed here, SHA256 E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524E74945C8C636F1E95. Package `dist/native-A1C7-20261227-stable`: 16 files, Defender found nothing. `main` and the READMEs were not updated.
