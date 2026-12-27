@@ -41,7 +41,7 @@ Commit 4945bb7, installed SHA256 C8696214042F9A427FB8020AA70BFC5ED544409D513E169
 - `settings/SettingsKeys.cpp`: the settings window by Tab, arrows, Enter and Space, and by screen readers.
 - Measured with media playing: 1.18 to 1.37 % of one core by cycles (0.07 to 0.09 % of all; A1C9 3.46 %), 188 to 205 MiB private. At rest without media 1.16 % and 173 MiB, one run with an outlier of the power reader in it. Targets 0.05 % and 170 MB are not reached.
 - Memory: `nvml.dll` (watts of the graphics card) holds about 20 MiB. Windows' own reading (`D3DKMT_ADAPTER_PERFDATA`) differs by 2 to 4 W, so it was not taken.
-- Checks: 110 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d1/full`). `features-95` failed one line, words over a white window: it asks for the darker glass the owner had taken back. The glass is the same code as A1C8. The line is asked of the Fluid look only from now on. **Open for the owner:** whether anything is to be done about 9.5 glass over plain white.
+- Checks: 110 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d1/full`). `features-95` failed one line, words over a white window: it asks for the darker glass the owner had taken back. The glass is the same code as A1C8. The line is asked of the Fluid look only from now on. **Decided by the owner, 2026-12-27:** the original glass stays, over white windows too. Do not raise or change it again.
 - Not tried for real: opening and closing a group of real apps, a screen reader in the settings window.
 
 ## Native 10.0.0 A1C7 stable published, 2026-12-27
