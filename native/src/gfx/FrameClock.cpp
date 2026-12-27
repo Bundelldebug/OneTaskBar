@@ -341,8 +341,10 @@ static bool FrameTurn(MSG& message) {
     }
     if (clock.Decoration()) {
         // The pointer and the keys do not wait for a picture that is only decoration.
+        // Rest already paces passive sprites. Waiting for a compositor tick as well
+        // can add another refresh interval after the animation deadline.
         if (!FramePacer::Instance().Rest(clock.DueIn())) return true;
-        FramePacer::Instance().Wait();
+        if (clock.Early()) return true;
         clock.Woke();
     }
     if (clock.Active()) DispatchTimedMessage(clock);
