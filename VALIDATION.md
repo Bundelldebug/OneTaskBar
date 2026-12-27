@@ -1,5 +1,12 @@
 # Validation
 
+## Native 10.0.0 A1C5 development, 2026-12-27
+
+4CB6C4578231DD43CF4D425581A467A836AE02402BF968427BDF8709ED110D31. Private reports in `.qa-data/loop-a1c5`.
+- `cargo test` 99 pass, 3 ignored; one of those was run by hand: this PC's network gives a code that fits.
+- `features`, `loc`, `recent-apps` on this build; `features` 100, `oriel`, `dock-edges`, `reference-ui`, `thread-lifetime` on 07D39D99, which differs only in the wording of the free space. All exit 0. Pictures of two new answers looked at.
+- Not run: the full mode list, sessions, a runtime measurement.
+
 ## Native 10.0.0 A1C4 development, 2026-12-27
 
 C0344F1B5D76959823B22E14FB6E3F9D3BE9C5B3CD9921405A4ADCF1944C042B. Private reports in `.qa-data/loop-a1c4/r2`.

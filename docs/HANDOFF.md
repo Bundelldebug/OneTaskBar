@@ -13,6 +13,14 @@ Commit ecd7fa6, installed SHA256 C0344F1B5D76959823B22E14FB6E3F9D3BE9C5B3CD99214
 - Long answers are shown in two smaller lines instead of being cut off.
 - Not tried for real: pausing a player when the time is up.
 
+### 10.0.0 A1C5 (4 features, no debugging pass), 2026-12-27
+Commit c972bee, installed SHA256 4CB6C4578231DD43CF4D425581A467A836AE02402BF968427BDF8709ED110D31 (`.qa-data/loop-a1c5/applied`).
+- `wifi_share.rs`: "와이파이 공유": the network in use as a QR code, with its name and password on the card. Not for networks joined with an account. Nothing is logged or sent.
+- `moments.rs`: "9:30 + 2시간 15분", "9시부터 18시 30분까지".
+- `room.rs`: "남은 용량", "가동 시간". A folder mapped as a drive is left out by its equal numbers.
+- `window_size.rs`: "창 크기" in the dock's app menu and the preview's menu: middle of the screen, 1024 × 768 to 2560 × 1440 where it fits.
+- Not tried for real: a phone reading the Wi-Fi code, other apps' windows, a second monitor.
+
 ## Native 10.0.0 A1C3 stable published, 2026-12-27
 
 Owner: fix One TaskBar running several times in the background, use less processor, publish. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C3 (latest, unsigned) from b627b39 (code 535cd7b); the downloaded assets match the checksums. It carries A1C2 too, which was never published. Installed here, SHA256 5313023AC0FE4C5BE5CDCD1F3990DB8C38A4CA179F7C42952CCD8FF0F0CFED65. `main` was not updated.
