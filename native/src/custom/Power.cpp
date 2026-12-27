@@ -4,6 +4,7 @@
 #include <winioctl.h>
 #include <setupapi.h>
 #include <batclass.h>
+#include <cfgmgr32.h>
 #include <devguid.h>
 #include <initguid.h>
 #include <pdh.h>
@@ -25,6 +26,8 @@
 namespace otb::custom {
 namespace {
 DEFINE_GUID(kBatteryClass, 0x72631e54, 0x78a4, 0x11d0, 0xbc, 0xf7, 0x00, 0xaa, 0x00, 0xb7, 0xb3, 0x2a);
+
+DEFINE_GUID(kMeterClass, 0xe849804e, 0xc719, 0x43d8, 0xac, 0x88, 0x96, 0xb8, 0x94, 0xc1, 0x91, 0xe2);  // GUID_DEVICE_POWER_METER
 
 std::mutex gate;
 std::condition_variable powerWake;
@@ -102,10 +105,19 @@ void UpdateLoad() {
     }
 }
 
+// The counters below are those of Windows' power meter devices. Asking for them reads every counter's name on the PC
+// (a third of a second of work), so a PC without such a device is not asked.
+bool MeterPresent() {
+    ULONG size = 0;
+    GUID meters = kMeterClass;
+    return CM_Get_Device_Interface_List_SizeW(&size, &meters, nullptr, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS || size > 1;
+}
+
 double ReadMeter() {
     if (noMeter) return -1;
     if (!meterQuery) {
-        if (PdhOpenQueryW(nullptr, 0, &meterQuery) != ERROR_SUCCESS ||
+        if (!MeterPresent() ||
+            PdhOpenQueryW(nullptr, 0, &meterQuery) != ERROR_SUCCESS ||
             PdhAddEnglishCounterW(meterQuery, L"\\Power Meter(*)\\Power", 0, &meterCounter) != ERROR_SUCCESS) {
             noMeter = true;
             return -1;

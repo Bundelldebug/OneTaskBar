@@ -399,20 +399,35 @@ static std::vector<Download> ReadDownloadEntry(auto& found) {
     return found;
 }
 
-static void ParseDownloadName(auto& found, auto& sql, auto& pair, auto& statement, bool& rows) {
+// What the browser has written down about a download that is not finished.
+struct DownloadRow {
+    std::wstring path, target;
+    long long total = 0;
+    bool interrupted = false;
+};
+
+static std::vector<DownloadRow> ReadDownloadRows(auto& sql, auto& statement) {
+    std::vector<DownloadRow> rows;
     while (sql.step(statement) == 100) {
-        rows = true;
-        Download item;
-        item.path = Wide(reinterpret_cast<const char*>(sql.columnText(statement, 0)));
-        std::wstring target = Wide(reinterpret_cast<const char*>(sql.columnText(statement, 1)));
         const char* total = reinterpret_cast<const char*>(sql.columnText(statement, 2));
-        item.total = total ? _atoi64(total) : 0;
+        const char* state = reinterpret_cast<const char*>(sql.columnText(statement, 3));
+        rows.push_back({Wide(reinterpret_cast<const char*>(sql.columnText(statement, 0))), Wide(reinterpret_cast<const char*>(sql.columnText(statement, 1))),
+                        total ? _atoi64(total) : 0, state && state[0] == '2'});
+    }
+    return rows;
+}
+
+// The rows whose file is being written now.
+static void AddRunningDownloads(std::vector<Download>& found, const std::vector<DownloadRow>& rows, const wchar_t* browser) {
+    for (const DownloadRow& row : rows) {
+        Download item;
+        item.path = row.path;
+        item.total = row.total;
         item.received = item.path.empty() ? -1 : FileSize(item.path);
         if (item.received < 0) continue;  // a row left from an earlier run
         // a download that was paused or broke off is written down as interrupted (2), and stays
         // so for a while after it goes on again: such a row counts while its file is still being written.
-        const char* state = reinterpret_cast<const char*>(sql.columnText(statement, 3));
-        if (state && state[0] == '2') {
+        if (row.interrupted) {
             WIN32_FILE_ATTRIBUTE_DATA data{};
             FILETIME now{};
             GetSystemTimeAsFileTime(&now);
@@ -421,8 +436,8 @@ static void ParseDownloadName(auto& found, auto& sql, auto& pair, auto& statemen
             ULONGLONG ticks = (ULONGLONG(now.dwHighDateTime) << 32) | now.dwLowDateTime;
             if (ticks > written && ticks - written > 20ULL * 10000000ULL) continue;
         }
-        item.name = Leaf(target.empty() ? item.path : target);
-        item.browser = pair[1];
+        item.name = Leaf(row.target.empty() ? item.path : row.target);
+        item.browser = browser;
         found.push_back(item);
     }
 }
@@ -451,22 +466,27 @@ std::vector<Download> BrowserDownloads() {
         DWORD length = 2084;
         if (FAILED(UrlCreateFromPathW(file.c_str(), address, &length, 0))) continue;
         std::string path = Utf8(address) + "?mode=ro&nolock=1";
-        // Nothing was on its way and nothing was written since: still nothing.
-        static std::map<std::wstring, unsigned long long> empty;
+        // Nothing was written since: the same rows, and only their files are looked at again.
+        static std::map<std::wstring, std::pair<unsigned long long, std::vector<DownloadRow>>> read;
+        auto& [seen, rows] = read[file];
         const unsigned long long version = otb_sqlite_version(file.data(), file.size());
-        if (auto same = empty.find(file); version && same != empty.end() && same->second == version) continue;
-        bool rows = false, answered = false;
+        if (version && seen == version) {
+            AddRunningDownloads(found, rows, pair[1]);
+            continue;
+        }
+        seen = 0;
+        rows.clear();
         void* database = nullptr;
         void* statement = nullptr;
         if (sql.open(path.c_str(), &database, 65, nullptr) == 0 &&
             sql.prepare(database, "SELECT current_path, target_path, total_bytes, state FROM downloads WHERE state=0 OR state=2 ORDER BY start_time DESC LIMIT 8", -1,
                         &statement, nullptr) == 0) {
-            answered = true;
-            ParseDownloadName(found, sql, pair, statement, rows);
+            seen = version;
+            rows = ReadDownloadRows(sql, statement);
+            AddRunningDownloads(found, rows, pair[1]);
         }
         if (statement) sql.finalize(statement);
         if (database) sql.close(database);
-        empty[file] = answered && !rows ? version : 0;
     }
     return ReadDownloadEntry(found);
 }

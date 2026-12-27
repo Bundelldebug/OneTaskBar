@@ -153,6 +153,27 @@ if ($ConnectNotifications) {
     $registration = Start-Process -FilePath $powershell -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -PassThru -Wait
     if ($registration.ExitCode -ne 0) { throw 'The app is installed, but Windows notification registration was not completed. See README.md.' }
 }
-if (-not $NoLaunch) { Start-Process -FilePath $executable -ArgumentList '--replace' -WindowStyle Hidden }
+# True once the app itself (not its guard) has been running for ten seconds; a version that cannot start never gets there.
+function Test-Running([string]$path, [int]$seconds) {
+    $until = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $until) {
+        $running = @(Get-CimInstance Win32_Process -Filter "Name='OneTaskBarNative.exe'" -ErrorAction SilentlyContinue | Where-Object {
+            $_.ExecutablePath -eq $path -and $_.CommandLine -notlike '*--guard*' -and $_.CreationDate -lt (Get-Date).AddSeconds(-10) })
+        if ($running.Count -gt 0) { return $true }
+        Start-Sleep -Milliseconds 1000
+    }
+    return $false
+}
+if (-not $NoLaunch) {
+    Start-Process -FilePath $executable -ArgumentList '--replace' -WindowStyle Hidden
+    # An update of a running app that does not come up is taken back.
+    $earlier = Join-Path $backup 'OneTaskBarNative.exe'
+    if ($wasRunning -and (Test-Path -LiteralPath $earlier) -and -not (Test-Running $executable 45)) {
+        try { $null = Stop-Installed $executable } catch { Write-Output $_.Exception.Message }
+        Copy-Item -LiteralPath $earlier -Destination $executable -Force
+        Start-Process -FilePath $executable -ArgumentList '--replace' -WindowStyle Hidden
+        throw 'The new version did not start, so the earlier one is back. Your settings are unchanged.'
+    }
+}
 Write-Output ('Installed ' + $payload.version + '; backup: ' + $backup)
 if ($classicLeft) { throw 'The app is installed, but the earlier C# version was not removed. You can remove it later from the About page of the settings.' }

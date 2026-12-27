@@ -57,6 +57,44 @@ impl Drop for Clipboard {
     }
 }
 
+/// The picture the clipboard holds, as 0xRRGGBB from the top row down.
+pub fn picture() -> Option<(Vec<u32>, i32, i32)> {
+    let open = Clipboard::take_as_is()?;
+    unsafe {
+        let memory = HGLOBAL(GetClipboardData(CF_DIB.0 as u32).ok()?.0);
+        let size = GlobalSize(memory);
+        let from = GlobalLock(memory) as *const u8;
+        if from.is_null() {
+            return None;
+        }
+        let made = pixels_of(core::slice::from_raw_parts(from, size));
+        let _ = GlobalUnlock(memory);
+        drop(open);
+        made
+    }
+}
+
+/// A device independent bitmap of 24 or 32 bits a pixel; others are not what a screenshot is.
+fn pixels_of(bytes: &[u8]) -> Option<(Vec<u32>, i32, i32)> {
+    let word = |at: usize| bytes.get(at..at + 4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (header, width, height, bits, packed) = (word(0)? as usize, word(4)?, word(8)?, i32::from(u16::from_le_bytes([*bytes.get(14)?, *bytes.get(15)?])), word(16)?);
+    let tall = height.checked_abs()?;
+    if width <= 0 || tall == 0 || width > 16384 || tall > 16384 || !(bits == 24 || bits == 32) || !(packed == 0 || (packed == 3 && bits == 32)) {
+        return None;
+    }
+    // Colour masks follow the short header only.
+    let start = header + if packed == 3 && header == 40 { 12 } else { 0 };
+    let step = bits as usize / 8;
+    let row = (width as usize * step).div_ceil(4) * 4;
+    let body = bytes.get(start..start.checked_add(row * tall as usize)?)?;
+    let mut pixels = Vec::with_capacity((width * tall) as usize);
+    for y in 0..tall as usize {
+        let line = &body[if height > 0 { tall as usize - 1 - y } else { y } * row..];
+        pixels.extend((0..width as usize).map(|x| u32::from(line[x * step]) | u32::from(line[x * step + 1]) << 8 | u32::from(line[x * step + 2]) << 16));
+    }
+    Some((pixels, width, tall))
+}
+
 /// The text the clipboard holds.
 pub fn text_now() -> Option<String> {
     let _clipboard = Clipboard::take_as_is()?;
@@ -266,6 +304,19 @@ pub unsafe extern "C" fn otb_find_text(text: *const u16, len: usize, asked: *con
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screenshots_are_read() {
+        let mut dib = Vec::new();
+        for word in [40i32, 2, 2, 1 | 24 << 16, 0, 0, 0, 0, 0, 0] {
+            dib.extend(word.to_le_bytes());
+        }
+        // The lower row first, each one filled up to four bytes.
+        dib.extend([1, 2, 3, 4, 5, 6, 0, 0, 7, 8, 9, 10, 11, 12, 0, 0]);
+        assert_eq!(pixels_of(&dib), Some((vec![0x090807, 0x0C0B0A, 0x030201, 0x060504], 2, 2)));
+        assert_eq!(pixels_of(&dib[..50]), None);
+        assert_eq!(pixels_of(&[]), None);
+    }
 
     #[test]
     fn addresses_without_followers() {

@@ -30,6 +30,7 @@ std::wstring ignore;
 HWND listener = nullptr, lastForeground = nullptr;
 HWINEVENTHOOK foregroundHook = nullptr;
 UINT privateFormat = 0;
+bool shotShelf = false;  // a new screenshot waits in the corner
 std::map<UINT_PTR, HWND> pasteTargets;
 
 void Add(const std::wstring& text) {
@@ -120,6 +121,7 @@ void Take(const std::wstring& text) {
 
 LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_CLIPBOARDUPDATE) {
+        if (shotShelf && IsClipboardFormatAvailable(CF_DIB) && !IsClipboardFormatAvailable(CF_UNICODETEXT)) otb_shot_copied();
         Read();
         return 0;
     }
@@ -137,6 +139,8 @@ void CALLBACK Foreground(HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, D
     if (window && process != GetCurrentProcessId()) lastForeground = window;
 }
 }  // namespace
+
+void ShelveShots(bool on) { shotShelf = on; }
 
 void Start() {
     if (listener) return;

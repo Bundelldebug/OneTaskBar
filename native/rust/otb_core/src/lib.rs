@@ -58,6 +58,7 @@ pub mod room;
 pub mod row;
 pub mod samsung;
 pub mod single;
+pub mod screens;
 pub mod sites;
 pub mod snippets;
 pub mod texts;

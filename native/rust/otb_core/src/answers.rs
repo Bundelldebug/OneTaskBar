@@ -440,6 +440,55 @@ fn reminder(query: &str, today: Day) -> Option<Answer> {
     Some(Answer { kind: Kind::Reminder, copy: title.into(), due, words, ..Default::default() })
 }
 
+/// A time of day somewhere in the text: "오후 3시", "15:30", "3pm", "午後3時".
+fn has_time(text: &str) -> bool {
+    text.split_whitespace().any(|word| {
+        let digits = word.trim_start_matches(|c: char| !c.is_ascii_digit());
+        let number: String = digits.chars().take_while(char::is_ascii_digit).collect();
+        let (hour, rest) = (number.parse::<u32>().unwrap_or(99), &digits[number.len()..]);
+        let clock = rest.strip_prefix(':').is_some_and(|m| m.len() >= 2 && m.as_bytes()[..2].iter().all(u8::is_ascii_digit) && !m[2..].starts_with(|c: char| c.is_ascii_digit()));
+        hour <= 24 && !number.is_empty() && (clock || ["시", "時", "点", "am", "pm"].iter().any(|unit| rest.starts_with(unit)) && !rest.starts_with("시간") && !rest.starts_with("時間"))
+    })
+}
+
+/// "내일 오후 3시 치과", "금요일 10시 회의", "12월 28일 7시 저녁 약속", "tomorrow 3pm dentist": a day, a time and something to
+/// do make an entry without being called one. The time stays in the title: what is due has a day only.
+fn noted(query: &str, today: Day) -> Option<Answer> {
+    const DAYS: [(&str, i64); 14] = [
+        ("오늘", 0), ("내일", 1), ("모레", 2), ("글피", 3), ("today", 0), ("tonight", 0), ("tomorrow", 1), ("今日", 0), ("明日", 1), ("明後日", 2), ("今天", 0), ("明天", 1), ("后天", 2), ("後天", 2),
+    ];
+    const WEEK: [[&str; 4]; 7] = [
+        ["일요일", "sunday", "日曜日", "星期日"], ["월요일", "monday", "月曜日", "星期一"], ["화요일", "tuesday", "火曜日", "星期二"], ["수요일", "wednesday", "水曜日", "星期三"], ["목요일", "thursday", "木曜日", "星期四"],
+        ["금요일", "friday", "金曜日", "星期五"], ["토요일", "saturday", "土曜日", "星期六"],
+    ];
+    let words: Vec<&str> = tidy(query).split_whitespace().collect();
+    // The day first or last, in one word or in two ("12월 28일").
+    let named = |part: &[&str]| -> Option<Day> {
+        let text = lower(&part.join(" "));
+        let text = text.strip_prefix("on ").unwrap_or(&text);
+        if let Some((_, after)) = DAYS.iter().find(|(word, _)| *word == text) {
+            return Some(today.after(*after));
+        }
+        if let Some(at) = WEEK.iter().position(|names| names.contains(&text)) {
+            // Today's own name means the one a week from now.
+            let ahead = (at as i64 - i64::from(today.weekday()) + 6).rem_euclid(7) + 1;
+            return Some(today.after(ahead));
+        }
+        dates::date_named(text, today).filter(|day| day.number() >= today.number())
+    };
+    let (day, rest) = [2usize, 1].iter().filter(|n| words.len() > **n + 1).find_map(|n| {
+        named(&words[..*n]).map(|day| (day, &words[*n..])).or_else(|| named(&words[words.len() - n..]).map(|day| (day, &words[..words.len() - n])))
+    })?;
+    let title = rest.join(" ");
+    // A time alone is no plan.
+    let left = rest.iter().filter(|word| !has_time(word) && !["오전", "오후", "am", "pm", "at", "반", "午前", "午後", "上午", "下午"].contains(&lower(word).as_str()) && !word.ends_with('분')).count();
+    if !has_time(&lower(&title)) || left == 0 {
+        return None;
+    }
+    let due = day.iso();
+    Some(Answer { kind: Kind::Reminder, words: format!("{title} · {}", &due[5..]), copy: title, due, ..Default::default() })
+}
+
 /// #RGB or #RRGGBB as 0xRRGGBB.
 pub fn hex_colour(text: &str) -> Option<i32> {
     let digits = text.strip_prefix('#').filter(|d| d.bytes().all(|b| b.is_ascii_hexdigit()))?;
@@ -646,6 +695,7 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
         .or_else(|| exchange(text, lang))
         .or_else(|| dates::answer(text, today, lang).or_else(|| lunar::answer(text, today, lang)).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
         .or_else(|| sites::look(query, lower, lang).map(|(words, copy)| Answer { kind: Kind::Web, words, copy, ..Default::default() }))
+        .or_else(|| noted(query, today))
         .or_else(|| {
             let value = Calc::run(&normalized(text)?)?;
             Some(Answer { kind: Kind::Sum, value, words: format!("= {}", number(value)), ..Default::default() })
@@ -824,6 +874,25 @@ mod tests {
         assert_eq!((milk.kind, milk.copy.as_str(), milk.due.as_str()), (Kind::Reminder, "Milk 사기", ""));
         let call = ask("todo tomorrow Call Kim");
         assert_eq!((call.copy.as_str(), call.due.as_str(), call.words.as_str()), ("Call Kim", "2026-12-26", "Call Kim · 12-26"));
+    }
+
+    #[test]
+    fn plans_need_a_day_a_time_and_a_matter() {
+        // It is Friday, 25 December 2026.
+        for (asked, title, due) in [
+            ("내일 오후 3시 치과", "오후 3시 치과", "2026-12-26"),
+            ("월요일 10시 Team 회의", "10시 Team 회의", "2026-12-28"),
+            ("금요일 10시 회의", "10시 회의", "2027-01-01"),
+            ("12월 28일 7시 저녁 약속", "7시 저녁 약속", "2026-12-28"),
+            ("Dentist 3pm tomorrow", "Dentist 3pm", "2026-12-26"),
+            ("tomorrow 15:30 call Kim", "15:30 call Kim", "2026-12-26"),
+        ] {
+            let made = ask(asked);
+            assert_eq!((made.kind, made.copy.as_str(), made.due.as_str()), (Kind::Reminder, title, due), "{asked}");
+        }
+        for other in ["내일 치과", "내일 오후 3시", "오늘 날씨", "3시 회의", "내일 3시간 공부", "tomorrow 3pm", "today", "내일 11:234 a"] {
+            assert_ne!(ask(other).kind, Kind::Reminder, "{other}");
+        }
     }
 
     #[test]

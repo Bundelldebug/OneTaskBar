@@ -564,6 +564,8 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
                         "MaximizedBehindDock", false));
     rows.push_back(Pref(writer, L"앱 드래그로 분할·팝업 열기", L"독의 앱을 화면 가장자리로 끌면 분할, 중앙으로 끌면 팝업으로 엽니다. 독 안에서는 순서를 바꿉니다",
                         "DockWindowDrop", true));
+    rows.push_back(Pref(writer, L"모니터를 다시 연결하면 창 자리 되돌리기", L"모니터 구성마다 창 자리를 기억했다가, 같은 구성으로 돌아오면 그 자리에 놓습니다", "KeepWindowPlaces", false));
+    rows.push_back(Pref(writer, L"방금 찍은 화면 캡처 보여 주기", L"캡처하면 오른쪽 아래에 6초 동안 작게 표시합니다. 클릭하면 화면에 고정하고, 오른쪽 클릭하면 닫습니다", "ShotShelf", false));
     rows.push_back(Heading(L"마우스와 키보드"));
     Block middle = Combo(L"앱 가운데 클릭", {L"새 창 열기", L"창 닫기", L"사용 안 함"},
                          [writer] { return std::clamp(writer.prefs().Int("DockMiddleClick", 0), 0, 2); }, [writer](int value) { writer.Set("DockMiddleClick", value); });

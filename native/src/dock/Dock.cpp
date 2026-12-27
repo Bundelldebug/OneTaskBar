@@ -34,6 +34,7 @@
 #include "core/Log.h"
 #include "core/RustCore.h"
 #include "core/RustFeatures.h"
+#include "custom/ClipboardPanel.h"
 #include "ui/Tip.h"
 #include "core/ThreadLocal.h"
 #include "gfx/FrameClock.h"
@@ -472,7 +473,10 @@ void Dock::Refresh() {
     for (const auto& window : windows) {
         MatchPinnedApps(next, window);
     }
-    if (!master) NoteClosed(next);
+    if (!master) {
+        NoteClosed(next);
+        otb_screens_note();
+    }
     ApplyRuntimeOrder(next);
     // The row as it now stands, logged when it changes (probes find items by name from it).
     std::string order;
@@ -2519,6 +2523,8 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (w == ABN_FULLSCREENAPP) FullscreenAppChanged(l != 0, DockDisplays::ExternalWindow(GetForegroundWindow()));
         return true;
     case WM_DISPLAYCHANGE:
+        if (!master) otb_screens_changed();
+        [[fallthrough]];
     case WM_DPICHANGED:
         QueueDisplayReflow();
         return false;
@@ -2975,6 +2981,8 @@ void Dock::LoadDockOptions(auto& settings) {
         otb_alt_drag_set(settings["AltDragWindows"].Bool(false), 0x4F54424B);
         otb_keys_shown_set(settings["ShowKeys"].Bool(false));
         otb_clicks_set(settings["ShowClicks"].Bool(false));
+        otb_screens_keep(settings["KeepWindowPlaces"].Bool(false));
+        clipboard_history::ShelveShots(settings["ShotShelf"].Bool(false));
         otb_reminders_set(settings["BreakReminder"].Number(0), settings["BatteryFullAlert"].Number(0), settings["BatteryLowAlert"].Number(0), rust::Lang());
         static const int kDark[] = {25, 45, 65};
         otb_dim_set(settings["DimOthers"].Bool(false) ? kDark[std::clamp(int(settings["DimOthersLevel"].Number(1)), 0, 2)] : 0);

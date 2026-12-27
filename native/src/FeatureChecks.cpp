@@ -181,6 +181,36 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
     if (newer) check(SaveProbeWindow(newer, DataFolder() + L"\\lock-key.png"), "picture lock-key");
     Pump(1600);
     check(!IsWindow(newer) && !otb_tell_window(), "and leaves by itself");
+    // A new screenshot waits in the corner; a press keeps it on the screen, the right button sends it away.
+    const auto shelf = [&] {
+        otb_shot_probe(true);
+        for (int i = 0; i < 40 && !IsWindow(otb_shot_probe(false)); ++i) Pump(25);
+        Pump(150);
+        return otb_shot_probe(false);
+    };
+    if (const HWND shot = shelf()) {
+        RECT box{};
+        GetWindowRect(shot, &box);
+        MONITORINFO screen{sizeof(screen)};
+        GetMonitorInfoW(MonitorFromWindow(shot, MONITOR_DEFAULTTONEAREST), &screen);
+        check(box.right < screen.rcWork.right && box.bottom < screen.rcWork.bottom && box.left > (screen.rcWork.left + screen.rcWork.right) / 2, "a new screenshot waits at the bottom right");
+        check(SaveProbeWindow(shot, DataFolder() + L"\\shot-shelf.png"), "picture shot-shelf");
+        SendMessageW(shot, WM_LBUTTONUP, 0, 0);
+        Pump(400);
+        const HWND whole = otb_pin_window();
+        RECT large{};
+        GetWindowRect(whole, &large);
+        check(whole && !IsWindow(shot) && large.right - large.left == 600 && large.bottom - large.top == 400, "a press keeps the whole picture on the screen");
+        if (whole) SendMessageW(whole, WM_NCRBUTTONUP, 0, 0);
+        Pump(300);
+        const HWND older = shelf(), newer = shelf();
+        check(newer && newer != older && !IsWindow(older), "a newer screenshot takes the place of the older");
+        if (newer) SendMessageW(newer, WM_RBUTTONUP, 0, 0);
+        Pump(300);
+        check(!IsWindow(newer) && !otb_shot_probe(false), "the right button sends it away");
+    } else {
+        check(false, "a new screenshot waits at the bottom right");
+    }
     const std::wstring note = L"내일 회의 준비물\n- 노트북과 충전기\n- 지난달 보고서";
     check(otb_pin_text(note.data(), note.size(), false), "a copied text becomes a note");
     Pump(400);

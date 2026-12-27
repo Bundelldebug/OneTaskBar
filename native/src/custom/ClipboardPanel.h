@@ -22,6 +22,7 @@ struct Entry {
 // Starts listening on the UI thread (once).
 void Start();
 void Stop();
+void ShelveShots(bool on);
 std::vector<Entry> Snapshot();
 void Pin(const std::wstring& text);
 void Remove(const std::wstring& text);

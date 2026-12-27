@@ -5,6 +5,7 @@ use crate::ffi::string;
 use crate::files::aside;
 use crate::notes::{self, Note};
 use crate::pick::{beyond, inside, mix, paper, scale_at, Canvas};
+use crate::layouts::program_of;
 use crate::window_ops::back_on_screen;
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
@@ -12,18 +13,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
+use windows::Win32::System::DataExchange::GetClipboardOwner;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION, IDC_SIZEALL, MSG, SW_SHOWNA, ULW_ALPHA, WM_CLOSE, WM_DISPLAYCHANGE, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowLongPtrW, ShowWindow,
+    TranslateMessage, UpdateLayeredWindow, GWLP_USERDATA, HTCAPTION, IDC_HAND, IDC_SIZEALL, MSG, SW_SHOWNA, ULW_ALPHA, WM_CLOSE, WM_DISPLAYCHANGE, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_TIMER, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCRBUTTONUP,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 /// Each keeps a thread and its picture.
 const MOST: i32 = 12;
 static KEPT: AtomicI32 = AtomicI32::new(0);
 static LAST: AtomicIsize = AtomicIsize::new(0);
+static SHOT: AtomicIsize = AtomicIsize::new(0);
 
 struct Pin {
     piece: Vec<u32>,
@@ -159,11 +162,16 @@ fn live(mut pin: Box<Pin>, at: POINT) {
 
 /// Shows `piece` where it was taken from. False when there are too many already.
 pub fn keep(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32, note: Option<Note>) -> bool {
+    let size = note.as_ref().map_or(1., |note| note.size);
+    keep_sized(piece, width, height, at, scale, note, size)
+}
+
+fn keep_sized(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32, note: Option<Note>, size: f32) -> bool {
     if KEPT.fetch_add(1, Ordering::AcqRel) >= MOST {
         KEPT.fetch_sub(1, Ordering::AcqRel);
         return false;
     }
-    let pin = Box::new(Pin { piece, width, height, scale, size: note.as_ref().map_or(1., |note| note.size), alpha: note.as_ref().map_or(1., |note| note.alpha), rest: 0, note });
+    let pin = Box::new(Pin { piece, width, height, scale, size, alpha: note.as_ref().map_or(1., |note| note.alpha), rest: 0, note });
     let started = aside("screen pin", move || {
         live(pin, POINT { x: at.x, y: at.y });
         KEPT.fetch_sub(1, Ordering::AcqRel);
@@ -172,6 +180,124 @@ pub fn keep(piece: Vec<u32>, width: i32, height: i32, at: POINT, scale: f32, not
         KEPT.fetch_sub(1, Ordering::AcqRel);
     }
     started
+}
+
+// ---- a screenshot that has just been taken ----
+
+const STAYS: u32 = 6000;
+
+/// The small picture waiting in the corner, and the whole one.
+struct Shot {
+    small: Pin,
+    whole: Option<(Vec<u32>, i32, i32)>,
+}
+
+unsafe extern "system" fn shot_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let Some(shot) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Shot).as_mut() else { return DefWindowProcW(window, message, w, l) };
+    match message {
+        // Looked at, it stays.
+        WM_MOUSEMOVE => _ = SetTimer(Some(window), 1, STAYS, None),
+        WM_LBUTTONUP => {
+            if let Some((piece, width, height)) = shot.whole.take() {
+                // In the middle of its screen, no larger than fits there.
+                let mut at = RECT::default();
+                let _ = GetWindowRect(window, &mut at);
+                let (scale, work) = scale_at(POINT { x: at.left, y: at.top });
+                let (wide, high) = ((work.right - work.left) as f32 * 0.8, (work.bottom - work.top) as f32 * 0.8);
+                let size = (wide / width as f32).min(high / height as f32).min(1.);
+                let middle = POINT { x: (work.left + work.right - (width as f32 * size) as i32) / 2, y: (work.top + work.bottom - (height as f32 * size) as i32) / 2 };
+                keep_sized(piece, width, height, middle, scale, None, size);
+            }
+            PostQuitMessage(0);
+        }
+        WM_TIMER | WM_RBUTTONUP | WM_CLOSE | WM_DISPLAYCHANGE => PostQuitMessage(0),
+        _ => return DefWindowProcW(window, message, w, l),
+    }
+    LRESULT(0)
+}
+
+fn wait_in_corner(whole: (Vec<u32>, i32, i32), near: POINT) {
+    let (scale, work) = scale_at(near);
+    let (piece, width, height) = &whole;
+    // Small enough to be out of the way, and never larger than it is.
+    let size = (240. * scale / *width as f32).min(160. * scale / *height as f32).min(1.);
+    let mut shot = Box::new(Shot { small: Pin { piece: shrunk(piece, *width, *height, size), width: (*width as f32 * size).round().max(1.) as i32, height: (*height as f32 * size).round().max(1.) as i32, scale, size: 1., alpha: 1., rest: 0, note: None }, whole: Some(whole) });
+    let gap = (16. * scale) as i32;
+    let at = POINT { x: work.right - gap - shot.small.width, y: work.bottom - gap - shot.small.height };
+    unsafe {
+        let Ok(instance) = GetModuleHandleW(None) else { return };
+        let class = WNDCLASSW { lpfnWndProc: Some(shot_procedure), hInstance: instance.into(), hCursor: LoadCursorW(None, IDC_HAND).unwrap_or_default(), lpszClassName: w!("OneTaskBar.Native.Shot"), ..Default::default() };
+        RegisterClassW(&class);
+        let style = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let Ok(window) = CreateWindowExW(style, class.lpszClassName, w!("One TaskBar"), WS_POPUP, at.x, at.y, shot.small.width, shot.small.height, None, None, Some(instance.into()), None) else { return };
+        SetWindowLongPtrW(window, GWLP_USERDATA, &mut *shot as *mut Shot as isize);
+        shot.small.show(window, at);
+        let _ = ShowWindow(window, SW_SHOWNA);
+        // The one before makes room.
+        let before = SHOT.swap(window.0 as isize, Ordering::AcqRel);
+        if before != 0 {
+            let _ = PostMessageW(Some(HWND(before as *mut c_void)), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        SetTimer(Some(window), 1, STAYS, None);
+        let mut message = MSG::default();
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            DispatchMessageW(&message);
+        }
+        let _ = SHOT.compare_exchange(window.0 as isize, 0, Ordering::AcqRel, Ordering::Relaxed);
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        let _ = DestroyWindow(window);
+    }
+}
+
+/// Every pixel is the mean of those it stands for.
+fn shrunk(piece: &[u32], width: i32, height: i32, size: f32) -> Vec<u32> {
+    let (w, h) = ((width as f32 * size).round().max(1.) as i32, (height as f32 * size).round().max(1.) as i32);
+    let mut small = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        let (top, bottom) = (y * height / h, ((y + 1) * height / h).max(y * height / h + 1));
+        for x in 0..w {
+            let (left, right) = (x * width / w, ((x + 1) * width / w).max(x * width / w + 1));
+            let mut sum = [0u32; 3];
+            for line in top..bottom {
+                for pixel in &piece[(line * width + left) as usize..(line * width + right) as usize] {
+                    for (i, part) in sum.iter_mut().enumerate() {
+                        *part += pixel >> (16 - 8 * i) & 0xFF;
+                    }
+                }
+            }
+            let count = ((bottom - top) * (right - left)) as u32;
+            small.push(sum.iter().fold(0, |all, part| all << 8 | part / count));
+        }
+    }
+    small
+}
+
+/// A picture came onto the clipboard. From Windows' screenshot programs (or a key, which leaves no owner) it is shown in
+/// the corner for a few seconds: a press keeps it on the screen, the right button sends it away.
+#[no_mangle]
+pub extern "C" fn otb_shot_copied() {
+    // A window's number may go to another thread, the pointer it is made of not.
+    let owner = unsafe { GetClipboardOwner() }.unwrap_or_default().0 as isize;
+    aside("screenshot", move || {
+        let owner = HWND(owner as *mut c_void);
+        if !owner.is_invalid() && !program_of(owner).is_some_and(|program| ["snippingtool.exe", "screenclippinghost.exe", "screensketch.exe"].contains(&program.as_str())) {
+            return;
+        }
+        let mut near = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut near) };
+        if let Some(whole) = (0..5).find_map(|_| crate::clip::picture().or_else(|| { std::thread::sleep(std::time::Duration::from_millis(60)); None })) {
+            wait_in_corner(whole, near);
+        }
+    });
+}
+
+/// For the checks: a made-up picture waits in the corner; its window, once it is there.
+#[no_mangle]
+pub extern "C" fn otb_shot_probe(show: bool) -> *mut c_void {
+    if show {
+        aside("screenshot", || wait_in_corner(((0..600 * 400).map(|i| if i / 600 < 200 { 0x3478FD } else { 0xF4F6F9 }).collect(), 600, 400), POINT::default()));
+    }
+    SHOT.load(Ordering::Acquire) as *mut c_void
 }
 
 /// A copied text as a note kept on top, near the pointer; `dark`: the app's dark mode.
@@ -241,6 +367,12 @@ mod tests {
         let (_, w2, h2) = paper(&"긴 글 ".repeat(80), 1., 0xFFF6D6, 0x2B2A22).unwrap();
         assert!(w2 > w1 && h2 > h1 * 2 && small.len() == (w1 * h1) as usize);
         assert!(small[0] == 0xFFF6D6 && small.iter().any(|pixel| pixel & 0xFF < 0x60) && paper(" \n", 1., 0, 0).is_none());
+    }
+
+    #[test]
+    fn a_smaller_picture_has_the_mean_colours() {
+        assert_eq!(shrunk(&[0x000000, 0x202020, 0x404040, 0x606060], 2, 2, 0.5), [0x303030]);
+        assert_eq!(shrunk(&[1, 2, 3, 4], 2, 2, 1.), [1, 2, 3, 4]);
     }
 
     #[test]

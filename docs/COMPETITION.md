@@ -16,7 +16,7 @@ Added by the owner on 2026-12-27: [Smooth](https://github.com/fursonek/smooth) 0
 closest one to One TaskBar: glass bar, a pill that grows into a home panel, Start, Alt+Tab, quick settings. It is under
 the GPL 3: since 2026-12-27 One TaskBar is as well (the owner: it will not be sold), so its code may be used. Whatever is taken
 keeps its authors' notice and is named in `THIRD_PARTY_NOTICES.txt` and at the top of the file. Its page names 25 MB of
-private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar has about 170 to 200 MiB and 1.1 %.
+private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar A1D4 has about 167 MiB and 0.8 % (185 MiB and 1.35 % with music).
 
 | Gap | Who has it | State |
 | --- | --- | --- |
@@ -28,17 +28,17 @@ private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar
 | High contrast | Windows | done, A1C9 (`HighContrast`, or Windows' contrast themes) |
 | Several apps as one group that starts together | Start11 (workspaces), Nexus (Launch Pads) | done, A1D1 (`groups.rs`) |
 | Recently closed windows and apps, opened again | Start11 ("More") | done, A1D3 (apps and folders, `closed.rs`) |
-| Memory: 25 to 37 MB against our 170 to 200 MiB | Smooth | open, find out what holds it |
-| A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | open |
+| Memory: 25 to 37 MB against our 167 to 185 MiB | Smooth | open; the graphics driver holds most of it (see HANDOFF) |
+| A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | partly, A1D4: it waits and can be kept on the screen; not dragged into a program or drawn on |
 | A window moved by dragging its preview, also to another screen | Smooth | done, A1D3 |
 | Previous, pause and next in a player's window preview | Smooth | done, A1D2 |
-| "Dentist tomorrow 3 pm" typed into the calendar makes an entry | Smooth | open (search has reminders) |
+| "Dentist tomorrow 3 pm" typed into the calendar makes an entry | Smooth | done, A1D4, in the search |
 | Pictures in the clipboard list, dragged out of it | Smooth | open, check what is there |
-| An update that does not start is taken back by itself | Smooth | open |
+| An update that does not start is taken back by itself | Smooth | done, A1D4, by the setup |
 | More languages (16) | Smooth | open, after the rest: 4 now |
 | Dividers between pins | Start11 | done, A1D3 |
 | Hide only while a window covers the bar | StartAllBack, Smooth | done, A1D2 (`cover.rs`) |
-| Layouts per set of monitors | Nexus Ultimate, DisplayFusion | open |
+| Layouts per set of monitors | Nexus Ultimate, DisplayFusion | done, A1D4 |
 | Bar settings per monitor (edge, size, hiding) | DisplayFusion | open |
 | First start: choose the look and the basics in a minute | Start11 | open |
 | A report the user can send after a fault, without private data | paid products in general | done, A1D3 (`report.rs`) |
