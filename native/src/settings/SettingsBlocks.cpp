@@ -4,7 +4,9 @@
 #include <cmath>
 
 #include "settings/SettingsArt.h"
+#include "ui/Access.h"
 #include "ui/Glyphs.h"
+#include "ui/Loc.h"
 #include "ui/FluidLook.h"
 
 // Each block stands for one child of a C# settings page; the numbers are that child's margins and sizes in DIPs.
@@ -33,8 +35,25 @@ void Chevron(ID2D1DeviceContext* context, float x, float y, float degrees, float
 
 }  // namespace
 
+// "앱 이름 표시: 항상", "독 크기: 105 %".
+void BlockPainter::Describe(Spot& spot) const {
+    if (!now || spot.key.first != now) return;
+    const int option = spot.key.second - 1;
+    const bool list = now->kind == Kind::Chips || now->kind == Kind::Choice || now->kind == Kind::Glow || now->kind == Kind::DesktopStyle;
+    if (now->kind == Kind::Toggle) spot.on = now->get && now->get() ? 1 : 0;
+    else if (list && option >= 0 && option < int(now->options.size() + (now->kind == Kind::DesktopStyle ? 4 : 0))) spot.on = now->get && now->get() == option;
+    else if (now->kind == Kind::Expander) spot.on = state.expanded.count(now) > 0;
+    if (!access::Asked()) return;
+    const std::wstring title = loc::T(now->title);
+    std::wstring words = spot.name;
+    if (now->kind == Kind::Slider) words = std::to_wstring(now->get ? now->get() : now->low) + now->unit;
+    if (now->kind == Kind::Combo && now->get && now->get() >= 0 && now->get() < int(now->options.size())) words = loc::T(now->options[size_t(now->get())]);
+    spot.name = words.empty() || words == title ? title : title.empty() ? words : title + L": " + words;
+}
+
 void BlockPainter::AddSpot(Spot spot) {
     if (!context) return;
+    Describe(spot);
     spot.rect.left = std::max(spot.rect.left, clip.left);
     spot.rect.top = std::max(spot.rect.top, clip.top);
     spot.rect.right = std::min(spot.rect.right, clip.right);
@@ -61,10 +80,14 @@ void BlockPainter::Button(const D2D1_RECT_F& box, Key key, const std::function<v
         context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                   D2D1::IdentityMatrix(), opacity),
                            nullptr);
+    std::optional<access::Naming> naming;
+    if (access::Asked()) naming.emplace();
     body();
     if (layered) context->PopLayer();
     context->SetTransform(before);
     Spot spot{box, key, std::move(click)};
+    if (naming) spot.name = naming->Name();
+    naming.reset();
     spot.button = true;
     AddSpot(std::move(spot));
 }
@@ -226,6 +249,13 @@ float BlockPainter::DrawBlockText(auto& block, float& left, float& right, float&
 }
 
 float BlockPainter::One(const Block& block, float left, float right, float y, bool first) {
+    // An expander draws its children in between: each names its own.
+    struct Named {
+        const Block*& now;
+        const Block* before;
+        ~Named() { now = before; }
+    } named{now, now};
+    now = &block;
     switch (block.kind) {
     case Kind::Heading:
         return Heading(block, left, right, y, first);
@@ -477,6 +507,11 @@ float BlockPainter::Slider(const Block& block, float left, float right, float y)
         view->sliderValue = next;
         // The value is written once, when the pointer lets go.
         if (release && self->set && self->get && self->get() != next) self->set(next);
+    };
+    spot.nudge = [self](int steps) {
+        if (!self->set || !self->get) return;
+        const int next = std::clamp(self->get() + steps * std::max(1, self->step), self->low, self->high);
+        if (next != self->get()) self->set(next);
     };
     AddSpot(std::move(spot));
     return top + 40 + 12;

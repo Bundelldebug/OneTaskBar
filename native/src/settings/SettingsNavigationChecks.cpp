@@ -3,6 +3,9 @@
 #include "settings/SettingsLayout.h"
 #include "shell/DataStore.h"
 #include "ui/Loc.h"
+#include "ui/AccessChecks.h"
+#include "PanelProbe.h"
+#include "core/Log.h"
 #include "ui/Style.h"
 #include "gfx/FrameClock.h"
 
@@ -156,6 +159,63 @@ void SettingsWindow::CheckMultiwordSearch(auto& record, auto& click, auto& find,
     search.SetText(L"");
 }
 
+// Tab and the keys on a page longer than the window, and what a screen reader hears of it.
+void SettingsWindow::CheckKeys(auto& fixture, auto& record) {
+    SettingsWindow& window = fixture;
+    const auto pump = [&](int milliseconds) {
+        const auto until = GetTickCount64() + ULONGLONG(milliseconds);
+        while (GetTickCount64() < until) {
+            for (MSG message; PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE);) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
+            Sleep(4);
+        }
+    };
+    const auto switches = [&](int each) {
+        const auto& blocks = window.sections[size_t(each)].blocks;
+        return !window.SectionShown(each) ? 0 : std::count_if(blocks.begin(), blocks.end(), [](const Block& block) { return block.kind == Kind::Toggle && (!block.visible || block.visible()); });
+    };
+    int index = 0;
+    for (int each = 1; each < int(window.sections.size()); ++each)
+        if (switches(each) > switches(index)) index = each;
+    window.ProbePage(index, 0);
+    pump(1500);
+    std::vector<const Block*> wanted, reached;
+    for (const Block& block : window.sections[size_t(index)].blocks)
+        if (block.kind == Kind::Toggle && (!block.visible || block.visible())) wanted.push_back(&block);
+    window.ForgetKeyed();
+    bool seen = true;
+    for (int i = 0; i < 160; ++i) {
+        window.StepKeyed(1);
+        reached.push_back(static_cast<const Block*>(window.keyed.first));
+        const auto stops = window.Stops();
+        seen = seen && std::any_of(stops.begin(), stops.end(), [&](const Spot* spot) { return spot->key == window.keyed; });
+    }
+    const auto missed = std::count_if(wanted.begin(), wanted.end(), [&](const Block* block) { return std::find(reached.begin(), reached.end(), block) == reached.end(); });
+    for (const Block* block : wanted)
+        if (std::find(reached.begin(), reached.end(), block) == reached.end()) Log("settings-keys", "not reached: " + Narrow(block->title));
+    record(L"Tab reaches every switch of a long page", !wanted.empty() && missed == 0);
+    record(L"and what it is on is always in view", seen);
+    if (wanted.empty()) return;
+    for (int i = 0; i < 160 && window.keyed.first != wanted.back(); ++i) window.StepKeyed(1);
+    const Block* last = wanted.back();
+    const int before = last->get();
+    SendMessageW(window.Handle(), WM_KEYDOWN, VK_SPACE, 0);
+    const bool turned = last->get() != before;
+    SendMessageW(window.Handle(), WM_KEYDOWN, VK_SPACE, 0);
+    record(L"Space turns it and turns it back", turned && last->get() == before);
+    pump(500);
+    SaveProbeWindow(window.Handle(), DataFolder() + L"\\settings-keyboard.png");
+    const auto heard = access::Listen(window.Handle(), L"", pump);
+    record(L"A screen reader hears the settings by name",
+           heard.parts.size() > 12 && std::none_of(heard.parts.begin(), heard.parts.end(), [](const auto& part) { return part.first.empty(); }));
+    record(L"and which one the keyboard is on", heard.focus);
+    window.ForgetKeyed();
+    window.Render();
+}
+
 Json SettingsWindow::ProbeNavigation() {
     Json checks = Json::Array();
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
@@ -189,6 +249,9 @@ Json SettingsWindow::ProbeNavigation() {
     record(L"Words typed with the English layout find Korean media", find(L"aleldj", media));
     CheckMultiwordSearch(record, click, find, widgets);
     CheckVersionPreview(record, click, find);
+    CheckKeys(*this, record);
+    // Turning a switch there and back writes a value that may not have been in the file.
+    data::Save(L"settings.json", original);
     return CheckRemovedService(checks, original, record, click, find, launcher);
 }
 }  // namespace otb

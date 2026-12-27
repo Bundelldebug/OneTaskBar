@@ -12,8 +12,10 @@
 #include "dock/DexLayout.h"
 #include "dock/PinnedTrayView.h"
 #include "dock/WindowPreview.h"
+#include "gfx/Sprite.h"
 #include "gfx/Surface.h"
 #include "launcher/FluidUnfold.h"
+#include "shell/AppGroups.h"
 #include "shell/AppWindows.h"
 #include "dock/WindowDrop.h"
 #include "shell/Pins.h"
@@ -327,6 +329,19 @@ private:
     int GapAt(int along) const;
     void PinPaths(const std::vector<std::wstring>& paths, int gap);
     void PickFolder();
+    // DockGroups.cpp
+    std::unique_ptr<class GroupPanel> group;
+    std::vector<groups::App> OpenApps() const;
+    RECT ButtonOf(const std::wstring& key) const;
+    void NewGroup();
+    void KeepGroup(const std::wstring& id);
+    void DropGroup(const std::wstring& id);
+    void ShowGroup(const std::wstring& id, bool naming);
+    std::vector<HWND> GroupWindows(const std::wstring& program) const;
+    void CloseGroup(const std::wstring& id);
+    void GroupMenu(const Item& item);
+    void DrawGroupIcon(ID2D1DeviceContext* context, const Item& item, const D2D1_RECT_F& box, float fade) const;
+    static void CheckGroups(auto& check, auto& pump, auto& dock);
     void OpenPlace(const Item& item);
     void PlaceMenu(const Item& item);
     void DrawGap(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) const;
@@ -457,7 +472,6 @@ private:
     // The glow of a window that asks rises and falls for a while and then stays: it may be hours until somebody looks.
     ULONGLONG attentionAt = 0;
     bool attentionPulse = false;
-    int partItem = -1;  // while only the running bar of this app is drawn again: it and its neighbours
     bool DrawLoadingParts();
     struct AppSignal {
         int titleCount;
@@ -494,6 +508,16 @@ private:
     };
     std::map<std::wstring, LaunchMark> launching;
     bool loadingTimer = false;
+    // The running part of the bar under a busy app: a picture that is only moved, one for each such app.
+    struct Runner {
+        Sprite picture;
+        D2D1_RECT_F at{};
+    };
+    std::map<std::wstring, std::unique_ptr<Runner>> runners;
+    bool Runs(size_t index) const;
+    D2D1_RECT_F RunnerAt(size_t index, ULONGLONG now) const;
+    bool PlaceRunner(size_t index, ULONGLONG now);
+    void SyncRunners(ULONGLONG now);
     std::string loggedOrder;
     std::function<void()> startAction;
     std::function<void()> searchAction;

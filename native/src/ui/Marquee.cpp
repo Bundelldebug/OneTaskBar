@@ -2,30 +2,74 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "gfx/Graphics.h"
+#include "gfx/Surface.h"
 #include "ui/Loc.h"
 #include "ui/Style.h"
 #include "ui/Text.h"
 
 namespace otb {
+double Marquee::Along(double distance) {
+    const auto now = GetTickCount64();
+    if (!powerChecked || now - powerChecked >= 1000) {
+        SYSTEM_POWER_STATUS power{};
+        battery = GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
+        powerChecked = now;
+    }
+    const double travel = distance / 25, cycle = 2.4 + travel * 2, elapsed = (now - start) / 1000.0;
+    const bool done = battery && elapsed >= cycle;
+    const double phase = std::fmod(elapsed, cycle);
+    moving = style::Animations() && !done;
+    return !moving ? 0 : phase < 1.2 ? 0 : phase < 1.2 + travel ? (phase - 1.2) * 25
+                       : phase < 2.4 + travel ? distance : std::max(0.0, distance - (phase - 2.4 - travel) * 25);
+}
+
+bool Marquee::Step(Surface& host) {
+    const double distance = natural - room;
+    if (!layout || distance <= .5) {
+        Lower();
+        return false;
+    }
+    const double offset = Along(distance);
+    if (!moving) {
+        Lower();
+        return false;
+    }
+    const float scale = host.Scale();
+    const LONG left = LONG(std::floor(place.left * scale)), top = LONG(std::floor(place.top * scale));
+    const RECT box{left, top, LONG(std::ceil(place.right * scale)), LONG(std::ceil(place.bottom * scale))};
+    if (!pictured || !picture.Made() || pictureScale != scale || std::memcmp(&pictureBox, &place, sizeof(place)) || std::memcmp(&pictureInk, &ink, sizeof(ink))) {
+        const int width = int(std::ceil((natural + 3) * scale)) + 2, high = int(box.bottom - box.top);
+        if (width > 8192 || !picture.Make(host, width, high)) return false;
+        picture.Draw(0, {0, 0, width, high}, [&](ID2D1DeviceContext* context) {
+            Com<ID2D1SolidColorBrush> words;
+            context->CreateSolidColorBrush(ink, words.Put());
+            if (words) context->DrawTextLayout(D2D1::Point2F(place.left - left / scale, place.top - top / scale), layout.Get(), words.Get());
+        });
+        picture.Window(box);
+        pictured = true;
+        pictureScale = scale;
+        pictureBox = place;
+        pictureInk = ink;
+    }
+    picture.Move(0, -float(offset * scale), 0);
+    picture.Show(true);
+    return true;
+}
+
 void Marquee::DrawScrollingText(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, D2D1_COLOR_F& color,
     const double& distance, double& offset) {
     moving = false;
-    if (distance > .5) {
-        const auto now = GetTickCount64();
-        if (!powerChecked || now - powerChecked >= 1000) {
-            SYSTEM_POWER_STATUS power{};
-            battery = GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
-            powerChecked = now;
-        }
-        const double travel = distance / 25, cycle = 2.4 + travel * 2, elapsed = (now - start) / 1000.0;
-        const bool done = battery && elapsed >= cycle;
-        const double phase = std::fmod(elapsed, cycle);
-        moving = style::Animations() && !done;
-        offset = !moving ? 0 : phase < 1.2 ? 0 : phase < 1.2 + travel ? (phase - 1.2) * 25
-                                    : phase < 2.4 + travel ? distance : std::max(0.0, distance - (phase - 2.4 - travel) * 25);
+    if (distance > .5) offset = Along(distance);
+    if (std::memcmp(&place, &box, sizeof(place)) || std::memcmp(&ink, &color, sizeof(ink))) {
+        // It stands elsewhere or in another colour: drawn here until the picture is made again.
+        Lower();
+        place = box;
+        ink = color;
     }
+    if (picture.Shown()) return;
     Com<ID2D1Device> drawDevice;
     context->GetDevice(drawDevice.Put());
     auto identity = drawDevice.As<IUnknown>();
@@ -50,6 +94,8 @@ void Marquee::Draw(ID2D1DeviceContext* context, const std::wstring& text, float 
         return;
     }
     if (!layout || value != shown || std::abs(width - room) > .5f || std::abs(high - height) > .5f || size != fontSize || weight != fontWeight || centred != centre) {
+        picture.Show(false);
+        pictured = false;
         shown = value;
         room = width;
         height = high;

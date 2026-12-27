@@ -27,6 +27,10 @@ struct Spot {
     std::function<void(float x, bool release)> drag;
     TextField* field = nullptr;
     bool button = false;  // has the Motion.Button press
+    // For the keyboard and screen readers: what it is called, whether it is on (-1: it is no switch), a slider's step.
+    std::wstring name;
+    int on = -1;
+    std::function<void(int)> nudge;
 };
 
 struct Field {
@@ -116,6 +120,8 @@ private:
 
     std::vector<Spot>& spots;
     D2D1_RECT_F clip;
+    const Block* now = nullptr;  // the block being drawn, which names its controls
+    void Describe(Spot& spot) const;
 
     void DrawTimeCard(float& left, float& right, float& y, int& arrived, float& preceding, D2D1_RECT_F& box,
         auto& body);

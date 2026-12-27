@@ -6,6 +6,7 @@
 
 #include <string>
 #include "core/Com.h"
+#include "gfx/Sprite.h"
 
 namespace otb {
 
@@ -18,8 +19,15 @@ public:
     void Draw(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& box, D2D1_COLOR_F color, bool centred = true, float centreAt = -1);
     // The last drawing did not fit and has not finished its pass.
     bool Moving() const { return moving; }
+    // The scrolling title of the last drawing as a picture that is only moved; it stands over the content of `host` from
+    // then on and drawings leave it out. False when it does not scroll now.
+    bool Step(Surface& host);
+    bool Lifted() const { return picture.Shown(); }
+    void Lower() { picture.Show(false); }
     // The title is no longer shown: the next drawing starts from the beginning.
     void Rest() {
+        picture.Close();
+        pictured = false;
         moving = false;
         shown.clear();
         layout.Reset();
@@ -40,6 +48,13 @@ private:
     Com<IUnknown> device;
     ULONGLONG powerChecked = 0;
     bool battery = false;
+    Sprite picture;
+    bool pictured = false;  // `picture` holds the title as last drawn
+    D2D1_RECT_F place{}, pictureBox{};
+    D2D1_COLOR_F ink{}, pictureInk{};
+    float pictureScale = 0;
+    // Where a title this much too wide stands now; sets `moving`.
+    double Along(double distance);
     unsigned layouts = 0, brushes = 0;
 
     void DrawScrollingText(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, D2D1_COLOR_F& color, const double& distance,

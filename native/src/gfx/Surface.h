@@ -80,6 +80,8 @@ public:
     // Moves the drawn layer as a whole without redrawing it (the glass stays put): opacity, a scale about the point
     // (originX, originY) as fractions of the window, and a vertical shift in DIPs. Used for the launcher motion.
     void SetContentMotion(float opacity, float scale, float originX, float originY, float shiftY);
+    // The compositor itself moves the content sideways, over and over (DIPs, seconds; 0 seconds stops it).
+    bool SlideContent(float from, float to, double seconds, int steps = 0);
     // Cuts the content to an outline given in the content's own DIPs (it moves with the content); null removes it.
     void SetContentClip(ID2D1Geometry* outline);
     void OnMessage(MessageFn handler) { message = std::move(handler); }
@@ -93,6 +95,9 @@ public:
     bool Visible() const { return shown; }
     int PixelWidth() const { return pixelWidth; }
     int PixelHeight() const { return pixelHeight; }
+    // Where a Sprite hangs its pictures.
+    Com<wc::C::IContainerVisual> Root() const { return root; }
+    static void Failed(const char* step, HRESULT hr);
 
 private:
     struct Layer {
@@ -107,7 +112,6 @@ private:
     void ApplyInputRegion();
     void ApplyGlassClip(ID2D1Geometry* pixels);
     void Paint(Layer& layer, const DrawFn& draw, const RECT* part = nullptr);
-    static void Failed(const char* step, HRESULT hr);
 
     HWND window = nullptr;
     float scale = 1.f, zoom = 1.f;

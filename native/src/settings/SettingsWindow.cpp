@@ -17,6 +17,7 @@
 #include "settings/SettingsLayout.h"
 #include "ui/Loc.h"
 #include "ui/Draw.h"
+#include "ui/Access.h"
 #include "ui/Glyphs.h"
 #include "ui/FluidLook.h"
 #include "ui/Style.h"
@@ -48,6 +49,7 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false, true) {
     LONG_PTR style = GetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE);
     SetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE, style & ~LONG_PTR(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW));
     surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
+    OfferAccess();
     surface.TouchScroll([this] { return dragging ? input::TouchScroll::None : input::TouchScroll::Pixels; });
     search.changed = [this] { Search(); };
     search.redraw = [this] { Render(); };
@@ -96,6 +98,7 @@ void SettingsWindow::RestorePageScroll() {
     context.window = [this] { return surface.Handle(); };
     focused = nullptr;
     view = ViewState{};
+    keyed = Key{nullptr, 0};
     view.arrival = style::Fluid() && style::Animations() ? 0 : 2;
     opening = style::Animations() ? 0 : 1;
     closing = -1;
@@ -558,6 +561,7 @@ void SettingsWindow::Animate() {
 void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
     PaintScope cached(paintCache, context, paintCacheEnabled);
     spots.clear();
+    named = access::Asked();
     D2D1_RECT_F all = D2D1::RectF(0, 0, kWidth, kHeight);
     if (!style::Fluid()) {
         Fill(context, all, 28, palette.surface);
@@ -589,6 +593,7 @@ void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
     Left(context);
     Right(context);
     DropDown(context);
+    DrawKeyed(context);
 }
 
 void SettingsWindow::Render() {
@@ -726,15 +731,20 @@ void SettingsWindow::DropDown(ID2D1DeviceContext* context) {
         else if (hover == key) Fill(context, item, 10, palette.accentLight);
         Words(context, view.comboOptions[size_t(i)], 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
               D2D1::RectF(item.left + 12, item.top, item.right - 12, item.bottom), selected ? palette.white : palette.text);
-        rows.AddSpot({item, key, [this, i] {
+        Spot line{item, key, [this, i] {
                           auto pick = view.comboPick;
                           view.combo = nullptr;
                           if (pick) pick(i);
                           Animate();
-                      }});
+                      }};
+        line.name = loc::T(view.comboOptions[size_t(i)]);
+        line.on = selected;
+        rows.AddSpot(std::move(line));
     }
     context->PopAxisAlignedClip();
 }
+
+bool SettingsWindow::IsDropLine(const Key& key) { return key.first == &kDropKey && key.second >= 10; }
 
 const Spot* SettingsWindow::HitTest(float x, float y) const {
     if (closing >= 0 || (style::Fluid() && opening < .12))
@@ -872,6 +882,7 @@ bool SettingsWindow::ApplyScrollStep(WPARAM& wParam, LPARAM& lParam, float& scal
 }
 
 bool SettingsWindow::FocusSettingsField(float& x, float& y) {
+    ForgetKeyed();
     SetFocus(surface.Handle());
     const Spot* spot = HitTest(x, y);
     TextField* field = spot ? spot->field : nullptr;
@@ -985,6 +996,7 @@ std::optional<bool> SettingsWindow::HandleWindowActions(UINT& message, WPARAM& w
             Focus(&search);
             return true;
         }
+        if (KeyedMessage(wParam)) return true;
         if (FieldMessage(message, wParam, lParam, result)) return true;
         if (wParam == VK_ESCAPE) {
             HandleComboView();

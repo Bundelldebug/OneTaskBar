@@ -6,6 +6,7 @@
 #include "core/RustFeatures.h"
 #include "dock/Dock.h"
 #include "launcher/FolderPanel.h"
+#include "shell/AppGroups.h"
 #include "shell/AppWindows.h"
 #include "shell/DataStore.h"
 #include "ui/DockLook.h"
@@ -20,6 +21,10 @@ constexpr float kGapReach = 8;  // DIPs on either side of the place between two 
 }
 
 void Dock::OpenPlace(const Item& item) {
+    if (PlaceOf(item.pin) == Place::Group) {
+        groups::Open(item.pin.target);
+        return;
+    }
     if (PlaceOf(item.pin) == Place::File) {
         Log("dock", "open a file kept here");
         LaunchApp(L"", item.pin.target);
@@ -35,6 +40,7 @@ void Dock::OpenPlace(const Item& item) {
 }
 
 void Dock::PlaceMenu(const Item& item) {
+    if (PlaceOf(item.pin) == Place::Group) return GroupMenu(item);
     const std::wstring path = item.pin.target;
     std::vector<GlassMenuItem> entries;
     if (PlaceOf(item.pin) == Place::Folder) entries.push_back({1, L"탐색기에서 열기", "folder"});

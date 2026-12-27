@@ -17,7 +17,7 @@ namespace {
 std::wstring FileName(const char* name, size_t length) { return std::wstring(name, name + length); }
 
 // The native app's own files lie beside its log, not among the C# app's.
-bool Native(const std::wstring& name) { return name == L"snippets.json" || name == L"window-layouts.json"; }
+bool Native(const std::wstring& name) { return name == L"snippets.json" || name == L"window-layouts.json" || name == L"groups.json"; }
 
 // Through a file beside it, so that it is whole or as it was.
 bool SaveNative(const std::wstring& name, const char* text, size_t size) {

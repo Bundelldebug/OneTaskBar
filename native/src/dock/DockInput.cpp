@@ -180,7 +180,7 @@ void Dock::AcceptFiles() {
             const int along = Along(MAKELPARAM(at.x, at.y)), index = HitItem(along), gap = GapAt(along);
             DropOver(index, gap);
             // A file kept on the dock takes no others.
-            return gap >= 0 || (index >= 0 && index < int(items.size()) && PlaceOf(items[size_t(index)].pin) != Place::File);
+            return gap >= 0 || (index >= 0 && index < int(items.size()) && PlaceOf(items[size_t(index)].pin) != Place::File && PlaceOf(items[size_t(index)].pin) != Place::Group);
         });
 }
 
@@ -217,7 +217,7 @@ void Dock::DropFiles(const std::vector<std::wstring>& paths) {
     if (const int gap = GapAt(along); gap >= 0) return PinPaths(paths, gap);
     if (index < 0 || index >= int(items.size()) || paths.empty()) return;
     const Item& item = items[size_t(index)];
-    if (PlaceOf(item.pin) == Place::File) return;
+    if (PlaceOf(item.pin) == Place::File || PlaceOf(item.pin) == Place::Group) return;
     if (PlaceOf(item.pin) == Place::Folder) {
         const std::wstring all = rust::Joined(paths);
         otb_folder_take(item.pin.target.data(), item.pin.target.size(), all.data(), all.size(), GetKeyState(VK_CONTROL) < 0);

@@ -148,7 +148,8 @@ void Spring(float& value, float& speed, float target, double seconds, bool fluid
 
 // Prism Override (another device playing): a round record with no words, the app's picture on its label turning like a
 // spinning CD, with faint grooves and no hole in the cover. One turn every 3.2 s.
-void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activity::Item& item, float scale) {
+float DiscTurn() { return float(GetTickCount64() % 3200) / 3200.f * 360.f; }
+void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activity::Item& item, float scale, float turn = DiscTurn()) {
     const float size = std::min(box.right - box.left, box.bottom - box.top);
     const D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     const float r = size / 2;
@@ -160,7 +161,6 @@ void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activit
     Graphics::Instance().D2DFactory()->CreateEllipseGeometry(D2D1::Ellipse(centre, r - 3, r - 3), label.Put());
     D2D1_MATRIX_3X2_F before;
     context->GetTransform(&before);
-    const float turn = float(GetTickCount64() % 3200) / 3200.f * 360.f;
     if (label) context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), label.Get()), nullptr);
     context->SetTransform(D2D1::Matrix3x2F::Rotation(turn, centre) * before);
     const float art = (r - 3) * 2;
@@ -1335,7 +1335,14 @@ void ActivityChips::DrawChipSymbol(const D2D1_COLOR_F& light, ID2D1DeviceContext
     else if (progress >= 0) Ring(context, centre, 16.5f, progress, accent);
 }
 
-static void DrawChipLoading(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, const D2D1_COLOR_F& accent) {
+// The light's left edge along a track that long, now.
+static float LoadingLight(float track) {
+    const double phase = std::fmod(double(GetTickCount64()) / 1250.0, 1.0);
+    const float eased = float(phase < .5 ? 2.0 * phase * phase : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0);
+    return -track * .34f + track * 1.34f * eased;
+}
+
+static void DrawChipLoading(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, const D2D1_COLOR_F& accent, bool light) {
     // Animated bar loading sweep along the bottom edge while an AI assistant is generating a response.
     const bool aiLoading = live_view::LoadingBar(item);
     if (aiLoading && (box.right - box.left) > 80.f) {
@@ -1343,12 +1350,10 @@ static void DrawChipLoading(ID2D1DeviceContext* context, const activity::Item& i
         const float trackW = std::max(1.f, trackR - trackL);
         const float trackY = box.bottom - 4.f;
         Fill(context, D2D1::RectF(trackL, trackY, trackR, trackY + 2.5f), 1.25f, Rgb(0xFFFFFF, .16f));
-        const double phase = std::fmod(double(GetTickCount64()) / 1250.0, 1.0);
-        const float eased = float(phase < .5 ? 2.0 * phase * phase : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0);
-        const float segW = trackW * .34f;
-        const float cx = trackL - segW * .5f + (trackW + segW) * eased;
-        const float sL = std::max(trackL, cx - segW * .5f);
-        const float sR = std::min(trackR, cx + segW * .5f);
+        if (!light) return;
+        const float from = trackL + LoadingLight(trackW);
+        const float sL = std::max(trackL, from);
+        const float sR = std::min(trackR, from + trackW * .34f);
         if (sR > sL + 1.f) Fill(context, D2D1::RectF(sL, trackY, sR, trackY + 2.5f), 1.25f, accent);
     }
 }
@@ -1358,7 +1363,7 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
     context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
     float radius = std::min(kHigh, box.bottom - box.top) / 2;
     if (item.kind == activity::Kind::PrismOverride) {
-        DrawDisc(context, box, item, surface->Scale());
+        if (!(lifted && slot >= 0)) DrawDisc(context, box, item, surface->Scale());
         context->PopLayer();
         return;
     }
@@ -1383,7 +1388,7 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
     DrawChipSymbol(light, context, item, box, radius, pill, copied, clock, accent, disc, centre);
     if (!small) {
         PaintChipContents(context, item, box, fullRight, slot, face, pill, disc, words);
-        DrawChipLoading(context, item, box, accent);
+        DrawChipLoading(context, item, box, accent, !(lifted && slot >= 0));
     }
     // Fluid: a light runs along the edge as it arrives.
     if (slot >= 0 && fluid && since < .8) fluid_look::Sweep(context, box, radius, float(since / .8));
@@ -1536,27 +1541,89 @@ void ActivityChips::PaintExpandedChip(auto& local, auto& ground, auto& light, au
     PaintRevealedActions(light, context, item, expansion, box, alpha, atNow, reveal, icon, lastIndex, firstKey);
 }
 
-// While an assistant answers only the bar along its chip's lower edge moves: that strip is drawn, not the whole row.
-void ActivityChips::PaintLoadingBars() {
+// Nothing on the row moves, opens, comes or goes.
+bool ActivityChips::Still() const {
     const double now = FrameClock::Paced();
-    bool still = !chips.empty() && leaving.empty() && open < 0 && grow <= 0 && !FrameClock::Instance().Running(&copyAt) && (foldAt < 0 || now - foldAt > .8);
-    D2D1_RECT_F strip{1e6f, 1e6f, 0, 0};
-    for (size_t i = 0; still && i < chips.size() && i < items.size(); ++i) {
-        if (items[i].kind == activity::Kind::PrismOverride) still = false;
+    auto& clock = FrameClock::Instance();
+    if (chips.empty() || !leaving.empty() || open >= 0 || grow > 0 || pullIndex >= 0 || clock.Running(&copyAt) || clock.Running(this) || clock.Running(&growTime) ||
+        (foldAt >= 0 && now - foldAt <= .8)) return false;
+    for (size_t i = 0; i < chips.size() && i < items.size(); ++i) {
         const auto motion = motions.find(Identity(items[i]));
-        if (motion != motions.end() && (motion->second.appear < 1 || now - motion->second.appearTime < 1)) still = false;
-        if (!live_view::LoadingBar(items[i])) continue;
-        const Box box = Drawn(i);
-        const float left = box.x - host.x, bottom = box.y - host.y + box.h;
-        strip = D2D1::RectF(std::min(strip.left, left + 14), std::min(strip.top, bottom - 5), std::max(strip.right, left + box.w - 14), std::max(strip.bottom, bottom - .5f));
+        if (motion != motions.end() && (motion->second.appear < 1 || now - motion->second.appearTime < 1)) return false;
     }
-    if (still && strip.right > strip.left) Paint(&strip);
-    else Paint();
+    return true;
 }
 
-void ActivityChips::Paint(const D2D1_RECT_F* part) {
+// After a drawing of the row at rest: a picture for each chip that has something moving.
+void ActivityChips::MakeLifts() {
+    std::set<std::wstring> used;
+    const float scale = surface->Scale();
+    for (size_t i = 0; lifted && i < chips.size() && i < items.size(); ++i) {
+        const bool disc = items[i].kind == activity::Kind::PrismOverride;
+        const Box box = Drawn(i);
+        if (!disc && (!live_view::LoadingBar(items[i]) || box.w <= 80)) continue;
+        const auto id = Identity(items[i]);
+        auto& lift = lifts[id];
+        if (!lift || lift->disc != disc) lift = std::make_unique<Lift>();
+        lift->disc = disc;
+        used.insert(id);
+        const float left = (box.x - host.x) * scale, top = (box.y - host.y) * scale;
+        if (disc) {
+            const LONG x = LONG(std::floor(left)), y = LONG(std::floor(top));
+            const int size = int(std::ceil(std::min(box.w, box.h) * scale)) + 2, wide = int(std::ceil(box.w * scale)) + 2, high = int(std::ceil(box.h * scale)) + 2;
+            if (!lift->picture.Make(*surface, std::max(size, wide), std::max(size, high))) continue;
+            const auto at = D2D1::RectF(left / scale - float(x) / scale, top / scale - float(y) / scale, left / scale - float(x) / scale + box.w, top / scale - float(y) / scale + box.h);
+            lift->picture.Draw(0, {0, 0, std::max(size, wide), std::max(size, high)}, [&](ID2D1DeviceContext* context) { DrawDisc(context, at, items[i], scale, 0); });
+            lift->picture.Window({x, y, x + std::max(size, wide), y + std::max(size, high)});
+        } else {
+            const float track = std::max(1.f, box.w - 32), light = track * .34f;
+            const auto accent = live_view::CompactPalette(items[i], pill_look::On(), Rgb(0x000000, .94f)).accent;
+            const D2D1_RECT_F bar = D2D1::RectF(left + 16 * scale, top + (box.h - 4) * scale, left + (16 + track) * scale, top + (box.h - 1.5f) * scale);
+            const RECT window{LONG(std::floor(bar.left)), LONG(std::floor(bar.top)), LONG(std::ceil(bar.right)), LONG(std::ceil(bar.bottom))};
+            const int width = int(std::ceil(light * scale)) + 1, height = int(window.bottom - window.top);
+            if (!lift->picture.Make(*surface, width, height)) continue;
+            lift->picture.Draw(0, {0, 0, width, height}, [&](ID2D1DeviceContext* context) {
+                const float over = (bar.top - float(window.top)) / scale;
+                Fill(context, D2D1::RectF(0, over, light, over + 2.5f), 1.25f, accent);
+            });
+            Com<ID2D1RoundedRectangleGeometry> ends;
+            Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(bar, 1.25f * scale, 1.25f * scale), ends.Put());
+            lift->picture.Window(window, ends.Get());
+        }
+    }
+    std::erase_if(lifts, [&](const auto& each) { return !used.count(each.first); });
+    if (lifted) MoveLifts();
+}
+
+bool ActivityChips::MoveLifts() {
+    const float scale = surface->Scale();
+    for (size_t i = 0; i < chips.size() && i < items.size(); ++i) {
+        const auto lift = lifts.find(Identity(items[i]));
+        if (lift == lifts.end()) continue;
+        if (!lift->second->picture.Made()) return false;
+        const Box box = Drawn(i);
+        const float left = (box.x - host.x) * scale;
+        if (lift->second->disc) {
+            const float top = (box.y - host.y) * scale;
+            lift->second->picture.Turn(0, DiscTurn(), left - std::floor(left) + box.w * scale / 2, top - std::floor(top) + box.h * scale / 2);
+        } else {
+            const float start = left + 16 * scale;
+            lift->second->picture.Move(0, start - std::floor(start) + LoadingLight(std::max(1.f, box.w - 32)) * scale, 0);
+        }
+        lift->second->picture.Show(true);
+    }
+    return true;
+}
+
+// While an assistant answers or a record turns only their pictures move.
+void ActivityChips::PaintLoadingBars() {
+    if (!lifted || !Still() || !MoveLifts()) Paint();
+}
+
+void ActivityChips::Paint() {
     if (chips.empty() && leaving.empty()) return;
     spots.clear();
+    lifted = style::Animations() && discTimer && Still();
     auto local = [this](const Box& box) { return D2D1::RectF(box.x - host.x, box.y - host.y, box.x - host.x + box.w, box.y - host.y + box.h); };
     const D2D1_COLOR_F ground = Rgb(0x000000, .94f), light = Rgb(0xFFFFFF);
     const bool fluid = style::FluidMotion() && style::Animations();
@@ -1583,11 +1650,8 @@ void ActivityChips::Paint(const D2D1_RECT_F* part) {
         DrawRestingChips(local, now, join, drawChip);
         PaintExpandedChip(local, ground, light, fluid, join, context, drawChip);
     };
-    if (part) {
-        surface->DrawPart(*part, picture);
-        return;
-    }
     surface->Draw(picture);
+    MakeLifts();
     surface->SetInputArea(input);
     bool scrolling = open >= 0 && !folding && (cardTitle.Moving() || cardDetail.Moving());
     UpdateCardScrolling(scrolling);
@@ -1893,7 +1957,19 @@ void ActivityChips::Tick() {
         return;
     }
     if (!leaving.empty()) Animate();
-    if (shown && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime)) Paint();
+    if (!shown || FrameClock::Instance().Running(this) || FrameClock::Instance().Running(&growTime)) return;
+    // The same words as on the last tick: nothing to draw. What has a dial of its own is always drawn.
+    std::wstring words;
+    for (const auto& item : items) {
+        if (!activity::Live(item.kind) || item.progress >= 0 || item.total > 0) {
+            words.clear();
+            break;
+        }
+        words += activity::Key(item) + L"\t" + item.title + L"\t" + item.detail + L"\t" + (item.running ? L"1" : L"0") + L"\n";
+    }
+    if (lifted && Still() && !words.empty() && words == tickWords) return;
+    tickWords = std::move(words);
+    Paint();
 }
 
 void ActivityChips::CopyCode() {

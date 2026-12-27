@@ -28,6 +28,7 @@
 #include "gfx/FramePressureChecks.h"
 #include "gfx/Surface.h"
 #include "gfx/Graphics.h"
+#include "gfx/WaveBench.h"
 #include "gfx/WinComp.h"
 #include "ui/TouchChecks.h"
 #include "ui/IconShape.h"
@@ -877,6 +878,17 @@ int ProbeNowbarInk() {
     return 0;
 }
 
+// --compositor-bench: what a moving picture costs (no input).
+int ProbeCompositor() {
+    RoInitialize(RO_INIT_SINGLETHREADED);
+    Graphics::Instance().Create();
+    wc::Compositor::Instance().Create();
+    RunCompositorBench();
+    Graphics::Instance().Release();
+    RoUninitialize();
+    return 0;
+}
+
 // --hud-test: times the volume bar (no input).
 int ProbeHud() {
     RoInitialize(RO_INIT_SINGLETHREADED);
@@ -1176,6 +1188,7 @@ std::optional<int> ProbeWindowsAndServices(const std::wstring& arguments) {
     if (arguments.find(L"--output-devices-test") != std::wstring::npos) return ProbeOutputDevices();
     if (arguments.find(L"--nowbar-order-test") != std::wstring::npos) return ProbeNowbarOrder();
     if (arguments.find(L"--nowbar-ink-test") != std::wstring::npos) return ProbeNowbarInk();
+    if (arguments.find(L"--compositor-bench") != std::wstring::npos) return ProbeCompositor();
     if (arguments.find(L"--hud-test") != std::wstring::npos) return ProbeHud();
     if (arguments.find(L"--reminder-sync-test") != std::wstring::npos) return google_tasks::ReminderSyncSelfTest() ? 0 : 1;
     if (arguments.find(L"--admin-trust-test") != std::wstring::npos) return admin::trust::SelfTest() ? 0 : 1;

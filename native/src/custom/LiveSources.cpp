@@ -654,6 +654,24 @@ static std::map<std::wstring, bool> InspectTaskbarButton(auto& lastWords, auto& 
     return alerts;
 }
 
+struct BadgeFrame {
+    Com<IUIAutomationElement> element;
+    HWND bar = nullptr;
+    ULONGLONG since = 0;
+} badgeFrame;  // the worker's; let go before its COM ends
+
+// The element all of these buttons are children of, or none when they are not all in one.
+static void TaskbarFrame(IUIAutomation* automation, const Com<IUIAutomationElementArray>& all, IUIAutomationCondition* buttons, Com<IUIAutomationElement>& frame) {
+    int count = 0, children = 0;
+    Com<IUIAutomationElement> first, parent;
+    Com<IUIAutomationTreeWalker> walker;
+    Com<IUIAutomationElementArray> among;
+    if (FAILED(all->get_Length(&count)) || count <= 0 || FAILED(all->GetElement(0, first.Put())) || !first || FAILED(automation->get_RawViewWalker(walker.Put())) ||
+        FAILED(walker->GetParentElement(first.Get(), parent.Put())) || !parent || FAILED(parent->FindAll(TreeScope_Children, buttons, among.Put())) || !among ||
+        FAILED(among->get_Length(&children)) || children != count) return;
+    frame = std::move(parent);
+}
+
 // Discord's mute and deafen switches in its window — on when checked, or when named for undoing it.
 // Windows' taskbar buttons (hidden under the dock, still there) and whether each carries a badge.
 std::map<std::wstring, bool> TaskbarAlerts(IUIAutomation* automation, std::map<std::wstring, std::wstring>& lastWords) {
@@ -678,7 +696,19 @@ std::map<std::wstring, bool> TaskbarAlerts(IUIAutomation* automation, std::map<s
     cache->AddProperty(UIA_ItemStatusPropertyId);
     // Only the app buttons ("Appid: ...") are looked at.
     if (auto apps = ButtonsNaming(automation, {}, {L"Appid:"})) buttons = std::move(apps);
+    // Looking through the whole taskbar goes through the helpers of its old child windows each time. The app buttons all
+    // stand in one frame: that is asked, and the whole taskbar again every minute or when the frame no longer answers.
+    auto& [frame, frameBar, framed] = badgeFrame;
+    int count = 0;
+    if (frame && frameBar == bar && GetTickCount64() - framed < 60000 && SUCCEEDED(frame->FindAllBuildCache(TreeScope_Children, buttons.Get(), cache.Get(), found.Put())) && found &&
+        SUCCEEDED(found->get_Length(&count)) && count > 0)
+        return InspectTaskbarButton(lastWords, alerts, found);
+    found.Reset();
+    frame.Reset();
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return alerts;
+    TaskbarFrame(automation, found, buttons.Get(), frame);
+    frameBar = bar;
+    framed = GetTickCount64();
     return InspectTaskbarButton(lastWords, alerts, found);
 }
 
@@ -1522,6 +1552,7 @@ static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& 
     }
     captureDevices.Reset();
     claudeStopKey = {};
+    badgeFrame = {};
     automation = {};
     if (SUCCEEDED(init)) CoUninitialize();
 }

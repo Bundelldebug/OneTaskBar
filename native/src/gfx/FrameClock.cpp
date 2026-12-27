@@ -19,7 +19,7 @@ namespace otb {
 namespace {
 constexpr double kInterval60 = 1.0 / 66.0;
 // Decoration (the media wave) moves about a DIP per picture at 30 to 36 a second. What a picture costs is handing it to
-// the desktop compositor, not drawing it, so half as many take half the processor for as long as music plays.
+// the desktop compositor, not drawing it: what moves for minutes is a Sprite, whose steps cost a fifth of a picture.
 constexpr double kPassiveInterval = 1.0 / 38.0;
 constexpr double kFirstFrame = 1.0 / 120;
 // After a hitch the motion goes on from about where it was instead of leaping to where it would have been.
@@ -367,7 +367,7 @@ int RunMessageLoop() {
     for (;;) {
         auto& clock = FrameClock::Instance();
         const bool still = !clock.Active() || clock.Unseen();
-        if (!still) {
+        if (!still && !clock.Decoration()) {
             ULONGLONG now = GetTickCount64();
             if (!busySince) busySince = now;
             if (now - busySince > 20000 && now - busyLogged > 60000) {

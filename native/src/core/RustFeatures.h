@@ -235,6 +235,13 @@ void otb_access_set(void (*read)(HWND window, void* into, OtbAccessAdd add), boo
 LRESULT otb_access_answer(HWND window, WPARAM w, LPARAM l);
 void otb_access_tell(HWND window, int32_t id);
 void otb_access_end(HWND window);
+// App groups (shell/AppGroups): kept with the places of their windows, read, changed, opened. The fields of an app (name,
+// app id, target, executable, program) are parted by 0x1f, apps by a zero.
+OtbText otb_group_save(const wchar_t* path, size_t path_len, const wchar_t* id, size_t id_len, const wchar_t* apps, size_t apps_len, int32_t lang);
+OtbText otb_group_read(const wchar_t* path, size_t path_len, const wchar_t* id, size_t id_len);
+bool otb_group_change(const wchar_t* path, size_t path_len, const wchar_t* id, size_t id_len, int32_t what, size_t index, const wchar_t* text, size_t text_len);
+OtbText otb_group_open(const wchar_t* path, size_t path_len, const wchar_t* id, size_t id_len);
+OtbText otb_window_program(HWND window);
 // A folder kept on the dock. The list: "ok" (or "gone"), then "d" or "f" and a name each. What a path is: 1 a folder, 2 a
 // file, 0 a program or a shortcut. Files put into it as Explorer does it, and Windows' window for choosing one.
 OtbText otb_folder_list(const wchar_t* path, size_t length, bool newest);

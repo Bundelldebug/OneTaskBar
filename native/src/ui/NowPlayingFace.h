@@ -18,20 +18,21 @@ inline const std::array<WavePoint, 65>& WavePoints() {
     }();
     return points;
 }
-inline void Wave(ID2D1DeviceContext* context,D2D1_RECT_F shape,D2D1_COLOR_F waveTone,float waveAmount,double activityTime,
-                 Com<ID2D1SolidColorBrush> (&waveBrushes)[3]){
-    for (int layer = 0; layer < 3; ++layer) {
+// Radians a second each ribbon runs.
+inline double WaveSpeed(int layer) { return 1.8 + layer * .22; }
+inline void WaveLayer(ID2D1DeviceContext* context,D2D1_RECT_F shape,D2D1_COLOR_F waveTone,float waveAmount,double activityTime,int layer,
+                      Com<ID2D1SolidColorBrush>& brush){
         const float white = .12f + layer * .27f;
         const auto colour = D2D1::ColorF(waveTone.r + (1 - waveTone.r) * white, waveTone.g + (1 - waveTone.g) * white,
                                         waveTone.b + (1 - waveTone.b) * white, .8f * waveAmount);
-        if (!waveBrushes[layer]) context->CreateSolidColorBrush(colour, waveBrushes[layer].Put());
-        else waveBrushes[layer]->SetColor(colour);
-        if (!waveBrushes[layer]) continue;
+        if (!brush) context->CreateSolidColorBrush(colour, brush.Put());
+        else brush->SetColor(colour);
+        if (!brush) return;
         Com<ID2D1PathGeometry> path;
         Com<ID2D1GeometrySink> sink;
-        if (FAILED(Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put())) || FAILED(path->Open(sink.Put()))) continue;
+        if (FAILED(Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put())) || FAILED(path->Open(sink.Put()))) return;
         sink->BeginFigure(D2D1::Point2F(shape.left, shape.bottom + 1), D2D1_FIGURE_BEGIN_FILLED);
-        const float phase = float(activityTime * (1.8 + layer * .22) + layer * 1.7);
+        const float phase = float(activityTime * WaveSpeed(layer) + layer * 1.7);
         const float sine = std::sin(phase), cosine = std::cos(phase);
         for (const auto& point : WavePoints()) {
             const float wave = point.sine * cosine + point.cosine * sine;
@@ -40,8 +41,11 @@ inline void Wave(ID2D1DeviceContext* context,D2D1_RECT_F shape,D2D1_COLOR_F wave
         }
         sink->AddLine(D2D1::Point2F(shape.right, shape.bottom + 1));
         sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-        if (SUCCEEDED(sink->Close())) context->FillGeometry(path.Get(), waveBrushes[layer].Get());
-    }
+        if (SUCCEEDED(sink->Close())) context->FillGeometry(path.Get(), brush.Get());
+}
+inline void Wave(ID2D1DeviceContext* context,D2D1_RECT_F shape,D2D1_COLOR_F waveTone,float waveAmount,double activityTime,
+                 Com<ID2D1SolidColorBrush> (&waveBrushes)[3]){
+    for (int layer = 0; layer < 3; ++layer) WaveLayer(context, shape, waveTone, waveAmount, activityTime, layer, waveBrushes[layer]);
 }
 template<class Spot> void Face(ID2D1DeviceContext* context,D2D1_RECT_F shape,D2D1_COLOR_F ink,ID2D1Bitmap* art,
                                const MediaSession::State& media,Marquee& capsuleTitle,Spot spot){

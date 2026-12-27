@@ -3,6 +3,7 @@
 #include "ui/Loc.h"
 #include "dock/Dock.h"
 #include "launcher/FolderPanel.h"
+#include "launcher/GroupPanel.h"
 #include "shell/SamsungSelect.h"
 #include "launcher/AppMenu.h"
 #include "search/SearchCommand.h"
@@ -46,6 +47,7 @@
 #include "ui/BatteryPill.h"
 #include "dock/DuoStatus.h"
 #include "ui/Draw.h"
+#include "shell/AppGroups.h"
 #include "shell/DataStore.h"
 #include "shell/SnapGroups.h"
 #include "shell/StartData.h"
@@ -199,12 +201,18 @@ std::wstring ShortcutName(const std::wstring& key) {
 }
 
 std::wstring DockIconIdentity(const Pin& pin) {
+    if (PlaceOf(pin) == Place::Group) return groups::Of(pin.target).apps.empty() ? L"" : DockIconIdentity(groups::Of(pin.target).apps.front().pin);
     if (PlaceOf(pin) != Place::None) return pin.target;
     std::wstring id = CatalogId(pin);
     return id.empty() ? pin.Identity() : id;
 }
 
 std::wstring DockIconSource(const Pin& pin) {
+    // Where only one picture fits (dragging, the overflow) a group shows its first app.
+    if (PlaceOf(pin) == Place::Group) {
+        const auto& apps = groups::Of(pin.target).apps;
+        return apps.empty() ? L"" : DockIconSource(apps.front().pin);
+    }
     if (PlaceOf(pin) != Place::None) return pin.target;
     // The app's catalog entry first, as StartTile::IconSource does: the same picture in the dock and in Start.
     if (std::wstring id = CatalogId(pin); AppsFolderId(id)) return L"shell:AppsFolder\\" + id;
@@ -274,7 +282,7 @@ Dock::~Dock() {
     for (const void* key : {static_cast<const void*>(&apps), static_cast<const void*>(&start), static_cast<const void*>(&status),
                             static_cast<const void*>(&slides), static_cast<const void*>(&charge), static_cast<const void*>(&duoPhase)})
         FrameClock::Instance().Stop(key);
-    KillTimer(apps.Handle(), 0x6181);
+    FrameClock::Instance().Stop(&loadingTimer);
     FrameClock::Instance().Stop(&slideAway);
     FrameClock::Instance().Stop(&rowKey);
     if (edge) DestroyWindow(edge);
@@ -914,6 +922,7 @@ static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
 
 void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brush, auto& item, float& fade,
     D2D1_RECT_F& box) {
+    if (PlaceOf(item.pin) == Place::Group) return DrawGroupIcon(context, item, box, fade);
     // a window of it asks for attention — a red glow behind it, slowly rising and falling.
     bool attention = std::any_of(item.windows.begin(), item.windows.end(), [this](HWND window) { return flashing.count(window) > 0; });
     if (attention) DrawAttention(context, box, fade, attentionPulse);
@@ -1012,6 +1021,11 @@ void Dock::DrawAppIndicator(const ULONGLONG& now, bool& animateLoading, ID2D1Dev
         brush->SetColor(Ink(.16f * fade));
         context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(lo, cy-half, hi, cy+half)), half, half), brush.Get());
         const float phase = moving ? .5f - .5f * std::cos(float(now % 1200) * .005235988f) : .5f;
+        // The running part is a picture of its own (SyncRunners) unless the cell is being pressed or dragged.
+        if (moving && cell == 1 && fade == 1) {
+            brush->SetColor(Ink());
+            return;
+        }
         const float startX = lo + (hi - lo - 8 * cell) * phase;
         brush->SetColor(D2D1::ColorF(0x409CFF, fade));
         context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(startX, cy-half, startX+8*cell, cy+half)), half, half), brush.Get());
@@ -1083,7 +1097,6 @@ void Dock::DrawMuteMark(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush
 void Dock::DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scale, ID2D1DeviceContext*& context,
     const bool& dex, auto& brush, const float& iconSize) {
     for (size_t i = 0; i < items.size(); ++i) {
-        if (partItem >= 0 && std::abs(int(i) - partItem) > 1) continue;
         const auto& item = items[i];
         // While an app is dragged the others slide to their new places and its own is dimmed to 28 %.
         float x = ItemX(i) + SlideOf(item.pin.key);
@@ -1140,7 +1153,7 @@ void Dock::DrawDexOverflow(const ULONGLONG& now, bool& animateLoading, float& sc
     context->CreateSolidColorBrush(Ink(), brush.Put());
     DrawLauncherButtons(context, dex, brush);
     DrawGap(context, brush.Get());
-    if (partItem < 0) DrawStop(context, apps.Handle());
+    DrawStop(context, apps.Handle());
     // The Dex bar is 2 shorter and its icons are 27.
     const float iconSize = dex ? 28.f : kIcon;
     D2D1_MATRIX_3X2_F unshifted;
@@ -1158,25 +1171,72 @@ void Dock::DrawDexOverflow(const ULONGLONG& now, bool& animateLoading, float& sc
     }
 }
 
-// The bar under an app that is starting or answering runs 25 times a second, for minutes when an AI answers. Only its own
-// cell is drawn again; false when more than that has changed.
+bool Dock::Runs(size_t index) const {
+    return paintedAppSignals[index].progress < 0 && (paintedAppSignals[index].progress == -2 || launching.count(items[index].pin.key));
+}
+
+// The running part's place in the window (DIPs), as DrawAppIndicator draws it in a cell at rest.
+D2D1_RECT_F Dock::RunnerAt(size_t index, ULONGLONG now) const {
+    const bool dex = style::DexLowerBar();
+    const float centre = ItemX(index) + SlideOf(items[index].pin.key) + pitch / 2, cy = (dex ? 21.f : 22.f) + (dex ? 16.f : 17.f), half = 1.55f;
+    const float phase = .5f - .5f * std::cos(float(now % 1200) * .005235988f), startX = centre - 10 + 12 * phase;
+    auto box = AppRect(D2D1::RectF(startX, cy - half, startX + 8, cy + half));
+    if (dex) box.top -= 1, box.bottom -= 1;
+    return box;
+}
+
+bool Dock::PlaceRunner(size_t index, ULONGLONG now) {
+    auto& runner = runners[items[index].pin.key];
+    if (!runner) runner = std::make_unique<Runner>();
+    const auto at = RunnerAt(index, now);
+    const float scale = apps.Scale();
+    const LONG left = LONG(std::floor(at.left * scale)), top = LONG(std::floor(at.top * scale));
+    const bool upright = at.bottom - at.top > at.right - at.left;
+    const int width = int(std::ceil((at.right - at.left) * scale)) + 2, height = int(std::ceil((at.bottom - at.top) * scale)) + 2;
+    // Across its way it keeps its place between two pixels inside the picture; along it the compositor does.
+    const float insetX = upright ? at.left - left / scale : 0, insetY = upright ? 0 : at.top - top / scale;
+    const bool fresh = !runner->picture.Made();
+    if (!runner->picture.Make(apps, width, height)) return false;
+    if (fresh || runner->at.right - runner->at.left != at.right - at.left || (upright ? runner->at.left != at.left : runner->at.top != at.top)) {
+        runner->picture.Draw(0, {0, 0, width, height}, [&](ID2D1DeviceContext* context) {
+            Com<ID2D1SolidColorBrush> blue;
+            context->CreateSolidColorBrush(D2D1::ColorF(0x409CFF), blue.Put());
+            const auto body = D2D1::RectF(insetX, insetY, insetX + at.right - at.left, insetY + at.bottom - at.top);
+            if (blue) context->FillRoundedRectangle(D2D1::RoundedRect(body, 1.55f, 1.55f), blue.Get());
+        });
+        runner->picture.Window({0, 0, apps.PixelWidth(), apps.PixelHeight()});
+    }
+    runner->at = at;
+    runner->picture.Move(0, upright ? float(left) : at.left * scale, upright ? at.top * scale : float(top));
+    runner->picture.Show(true);
+    return true;
+}
+
+// After a drawing of the dock: a runner for each busy app at rest, none for the others.
+void Dock::SyncRunners(ULONGLONG now) {
+    std::set<std::wstring> busy;
+    if (style::Animations() && dragKey.empty() && paintedAppSignals.size() == items.size())
+        for (size_t i = 0; i < items.size(); ++i) {
+            const DockPress* motion = PressOf(int(i));
+            if (!Runs(i) || (motion && (motion->cell.scale.value != 1 || motion->cell.opacity.value != 1))) continue;
+            if (PlaceRunner(i, now)) busy.insert(items[i].pin.key);
+        }
+    std::erase_if(runners, [&](const auto& each) { return !busy.count(each.first); });
+}
+
+// The bar under an app that is starting or answering runs for minutes when an AI answers: only its picture is moved, 38
+// times a second. False when more than that has changed.
 bool Dock::DrawLoadingParts() {
     const auto now = GetTickCount64();
     if (!displayApps || !dragKey.empty() || paintedAppSignals.size() != items.size()) return false;
     for (const auto& [key, launch] : launching)
         if (!launch.Active(now)) return false;
     bool any = false;
-    float scale = apps.Scale();
     for (size_t i = 0; i < items.size(); ++i) {
-        const auto& key = items[i].pin.key;
-        if (paintedAppSignals[i].progress >= 0 || (paintedAppSignals[i].progress != -2 && !launching.count(key))) continue;
+        if (!Runs(i)) continue;
         any = true;
-        const float x = ItemX(i) + SlideOf(key);
-        bool moving = false;
-        partItem = int(i);
-        apps.DrawPart(AppRect(D2D1::RectF(x, 0, x + ItemWidth(i), kHeight)), [&](ID2D1DeviceContext* context) { DrawDexOverflow(now, moving, scale, context); });
-        partItem = -1;
-        if (!moving) return false;
+        const auto runner = runners.find(items[i].pin.key);
+        if (!style::Animations() || runner == runners.end() || !PlaceRunner(i, now)) return false;
     }
     return any;
 }
@@ -1196,11 +1256,13 @@ void Dock::DrawApps() {
     apps.Draw([&](ID2D1DeviceContext* context) {
         DrawDexOverflow(now, animateLoading, scale, context);
     });
+    SyncRunners(now);
     animateLoading &= apps.Visible() && !concealedFull && !concealedTray && presence > 0.f;
     if (animateLoading != loadingTimer) {
         loadingTimer = animateLoading;
-        if (loadingTimer) SetTimer(apps.Handle(), 0x6181, 40, nullptr);
-        else KillTimer(apps.Handle(), 0x6181);
+        // On the frames of the media wave: two pictures at once cost the desktop compositor one round.
+        if (loadingTimer) FrameClock::Instance().RunPassive(&loadingTimer, [this](double) { return RefreshVisibleApps(); });
+        else FrameClock::Instance().Stop(&loadingTimer);
     }
 }
 
@@ -2198,16 +2260,11 @@ bool Dock::RefreshFlashingApps() {
 }
 
 bool Dock::RefreshVisibleApps() {
-    // Nobody sees the bar run while every display is off.
-    if (!otb_display_on()) return true;
     if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f) {
         if (!DrawLoadingParts()) DrawApps();
     }
-    else {
-        KillTimer(apps.Handle(), 0x6181);
-        loadingTimer = false;
-    }
-    return true;
+    else loadingTimer = false;
+    return loadingTimer;
 }
 
 bool Dock::UpdatePreviewItems(LPARAM& lParam, LRESULT& result) {
@@ -2285,9 +2342,6 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
         if (wParam == kCoverPending) {
             LookForCover(DockDisplays::ExternalWindow(GetForegroundWindow()));
             return true;
-        }
-        if (wParam == 0x6181) {
-            return RefreshVisibleApps();
         }
         if (wParam == 41) {
             // Reuse the existing badge tick for games that resize without an appbar event.
@@ -2434,6 +2488,7 @@ bool Dock::OpenStartMenu() {
     entries.push_back({7, L"화면 조각 고정", "pin"});
     entries.push_back({8, L"화면에서 크기 재기", "screenshot"});
     if (data::Writable()) entries.push_back({12, L"폴더를 작업표시줄에 고정", "folder"});
+    if (data::Writable()) entries.push_back({13, loc::Say(L"열린 앱을 묶음으로 만들기", L"Make a group of the open apps", L"開いているアプリをグループにする", L"将打开的应用编为一组"), "apps"});
     entries.push_back({3, L"창 배치 저장", "window"});
     entries.push_back({4, L"창 배치 복원", "window"});
     entries.push_back({10, L"열린 창 바둑판 정렬", "window"});
@@ -2451,6 +2506,8 @@ bool Dock::OpenStartMenu() {
         otb_pick_start(choice - 5, rust::Lang());
     } else if (choice == 12) {
         PickFolder();
+    } else if (choice == 13) {
+        NewGroup();
     } else if (choice == 9) {
         otb_windows_gather(rust::Lang());
     } else if (choice == 10 || choice == 11) {

@@ -29,6 +29,7 @@ pub mod file_lists;
 pub mod files;
 pub mod find_mouse;
 pub mod folder;
+pub mod groups;
 pub mod grid;
 pub mod heavy;
 pub mod holidays;

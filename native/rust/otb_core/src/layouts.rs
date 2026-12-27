@@ -29,19 +29,19 @@ pub enum Task {
 }
 
 #[derive(Clone, PartialEq, Debug)]
-struct Place {
-    program: String,
+pub(crate) struct Place {
+    pub(crate) program: String,
     class: String,
     /// Tells an app's windows apart. The title itself is not kept.
     title: String,
     /// 0 a window, 1 maximized, 2 on the taskbar.
-    state: i64,
-    rect: [i32; 4],
+    pub(crate) state: i64,
+    pub(crate) rect: [i32; 4],
 }
 
-struct Open {
-    handle: HWND,
-    place: Place,
+pub(crate) struct Open {
+    pub(crate) handle: HWND,
+    pub(crate) place: Place,
 }
 
 /// "창 배치 저장 업무": the task and the name, as it was typed.
@@ -61,7 +61,7 @@ fn mark(title: &str) -> String {
     format!("{hash:016x}")
 }
 
-fn program_of(window: HWND) -> Option<String> {
+pub(crate) fn program_of(window: HWND) -> Option<String> {
     let process = app_process(window);
     if process == 0 || process == unsafe { GetCurrentProcessId() } {
         return None;
@@ -117,7 +117,7 @@ fn read(window: HWND) -> Option<Open> {
 }
 
 /// From the top one down.
-fn open_windows() -> Vec<Open> {
+pub(crate) fn open_windows() -> Vec<Open> {
     let mut found = Vec::new();
     let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize)) };
     found
@@ -129,7 +129,7 @@ pub fn open_handles() -> Vec<HWND> {
 }
 
 /// Which open window goes to which kept place: the same title first, then the same kind of window of the same program.
-fn matched(kept: &[Place], open: &[Place]) -> Vec<(usize, usize)> {
+pub(crate) fn matched(kept: &[Place], open: &[Place]) -> Vec<(usize, usize)> {
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for exact in [true, false] {
         for (k, place) in kept.iter().enumerate() {
@@ -148,7 +148,7 @@ fn matched(kept: &[Place], open: &[Place]) -> Vec<(usize, usize)> {
     pairs
 }
 
-fn put(window: HWND, place: &Place) {
+pub(crate) fn put(window: HWND, place: &Place) {
     let [left, top, right, bottom] = place.rect;
     let rect = RECT { left, top, right, bottom };
     unsafe {
@@ -181,12 +181,12 @@ fn put(window: HWND, place: &Place) {
 
 // ---- the file ----
 
-fn to_json(places: &[Place], at: &SYSTEMTIME) -> Value {
+pub(crate) fn to_json(places: &[Place], at: &SYSTEMTIME) -> Value {
     let rows: Vec<Value> = places.iter().map(|p| json!({"program": p.program, "class": p.class, "title": p.title, "state": p.state, "rect": p.rect})).collect();
     json!({"saved": [at.wYear, at.wMonth, at.wDay, at.wHour, at.wMinute], "windows": rows})
 }
 
-fn from_json(value: &Value) -> Vec<Place> {
+pub(crate) fn from_json(value: &Value) -> Vec<Place> {
     let row = |row: &Value| {
         let text = |key: &str| row[key].as_str().map(str::to_string);
         let rect: Vec<i32> = row["rect"].as_array()?.iter().filter_map(|n| n.as_i64().and_then(|n| i32::try_from(n).ok())).collect();
@@ -197,7 +197,7 @@ fn from_json(value: &Value) -> Vec<Place> {
     value["windows"].as_array().map(|rows| rows.iter().filter_map(row).collect()).unwrap_or_default()
 }
 
-fn load(path: &Path) -> Map<String, Value> {
+pub(crate) fn load(path: &Path) -> Map<String, Value> {
     std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
 }
 

@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "gfx/Sprite.h"
 #include "activity/Activities.h"
 #include "custom/Rubber.h"
 #include "ui/Marquee.h"
@@ -139,9 +140,20 @@ private:
     Box CardBox() const { return CardBox(open); }
     Box CardBox(int index) const;
     Box Drawn(size_t index) const;
-    // `part`: only that piece of the picture is drawn again.
-    void Paint(const D2D1_RECT_F* part = nullptr);
+    void Paint();
     void PaintLoadingBars();
+    // What moves for minutes on chips at rest, the light along an answering assistant's chip and a turning record, is a
+    // picture over them that is only moved (Lifted). While chips come, go, open or are dragged they draw it themselves.
+    struct Lift {
+        Sprite picture;
+        bool disc = false;
+    };
+    std::map<std::wstring, std::unique_ptr<Lift>> lifts;
+    bool lifted = false;
+    std::wstring tickWords;  // what the row said when the clock last drew it
+    bool Still() const;
+    void MakeLifts();
+    bool MoveLifts();
     // one drawing at the end of the frame for all its springs (placing the window first if any asked).
     void FrameDraw(bool place);
     bool framePlace = false;

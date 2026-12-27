@@ -1,4 +1,5 @@
 #include "settings/SettingsPaint.h"
+#include "ui/Access.h"
 #include "ui/Loc.h"
 
 #include <cmath>
@@ -73,6 +74,7 @@ void Words(ID2D1DeviceContext* context, const std::wstring& text, float size, DW
            D2D1_COLOR_F color) {
     if (!context || text.empty())
         return;
+    access::Said(loc::T(text));
     TextStyle style{size, box.right - box.left, box.bottom - box.top, 0, weight, align, false, false, true};
     auto layout = PaintLayout(loc::T(text), style);
     if (!layout)
@@ -87,6 +89,7 @@ float Paragraph(ID2D1DeviceContext* context, const std::wstring& source, float s
                 float line, Align align, DWRITE_FONT_WEIGHT weight) {
     if (source.empty()) return 0;
     const std::wstring& text = loc::T(source);
+    if (context) access::Said(text);
     TextStyle style{size, width, 4000, line, weight, align, true, true, false};
     auto layout = PaintLayout(text, style);
     if (!layout)

@@ -13,7 +13,8 @@ struct Pin {
 };
 
 // A folder or a file kept on the dock instead of an app. Its key says so: the disk is not asked while the dock is drawn.
-enum class Place { None, Folder, File };
+// A group (shell/AppGroups) has its id for a target.
+enum class Place { None, Folder, File, Group };
 Place PlaceOf(const Pin& pin);
 Pin PlacePin(const std::wstring& path, Place kind);
 

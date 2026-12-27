@@ -4,6 +4,7 @@
 #include <windowsx.h>
 #include <shellscalingapi.h>
 
+#include "gfx/Animations.h"
 #include "gfx/BackdropEffect.h"
 #include "ui/Style.h"
 
@@ -305,6 +306,16 @@ void Surface::SetContentMotion(float opacity, float value, float originX, float 
     visual->put_CenterPoint(wc::N::Vector3{pixelWidth * originX, pixelHeight * originY, 0});
     visual->put_Scale(wc::N::Vector3{value, value, 1});
     visual->put_Offset(wc::N::Vector3{0, shiftY * scale, 0});
+}
+
+bool Surface::SlideContent(float from, float to, double seconds, int steps) {
+    if (!content.visual) return false;
+    auto visual = AsVisual(content.visual);
+    if (seconds <= 0) {
+        wc::StopSlide(visual.Get());
+        return true;
+    }
+    return wc::Slide(visual.Get(), {from * scale, 0, 0}, {to * scale, 0, 0}, seconds, steps);
 }
 
 void Surface::SetContentClip(ID2D1Geometry* outline) {

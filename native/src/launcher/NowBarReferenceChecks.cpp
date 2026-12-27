@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include <dwmapi.h>
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "PanelProbe.h"
@@ -261,14 +262,71 @@ void NowBar::CheckPlayingRibbon(auto& check, auto& bar, const float& width) {
     check(L"Resting renderer retains no expanded-player canvas", resting.right - resting.left <= LONG(width * bar.surface->Scale() + 2) && resting.bottom - resting.top <= LONG(44 * bar.surface->Scale() + 2));
 }
 
+// The wave as a moved picture against the wave as the capsule draws it, at the same moment of it.
+void NowBar::CheckReel(auto& check, auto& bar, auto& capture) {
+    auto pixels = [&] {
+        PumpReference(120);  // what was drawn is handed over from the message loop
+        DwmFlush();
+        RECT at{};
+        GetWindowRect(bar.Handle(), &at);
+        const int width = at.right - at.left, height = at.bottom - at.top;
+        std::vector<UINT32> values(size_t(width) * size_t(height));
+        HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+        HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
+        HGDIOBJ before = SelectObject(copy, bitmap);
+        BitBlt(copy, 0, 0, width, height, screen, at.left, at.top, SRCCOPY);
+        SelectObject(copy, before);
+        BITMAPINFO info{};
+        info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+        GetDIBits(copy, bitmap, 0, UINT(height), values.data(), &info, DIB_RGB_COLORS);
+        DeleteObject(bitmap);
+        DeleteDC(copy);
+        ReleaseDC(nullptr, screen);
+        // Only the foot, where the wave is.
+        return std::vector<UINT32>(values.end() - width * int(9 * bar.surface->Scale()), values.end());
+    };
+    PumpReference(700);
+    check(L"The playing wave becomes a picture that is only moved", bar.reelShows && bar.reel.Shown());
+    FrameClock::Instance().Stop(&bar.activity);
+    // A moment that falls on a picture of the first ribbon; the others are within half a step of it.
+    int worst = 0, differing = 0;
+    size_t compared = 0;
+    for (double time : {3.0, 7.4, 11.9}) {
+        bar.activityTime = time;
+        bar.StepSprites();
+        bar.Paint();
+        const bool moved = bar.StepSprites();
+        const auto reel = pixels();
+        if (time == 3.0) capture(L"nowbar-reel");
+        bar.HideSprites();
+        bar.Paint();
+        const auto drawn = pixels();
+        if (time == 3.0) capture(L"nowbar-drawn");
+        if (!moved || reel.size() != drawn.size()) differing = 1 << 20;
+        for (size_t i = 0; i < std::min(reel.size(), drawn.size()); ++i) {
+            const int off = std::max(std::abs(int(reel[i] & 255) - int(drawn[i] & 255)), std::abs(int(reel[i] >> 16 & 255) - int(drawn[i] >> 16 & 255)));
+            worst = std::max(worst, off);
+            differing += off > 24;
+            ++compared;
+        }
+    }
+    Log("nowbar", "reel against drawing: " + std::to_string(differing) + " of " + std::to_string(compared) + " pixels differ, at most by " + std::to_string(worst));
+    check(L"It is the picture the capsule drew", compared > 0 && differing < int(compared / 200));
+    bar.UpdateActivity();
+}
+
 void NowBar::ExerciseRibbonFrames(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar, const float& width,
     auto& wavePixels, auto& capture) {
     check(L"Playing ribbon uses the display frame clock", FrameClock::Instance().Running(&bar.activity));
     CheckPlayingRibbon(check, bar, width);
     check(L"Playing short-title capsule captured", capture(L"nowbar-reference-playing"));
     const auto playingPixels = wavePixels();
+    CheckReel(check, bar, capture);
     CheckTitleCenter(paintCpuUs, paintWallUs, check, bar);
     check(L"Long title keeps identical capsule width and scrolls", bar.Fit(false).w == width && bar.capsuleTitle.Moving());
+    PumpReference(700);
+    check(L"A long title moves as a picture over the capsule", bar.capsuleTitle.Lifted());
+    capture(L"nowbar-title-lifted");
     check(L"Wave and title share one frame source", !bar.titleTimer && FrameClock::Instance().Running(&bar.activity));
     bar.media.playing = false;
     bar.Refresh();

@@ -15,6 +15,8 @@ void NowBar::RetireReference() {
     for (auto& brush : waveBrushes) brush.Reset();
     referenceDevice.Reset();
     bodyClip.Reset();
+    reelShows = false;
+    reel.Close();
 }
 
 void NowBar::DrawReference(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, D2D1_COLOR_F ink) {
@@ -27,7 +29,7 @@ void NowBar::DrawReference(ID2D1DeviceContext* context, const D2D1_RECT_F& shape
 
 void NowBar::DrawReferenceWave(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
     // The ribbon settles into the floor as playback pauses; draw it behind the evenly inset circular cover.
-    if (waveAmount <= 0) return;
+    if (waveAmount <= 0 || reelShows) return;
     Com<ID2D1Device> device;
     context->GetDevice(device.Put());
     auto identity = device.As<IUnknown>();

@@ -23,10 +23,10 @@ private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar
 | App names, a button for every window, combine when full or never | Start11, StartAllBack, DisplayFusion, Windows 11 | done, A1C8 (`DockCombine`) |
 | Folders and files on the bar, opened as a grid; drop files into them | Start11, Nexus (Grid Stacks), MyDockFinder | done, A1C8 (`FolderPanel`) |
 | Words that stay readable on glass over a bright screen | all (solid or tuned plates) | done, A1C9: at least 4.5:1 over a white window |
-| Screen readers: names, roles and presses for what the bar and panels show | Windows' own taskbar; nobody advertises it | done for the dock and panels, A1C9 (`access.rs`); the settings window is open |
-| The bar by keyboard alone (as Win+T, Win+B) | Windows, Nexus (hotkeys) | done, A1C9 (Win+T, Win+B, Tab); the settings window is open |
+| Screen readers: names, roles and presses for what the bar and panels show | Windows' own taskbar; nobody advertises it | done: dock and panels A1C9 (`access.rs`), settings window A1D1 |
+| The bar by keyboard alone (as Win+T, Win+B) | Windows, Nexus (hotkeys) | done: A1C9 (Win+T, Win+B, Tab), settings window A1D1 |
 | High contrast | Windows | done, A1C9 (`HighContrast`, or Windows' contrast themes) |
-| Several apps as one group that starts together | Start11 (workspaces), Nexus (Launch Pads) | open |
+| Several apps as one group that starts together | Start11 (workspaces), Nexus (Launch Pads) | done, A1D1 (`groups.rs`) |
 | Recently closed windows and apps, opened again | Start11 ("More") | open |
 | Memory: 25 to 37 MB against our 170 to 200 MiB | Smooth | open, find out what holds it |
 | A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | open |

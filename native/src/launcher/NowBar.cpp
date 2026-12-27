@@ -494,7 +494,7 @@ void NowBar::UpdateActivity() {
         activityTime += seconds * (.15 + .85 * waveAmount);
         const bool keep = (sideCapsule || referenceStyle) && shown && !expanded && (media.playing || waveAmount > 0) && style::Animations();
         if (!keep) FrameClock::Instance().Stop(&activity);
-        Paint();
+        if (!keep || !StepSprites()) Paint();
         return keep;
     });
 }
@@ -914,9 +914,7 @@ void NowBar::DrawPageDots(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, ID2D1De
 
 void NowBar::DrawSideShape(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& miniKeys, ID2D1DeviceContext*& context) {
     if (referenceStyle && !inside) {
-        const float x = (shape.left + shape.right - referenceWidth) / 2;
-        const float y = style::DockAtTop() ? shape.top : shape.bottom - 44;
-        DrawReference(context, D2D1::RectF(x, y, x + referenceWidth, y + 44), light);
+        DrawReference(context, ReferenceShape(shape), light);
     } else {
     Box folded = Fit(false);
     // inside the status capsule the capsule's content is drawn at 76 % (the same layout, scaled).
@@ -985,6 +983,16 @@ void NowBar::ApplyShapeClip(const float& swapEase, const float& compactBlur, con
 }
 
 void NowBar::DrawCurrentSurface() {
+    PaintSurface(std::nullopt);
+    bool scrolling = shown && !expanded && capsuleTitle.Moving() && !moving && !FrameClock::Instance().Running(&activity);
+    if (scrolling != titleTimer) {
+        titleTimer = scrolling;
+        if (scrolling) SetTimer(surface->Handle(), 3, 33, nullptr);
+        else KillTimer(surface->Handle(), 3);
+    }
+}
+
+void NowBar::PaintSurface(const std::optional<D2D1_RECT_F>& part) {
     // How blurred the folded words and the open player are while they come and go.
     const float swapEase = 1 - (1 - swap) * (1 - swap);
     const float compactBlur = (1 - compactFade) * 5 + (1 - swapEase) * 6;
@@ -996,19 +1004,47 @@ void NowBar::DrawCurrentSurface() {
     // mode's dark ink).
     const float corner = Corner();
     const D2D1_COLOR_F light = D2D1::ColorF(0xF4 / 255.f, 0xF8 / 255.f, 0xF5 / 255.f);
-    surface->Draw([&](ID2D1DeviceContext* context) {
+    auto draw = [&](ID2D1DeviceContext* context) {
         ApplyShapeClip(swapEase, compactBlur, playerBlur, scale, shape, device, corner, light, context);
-    });
-    bool scrolling = shown && !expanded && capsuleTitle.Moving() && !moving && !FrameClock::Instance().Running(&activity);
-    if (scrolling != titleTimer) {
-        titleTimer = scrolling;
-        if (scrolling) SetTimer(surface->Handle(), 3, 33, nullptr);
-        else KillTimer(surface->Handle(), 3);
+    };
+    if (part) surface->DrawPart(*part, draw);
+    else surface->Draw(draw);
+}
+
+D2D1_RECT_F NowBar::ReferenceShape(const D2D1_RECT_F& shape) const {
+    const float x = (shape.left + shape.right - referenceWidth) / 2;
+    const float y = style::DockAtTop() ? shape.top : shape.bottom - 44;
+    return D2D1::RectF(x, y, x + referenceWidth, y + 44);
+}
+
+bool NowBar::Settled() const {
+    return referenceStyle && !sideCapsule && !inside && shown && !moving && !expanded && media.playing && waveAmount >= 1 && compactFade >= 1 && playerFade <= 0 &&
+           swap >= 1 && sweep >= 1 && media.title == swapped && toneAt < 0 && paletteOf == media.cover.Get() && !player.Rippling() &&
+           !(outputOrigin && outputOrigin->Active());
+}
+
+void NowBar::HideSprites() {
+    reelShows = false;
+    reel.Hide();
+    capsuleTitle.Lower();
+}
+
+bool NowBar::StepSprites() {
+    if (!Settled()) {
+        HideSprites();
+        return false;
     }
+    const auto shape = ReferenceShape(D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h));
+    const bool before = reelShows, titled = capsuleTitle.Lifted(), scrolls = capsuleTitle.Moving();
+    reelShows = reel.Step(*surface, shape, Corner(), waveTone, activityTime);
+    if (reelShows) capsuleTitle.Step(*surface);
+    // The step on which they take over draws the capsule once more, without them.
+    return reelShows && before && titled == capsuleTitle.Lifted() && (capsuleTitle.Lifted() || !scrolls);
 }
 
 void NowBar::Paint() {
     if (outputOrigin && outputOrigin->Active()) return;
+    if ((reelShows || capsuleTitle.Lifted()) && !Settled()) HideSprites();
     spots.clear();
     miniKeys.clear();
     // frames for a new cover's wave while it runs.

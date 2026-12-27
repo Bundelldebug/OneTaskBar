@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include "ui/WaveReel.h"
 #include "custom/Rubber.h"
 #include <windows.h>
 
@@ -157,6 +158,14 @@ private:
     void Place();
     void Paint();
     void DrawReference(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, D2D1_COLOR_F ink);
+    // At rest while something plays: the wave and a long title are pictures that only move (StepSprites). False when the
+    // capsule has to be drawn.
+    bool Settled() const;
+    D2D1_RECT_F ReferenceShape(const D2D1_RECT_F& shape) const;
+    bool StepSprites();
+    void HideSprites();
+    WaveReel reel;
+    bool reelShows = false;
     void DrawReferenceWave(ID2D1DeviceContext* context, const D2D1_RECT_F& shape);
     float Corner() const { return current.h < 44 ? current.h / 2 : 22.f; }
     void RetireReference();
@@ -272,6 +281,7 @@ private:
         D2D1_RECT_F& shape, std::wstring& device, const float& corner, const D2D1_COLOR_F& light,
         ID2D1DeviceContext*& context);
     void DrawCurrentSurface();
+    void PaintSurface(const std::optional<D2D1_RECT_F>& part);
     void ToggleSessionExpansion(int& id);
     bool TrackDragResistance(float& x);
     void UpdateStackDrag(float& scale);
@@ -297,6 +307,7 @@ private:
     static void CheckTitleCenter(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar);
     static void CheckRibbonResume(auto& check, auto& bar, auto& capture);
     static void CheckUnsupportedAction(auto& check, auto& bar, auto& click);
+    static void CheckReel(auto& check, auto& bar, auto& capture);
     static void CheckPausedPixels(auto& check, auto& wavePixels, auto& capture, auto& playingPixels);
     static void PlaceReferenceBar(auto& check, MONITORINFO& info, auto& bar);
     static void CheckPlayingRibbon(auto& check, auto& bar, const float& width);

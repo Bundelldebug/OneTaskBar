@@ -8,6 +8,9 @@
 #include "settings/SettingsBlocks.h"
 
 namespace otb {
+namespace access {
+struct Part;
+}
 
 // Settings with the shared C# preference format: flat categories/search on the left and related control cards on
 // the right. The Fluid appearance and motion follow the selected UI version.
@@ -80,6 +83,22 @@ private:
     const settings::Spot* HitTest(float x, float y) const;
     void Hover(const settings::Spot* spot);
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+
+    // SettingsKeys.cpp
+    void OfferAccess();
+    std::vector<const settings::Spot*> Stops() const;
+    static bool IsDropLine(const settings::Key& key);
+    std::vector<access::Part> AccessParts();
+    void PressKey(settings::Key key);
+    bool ScrollPage(float by);
+    void StepKeyed(int by);
+    bool KeyedMessage(WPARAM key);
+    void ForgetKeyed();
+    void DrawKeyed(ID2D1DeviceContext* context);
+    settings::Key keyed{nullptr, 0}, comboFrom{nullptr, 0};
+    std::map<settings::Key, int> partIds;
+    bool named = false;
+    static void CheckKeys(auto& fixture, auto& record);
 
     Surface surface;
     settings::Prefs prefs;

@@ -13,7 +13,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
 
 /// Its name in the backup, its data file and whether it is a list.
-const PARTS: [(&str, &str, bool); 8] = [
+const PARTS: [(&str, &str, bool); 9] = [
     ("settings", "settings.json", false),
     ("dockPins", "dock-pins.json", true),
     ("layout", "layout.json", false),
@@ -22,6 +22,7 @@ const PARTS: [(&str, &str, bool); 8] = [
     ("widgets", "desktop-widgets.json", true),
     ("snippets", "snippets.json", false),
     ("windowLayouts", "window-layouts.json", false),
+    ("appGroups", "groups.json", false),
 ];
 const APP: &str = "OneTaskBar";
 const LARGEST: u64 = 32 * 1024 * 1024;

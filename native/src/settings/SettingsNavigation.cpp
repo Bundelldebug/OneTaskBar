@@ -251,6 +251,7 @@ void SettingsWindow::DrawPaletteSearch(ID2D1DeviceContext*& context) {
     BlockPainter foot(context, palette, view, spots, D2D1::RectF(0, 0, kWidth, kHeight));
     Spot spot{pill, {&kSearchKey, 1}, nullptr};
     spot.field = &search;
+    spot.name = loc::T(L"설정 검색 (Ctrl+F)");
     foot.AddSpot(spot);
     if (!query.empty()) {
         foot.Button(D2D1::RectF(287, mid - 14, 315, mid + 14), {&kSearchKey, 2}, [&] {
