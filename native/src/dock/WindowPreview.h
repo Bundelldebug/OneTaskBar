@@ -10,6 +10,7 @@
 #include "ui/FluidArrival.h"
 #include "ui/OutsideClick.h"
 #include "gfx/Surface.h"
+#include "system/MediaSession.h"
 #include "shell/SnapGroups.h"
 
 namespace otb {
@@ -119,14 +120,24 @@ private:
     int legibility = 0;
     char morphKey = 0, closeKey = 0, leaveKey = 0;
     RECT anchor{};
-    int page = 0, pageSize = 1, hoverTile = -1, hoverKey = 0;  // hoverKey: 1 close of hoverTile, 2 back, 3 next
+    int page = 0, pageSize = 1, hoverTile = -1, hoverKey = 0;  // hoverKey: 1 close of hoverTile, 2 back, 3 next, 4 to 6 the player's
+    // The player whose window this is: previous, play or pause, next under the pictures.
+    std::unique_ptr<MediaSession> session;
+    MediaSession::State media;
+    bool player = false, probePlayer = false;  // checks: whatever plays belongs to these windows
+    void ReadPlayer();
+    void PlayerChanged();
+    D2D1_RECT_F PlayerKey(int which) const;  // 0 to 2
+    bool PlayerCan(int which) const;
+    void DrawPlayerKeys(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) const;
+    void PressPlayerKey(int which);
     bool hoverClose = false, tracking = false, overPopup = false;
     float width = 0;
     D2D1_RECT_F back{}, next{};
     int pages = 1;
 
     // The plate: the heading, the tiles (title row, picture, thin frame) and the foot. kHeight holds the tallest one.
-    static constexpr float kSide = 16, kHead = 38, kFoot = 12, kTitle = 30, kFrame = 4, kGap = 8, kRadius = 8, kHeight = 314;
+    static constexpr float kSide = 16, kHead = 38, kFoot = 12, kTitle = 30, kFrame = 4, kGap = 8, kRadius = 8, kPlayer = 36, kHeight = 314 + kPlayer;
     D2D1_RECT_F plate{}, fromPlate{}, toPlate{};
     std::wstring drawnName, priorName;
     void BuildPreviewPage();

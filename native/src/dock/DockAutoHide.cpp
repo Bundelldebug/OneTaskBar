@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 #include "dock/Dock.h"
 #include "launcher/FolderPanel.h"
 #include "launcher/GroupPanel.h"
@@ -55,6 +56,38 @@ void Dock::ConfigureAutoHideEdge() {
     SetTimer(apps.Handle(), kAutoHideTimer, 150, nullptr);
 }
 
+// The places of the pieces while they show, for whoever tells when a window comes to lie over them. The windows themselves
+// stand a little lower while the dock is away.
+void Dock::WatchCover() {
+    RECT places[3];
+    size_t count = 0;
+    if (autoHide && hideCovered) {
+        const float scale = apps.Scale();
+        const std::pair<Surface*, int> pieces[] = {{&start, startTop}, {&apps, pillTop}, {&status, style::DockVertical() ? sideStatusTop : pillTop}};
+        for (const auto& [piece, top] : pieces) {
+            RECT box;
+            if ((style::companionBar && piece == &status) || !GetWindowRect(piece->Handle(), &box) || IsRectEmpty(&box)) continue;
+            const int left = style::DockVertical() ? sideLeft + (piece == &start ? int(2 * scale) : 0) : int(box.left);
+            places[count++] = RECT{left, top, left + box.right - box.left, top + box.bottom - box.top};
+        }
+    }
+    if (!count) covered = false;
+    otb_cover_watch(apps.Handle(), kCoveredMessage, places, count);
+}
+
+void Dock::CoverChanged(bool now) {
+    if (!autoHide || !hideCovered) return;
+    covered = now;
+    if (concealedFull || concealedTray) return;
+    if (!covered) {
+        if (away) Present(true);
+        return;
+    }
+    // Soon, but not while a window is only drawn across it.
+    usedAt = GetTickCount64() - kHideDelay + 300;
+    SetTimer(apps.Handle(), kAutoHideTimer, 150, nullptr);
+}
+
 void Dock::SetAutoHide(bool value) {
     value = value && displayApps;
     if (value == autoHide) return;
@@ -78,6 +111,7 @@ void Dock::SetAutoHide(bool value) {
         }
         if (shownChanged) shownChanged(true);
     }
+    WatchCover();
 }
 
 void Dock::Reveal() {
@@ -171,6 +205,12 @@ void Dock::CheckAutoHide() {
     }
     if (!autoHide || away || concealedFull || concealedTray) {
         KillTimer(apps.Handle(), kAutoHideTimer);
+        return;
+    }
+    if (hideCovered && !covered) {
+        // Nothing to look at until a window comes: CoverChanged sets the timer again.
+        KillTimer(apps.Handle(), kAutoHideTimer);
+        usedAt = GetTickCount64();
         return;
     }
     if (InUse()) usedAt = GetTickCount64();

@@ -220,6 +220,7 @@ private:
     static constexpr UINT kAppbarMessage = WM_APP + 42;
     static constexpr UINT kDisplayReflowMessage = WM_APP + 195;
     static constexpr UINT kUpdateMessage = WM_APP + 196;
+    static constexpr UINT kCoveredMessage = WM_APP + 197;  // core/RustFeatures.h otb_cover_watch
     void QueueDisplayReflow();
     bool NeedsReservation(int pixels, const RECT& bounds) const;
     void LayoutSide(const MONITORINFO& info);
@@ -346,6 +347,7 @@ private:
     void PlaceMenu(const Item& item);
     void DrawGap(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) const;
     static void CheckPlaces(auto& check, auto& pump, auto& dock);
+    static void CheckCover(auto& check, auto& pump, auto& dock);
     static void CheckLabels(auto& check, auto& pump, auto& dock);
     int HitStatus(int x) const;
     void ClickStatus(int part);
@@ -539,6 +541,9 @@ private:
     int pressed = -1;
     ButtonPress statusPress[12];  // tray, quick settings, battery, clock, up to four shortcuts, 한/A, show-desktop, media lead, Windows Update
     // The buttons before the apps (DockSearchButton, DockDesktopsButton) and where the apps start.
+    bool hideCovered = false, covered = false;  // auto-hide only while a window lies over the dock
+    void WatchCover();
+    void CoverChanged(bool now);
     bool searchButton = true, desktopsButton = true, behindDock = false;
     bool systemStart = false;  // NativeStartButton: the start piece shows Windows' mark and opens Windows Start
     bool localWindowsOnly = false;

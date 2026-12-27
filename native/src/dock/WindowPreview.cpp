@@ -18,6 +18,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/MediaCard.h"
 #include "ui/Readability.h"
 
 namespace otb {
@@ -266,11 +267,58 @@ void WindowPreviews::Render() {
             context->PushAxisAlignedClip(plate, D2D1_ANTIALIAS_MODE_ALIASED);
             DrawHeading(context);
             if (pages > 1) DrawPageKeys(context, brush.Get());
+            if (player) DrawPlayerKeys(context, brush.Get());
             for (const auto& tile : ghosts) DrawPreviewTile(context, brush.Get(), tile, false);
             for (size_t i = 0; i < tiles.size(); ++i) DrawPreviewTile(context, brush.Get(), tiles[i], int(i) == hoverTile);
             context->PopAxisAlignedClip();
         });
     });
+}
+
+void WindowPreviews::ReadPlayer() {
+    if (!session) session.reset(new MediaSession(surface.Handle()));
+    media = session->Read();
+    player = media.active && (probePlayer || MediaCard::Plays(sources, media.appId));
+}
+
+// The player went on, stopped or closed while its windows show.
+void WindowPreviews::PlayerChanged() {
+    if (!surface.Visible() || closing || !session) return;
+    const auto now = session->Read();
+    if (now.version == media.version) return;
+    if ((now.active && (probePlayer || MediaCard::Plays(sources, now.appId))) != player) {
+        Rebuild();
+        return;
+    }
+    media = now;
+    if (player) Render();
+}
+
+D2D1_RECT_F WindowPreviews::PlayerKey(int which) const {
+    const float x = width / 2 + float(which - 1) * 44, y = plate.bottom - 25;
+    return D2D1::RectF(x - 16, y - 16, x + 16, y + 16);
+}
+
+bool WindowPreviews::PlayerCan(int which) const { return which == 0 ? media.canPrevious : which == 2 ? media.canNext : media.canPlay; }
+
+void WindowPreviews::DrawPlayerKeys(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) const {
+    const char* marks[] = {"previous", media.playing ? "pause" : "play", "next"};
+    for (int i = 0; i < 3; ++i) {
+        const auto box = PlayerKey(i);
+        const bool can = PlayerCan(i);
+        if (can && hoverKey == 4 + i) {
+            brush->SetColor(material::Wash(.1f));
+            context->FillRoundedRectangle(D2D1::RoundedRect(box, 16, 16), brush);
+        }
+        glyphs::Draw(context, marks[i], material::Text(can ? 1.f : .35f), D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2), i == 1 ? 18.f : 16.f);
+    }
+}
+
+void WindowPreviews::PressPlayerKey(int which) {
+    if (!session || !PlayerCan(which)) return;
+    if (which == 0) session->Previous();
+    else if (which == 1) session->PlayPause();
+    else session->Next();
 }
 
 float WindowPreviews::TitleInset(const Tile& tile) {
@@ -361,6 +409,10 @@ bool WindowPreviews::TrackPreviewClose(float& x, float& y) {
     int keyHot = pages > 1 && x >= back.left && x < back.right && y >= back.top && y < back.bottom ? 2
                  : pages > 1 && x >= next.left && x < next.right && y >= next.top && y < next.bottom ? 3
                                                                                                       : 0;
+    for (int i = 0; player && !keyHot && i < 3; ++i) {
+        const auto box = PlayerKey(i);
+        if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) keyHot = 4 + i;
+    }
     if (tile != hoverTile || onClose != hoverClose || keyHot != hoverKey) {
         RestOverTile(tile >= 0 && !onClose);
         hoverTile = tile;
@@ -407,6 +459,11 @@ bool WindowPreviews::SwitchPreviewPage(LRESULT& result, float& x, float& y) {
     } else if (hoverKey == 3 && page < pages - 1) {
         ++page;
         Rebuild();
+    } else if (player) {
+        for (int i = 0; i < 3; ++i) {
+            const auto box = PlayerKey(i);
+            if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) PressPlayerKey(i);
+        }
     }
     result = 0;
     return true;
@@ -416,6 +473,9 @@ std::optional<bool> WindowPreviews::HandlePreviewEvents(UINT& message, WPARAM& w
     switch (message) {
     case kOutsidePress:
         Disappear();
+        return true;
+    case MediaSession::kMediaMessage:
+        PlayerChanged();
         return true;
     case WM_TIMER:
         if (wParam == kShowTimer) {

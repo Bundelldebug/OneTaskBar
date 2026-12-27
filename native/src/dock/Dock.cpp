@@ -268,6 +268,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
 }
 
 Dock::~Dock() {
+    otb_cover_watch(apps.Handle(), 0, nullptr, 0);
     icon_loader::Forget(apps.Handle());
     if (shellIconWatch) {
         Icons::UnwatchShellChanges(shellIconWatch);
@@ -2279,6 +2280,14 @@ bool Dock::UpdatePreviewItems(LPARAM& lParam, LRESULT& result) {
 
 std::optional<bool> Dock::HandleAppShortcuts(UINT& message, LPARAM& lParam) {
     switch (message) {
+    case kCoveredMessage:
+        CoverChanged(lParam != 0);
+        return true;
+    case WM_WINDOWPOSCHANGED: {
+        const auto* moved = reinterpret_cast<const WINDOWPOS*>(lParam);
+        if (autoHide && hideCovered && moved && (moved->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE)) WatchCover();
+        return std::nullopt;
+    }
     case WM_APP + 150: {
         MSG pending;
         while (PeekMessageW(&pending, apps.Handle(), WM_APP + 150, WM_APP + 150, PM_REMOVE)) {}
@@ -2848,6 +2857,7 @@ void Dock::LoadDockOptions(auto& settings) {
     desktopsButton = settings["DockDesktopsButton"].Bool(true);
     hideBorderless = settings["HideBorderlessFullscreen"].Bool(false);
     behindDock = settings["MaximizedBehindDock"].Bool(false);
+    hideCovered = settings["DockHideCovered"].Bool(false);
     systemStart = settings["NativeStartButton"].Bool(false);
     MONITORINFO display{sizeof(display)};
     localWindowsOnly = settings["SecondaryDockOpenWindowsOnly"].Bool(false) && GetMonitorInfoW(Monitor(), &display) &&
@@ -2961,6 +2971,11 @@ void Dock::ApplySettings() {
     DrawStatus();
     ScheduleClock();
     SampleInk();
+    if (autoHide) {
+        WatchCover();
+        if (!away) SetTimer(apps.Handle(), kAutoHideTimer, 150, nullptr);
+        else if (hideCovered && !covered) Present(true);
+    }
 }
 
 void Dock::SetNoticeCount(int count) {

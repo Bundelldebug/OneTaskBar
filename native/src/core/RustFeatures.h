@@ -192,6 +192,10 @@ bool otb_single_claim(const wchar_t* name, size_t name_len, const wchar_t* cls, 
 void otb_single_release();
 void otb_exit_within(uint32_t milliseconds, int32_t code);
 
+// src/cover.rs: `message` (lParam 1 or 0) to `window` when another program's window comes to lie over one of the pieces or
+// none does any longer, and once at the start; no pieces ends it
+void otb_cover_watch(HWND window, uint32_t message, const RECT* pieces, size_t count);
+
 // src/display.rs: false while every display is off. The watching thread gets an empty message at each change.
 void otb_display_watch();
 bool otb_display_on();

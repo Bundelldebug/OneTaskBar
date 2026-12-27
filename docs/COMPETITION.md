@@ -31,13 +31,13 @@ private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar
 | Memory: 25 to 37 MB against our 170 to 200 MiB | Smooth | open, find out what holds it |
 | A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | open |
 | A window moved by dragging its preview, also to another screen | Smooth | open |
-| Previous, pause and next in a player's window preview | Smooth | open |
+| Previous, pause and next in a player's window preview | Smooth | done, A1D2 |
 | "Dentist tomorrow 3 pm" typed into the calendar makes an entry | Smooth | open (search has reminders) |
 | Pictures in the clipboard list, dragged out of it | Smooth | open, check what is there |
 | An update that does not start is taken back by itself | Smooth | open |
 | More languages (16) | Smooth | open, after the rest: 4 now |
 | Dividers between pins | Start11 | open |
-| Hide only while a window covers the bar | StartAllBack, Smooth | open |
+| Hide only while a window covers the bar | StartAllBack, Smooth | done, A1D2 (`cover.rs`) |
 | Layouts per set of monitors | Nexus Ultimate, DisplayFusion | open |
 | Bar settings per monitor (edge, size, hiding) | DisplayFusion | open |
 | First start: choose the look and the basics in a minute | Start11 | open |

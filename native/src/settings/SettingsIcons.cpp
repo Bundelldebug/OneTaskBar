@@ -111,6 +111,7 @@ constexpr Mark kNamed[] = {
     {L"패널과 창 전환", "pref-native-quick"},
     {L"빠른 설정", "pref-native-quick"},
     {L"데스크톱 전환", "dock-desktops"},
+    {L"창이 가릴 때만 숨기기", "desktops"},
     {L"다중 데스크톱 버튼 표시", "dock-desktops"},
     {L"숨겨진 트레이 아이콘", "up"},
     {L"입력", "keyboard"},

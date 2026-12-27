@@ -878,6 +878,19 @@ int ProbeNowbarInk() {
     return 0;
 }
 
+// --cover-window=x,y,w,h: a plain window there for a second and a half, for the check of hiding while covered.
+int ProbeCoverWindow(const std::wstring& arguments) {
+    int x = 0, y = 0, w = 0, h = 0;
+    if (swscanf(arguments.c_str() + arguments.find(L"--cover-window="), L"--cover-window=%d,%d,%d,%d", &x, &y, &w, &h) != 4) return 1;
+    HWND window = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"One TaskBar cover test", WS_POPUP | WS_VISIBLE, x, y, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!window) return 1;
+    MSG message;
+    for (const ULONGLONG end = GetTickCount64() + 1500; GetTickCount64() < end; Sleep(10))
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+    DestroyWindow(window);
+    return 0;
+}
+
 // --compositor-bench: what a moving picture costs (no input).
 int ProbeCompositor() {
     RoInitialize(RO_INIT_SINGLETHREADED);
@@ -1188,6 +1201,7 @@ std::optional<int> ProbeWindowsAndServices(const std::wstring& arguments) {
     if (arguments.find(L"--output-devices-test") != std::wstring::npos) return ProbeOutputDevices();
     if (arguments.find(L"--nowbar-order-test") != std::wstring::npos) return ProbeNowbarOrder();
     if (arguments.find(L"--nowbar-ink-test") != std::wstring::npos) return ProbeNowbarInk();
+    if (arguments.find(L"--cover-window=") != std::wstring::npos) return ProbeCoverWindow(arguments);
     if (arguments.find(L"--compositor-bench") != std::wstring::npos) return ProbeCompositor();
     if (arguments.find(L"--hud-test") != std::wstring::npos) return ProbeHud();
     if (arguments.find(L"--reminder-sync-test") != std::wstring::npos) return google_tasks::ReminderSyncSelfTest() ? 0 : 1;

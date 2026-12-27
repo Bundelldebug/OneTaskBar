@@ -103,7 +103,7 @@ void WindowPreviews::FillGroupTile(Tile& tile, const snap_groups::Group& grp) {
 
 // The plate is as high as its tallest tile and stands on the dock's side of the window.
 D2D1_RECT_F WindowPreviews::PlateFor(float plateWidth, float tallest) const {
-    const float height = kHead + tallest + kFoot, room = kHeight - height;
+    const float height = kHead + tallest + kFoot + (player ? kPlayer : 0), room = kHeight - height;
     const float top = style::dockEdge == 1 ? 0.f : style::dockEdge == 0 || style::dockEdge == 2 ? room / 2 : room;
     return D2D1::RectF(0, top, plateWidth, top + height);
 }
@@ -142,6 +142,7 @@ void WindowPreviews::BuildPreviewPage() {
     hoverClose = false;
     priorName = drawnName;
     drawnName = name;
+    ReadPlayer();
     snapGroups = key == L"#probe" ? std::vector<snap_groups::Group>{} : snap_groups::GroupsFor(sources);
     HMONITOR screen = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO work{sizeof(work)};

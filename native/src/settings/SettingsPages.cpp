@@ -557,6 +557,7 @@ static void AddReplacementToggle(auto& writer, auto& rows) {
                           [writer](int value) { writer.Act("replace", value); }));
     rows.push_back(Toggle(L"작업표시줄 자동 숨기기", L"선택한 화면 가장자리에 커서를 대면 다시 표시합니다",
                           [] { return takeover::AutoHide() ? 1 : 0; }, [writer](int value) { writer.Act("autohide", value); }));
+    rows.push_back(Pref(writer, L"창이 가릴 때만 숨기기", L"자동 숨기기를 켰을 때, 작업표시줄 자리를 덮는 창이 없으면 계속 표시합니다", "DockHideCovered", false));
     rows.push_back(Pref(writer, L"테두리 없는 전체화면에서 작업표시줄 숨기기",
                         L"게임이나 앱이 모니터 전체를 덮으면 해당 화면의 작업표시줄을 숨깁니다", "HideBorderlessFullscreen", false));
     rows.push_back(Pref(writer, L"최대화 창을 작업표시줄 뒤까지 확장", L"최대화한 앱이 화면 가장자리까지 채우고 작업표시줄이 그 위에 표시됩니다",

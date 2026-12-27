@@ -166,6 +166,52 @@ void Dock::CheckGroups(auto& check, auto& pump, auto& dock) {
     dock.group.reset();
 }
 
+// Auto-hide only while covered: a window of another process is put over the dock for a second and taken away again.
+void Dock::CheckCover(auto& check, auto& pump, auto& dock) {
+    const auto wait = [&](int most, auto until) {
+        for (const ULONGLONG end = GetTickCount64() + most; GetTickCount64() < end && !until();) pump(50);
+        return until();
+    };
+    dock.hideCovered = true;
+    dock.SetAutoHide(true);
+    pump(400);
+    RECT at{};
+    GetWindowRect(dock.apps.Handle(), &at);
+    // Windows of whoever uses the PC may stand there already: then only what follows a cover can be looked at.
+    const bool taken = dock.covered;
+    if (!taken) {
+        pump(1300);
+        check(L"With no window over it the dock stays", !dock.away && dock.apps.Visible());
+    } else {
+        Log("cover", "the dock's place is taken by another window");
+    }
+    wchar_t self[MAX_PATH] = L"";
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring line = L"\"" + std::wstring(self) + L"\" --cover-window=" + std::to_wstring(at.left + 20) + L"," + std::to_wstring(at.top - 60) + L",300,90";
+    STARTUPINFOW start{sizeof(start)};
+    PROCESS_INFORMATION child{};
+    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &child)) {
+        check(L"The covering window could be started", false);
+    } else {
+        // The pointer of whoever uses the PC may rest on the dock, which keeps it.
+        const bool heard = wait(3000, [&] { return dock.covered; });
+        check(L"A window put over it is heard of", heard);
+        POINT pointer{};
+        GetCursorPos(&pointer);
+        RECT around = at;
+        InflateRect(&around, 400, 60);
+        if (!PtInRect(&around, pointer)) check(L"and the dock goes away", wait(1500, [&] { return dock.away; }));
+        WaitForSingleObject(child.hProcess, 5000);
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+        if (!taken) check(L"The dock is back once the window has gone", wait(2000, [&] { return !dock.covered && !dock.away; }));
+    }
+    dock.hideCovered = false;
+    dock.SetAutoHide(false);
+    pump(400);
+    check(L"Without auto-hide it is there again", !dock.away && !dock.covered && dock.apps.Visible());
+}
+
 // The dock by keyboard, and as a screen reader finds it. Nothing on it is pressed.
 void Dock::CheckStops(auto& check, auto& pump, auto& dock) {
     const auto stops = dock.Stops();
@@ -333,6 +379,23 @@ void Dock::CheckPreviewShapes(auto& check, auto& pump, auto& previews, const REC
     pump(900);
     check(L"A minimised window keeps its shape", tiles.size() == 3 && tiles[1].box.right - tiles[1].box.left < tiles[1].box.bottom - tiles[1].box.top);
     previews.Close();
+    // The window of what plays has the player's keys under its picture.
+    const MediaSession::State* before = MediaSession::sample;
+    static MediaSession::State track;
+    track.active = track.playing = track.canPlay = track.canNext = true;
+    track.title = L"Sample";
+    track.version = 1;
+    MediaSession::sample = &track;
+    previews.probePlayer = true;
+    previews.ShowNow(L"player", L"Player", {wide}, button);
+    pump(700);
+    const auto key = previews.PlayerKey(1);
+    check(L"A player's preview has its keys inside the plate, below the picture", previews.player && !tiles.empty() && key.top >= tiles[0].box.bottom && key.bottom <= previews.plate.bottom);
+    check(L"What the player cannot do is not offered", !previews.PlayerCan(0) && previews.PlayerCan(1) && previews.PlayerCan(2));
+    SaveProbeWindow(previews.Handle(), DataFolder() + L"\\dock-preview-player.png");
+    previews.Close();
+    MediaSession::sample = before;
+    previews.probePlayer = false;
     for (HWND h : {wide, tall, small}) DestroyWindow(h);
 }
 
@@ -529,6 +592,7 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
     CheckLabels(check, pump, dock);
     CheckPlaces(check, pump, dock);
     CheckGroups(check, pump, dock);
+    CheckCover(check, pump, dock);
     CheckStops(check, pump, dock);
 
     CreateRowWindows(check, pump, rect, dock, newPlane, planeButton);

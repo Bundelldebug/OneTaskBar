@@ -19,6 +19,7 @@ pub mod clip;
 pub mod clicks;
 pub mod close_app;
 pub mod corners;
+pub mod cover;
 pub mod darker;
 pub mod dates;
 pub mod dim;

@@ -194,9 +194,11 @@ bool Arrive(const std::wstring& appId, HWND window, std::function<void()> restor
 
 }  // namespace
 
-bool MediaCard::Plays(HWND window, const std::wstring& appId) {
+bool MediaCard::Plays(HWND window, const std::wstring& appId) { return Plays(std::vector<HWND>{window}, appId); }
+
+bool MediaCard::Plays(const std::vector<HWND>& windows, const std::wstring& appId) {
     for (HWND own : WindowsOf(Lower(appId)))
-        if (own == window) return true;
+        if (std::find(windows.begin(), windows.end(), own) != windows.end()) return true;
     return false;
 }
 

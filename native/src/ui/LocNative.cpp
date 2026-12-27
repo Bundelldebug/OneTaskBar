@@ -826,6 +826,8 @@ extern const Word kNative[] = {
     {L"시계와 상태 아이콘 위에서 휠을 돌립니다. 가운데 클릭하면 음소거를 켜거나 끕니다. Ctrl을 누르고 앱 아이콘 위에서 돌리면 그 앱의 음량만 바뀝니다", L"Turn the wheel over the clock and the status icons; a middle click mutes. With Ctrl held over an app's icon, only that app's volume changes", L"時計と状態アイコンの上でホイールを回します。中央クリックでミュートを切り替えます。Ctrl を押しながらアプリのアイコンの上で回すと、そのアプリの音量だけが変わります", L"在时钟和状态图标上滚动滚轮。单击中键可切换静音。按住 Ctrl 在应用图标上滚动，只调节该应用的音量"},
     {L"누른 단축키 표시", L"Show pressed shortcuts", L"押したショートカットを表示", L"显示按下的快捷键"},
     {L"Ctrl, Alt, Win과 함께 누른 키와 기능 키를 화면 아래에 잠깐 표시합니다. 글자만 입력하는 것은 표시하지 않습니다", L"Keys pressed with Ctrl, Alt or Win, and function keys, appear briefly at the bottom of the screen. Plain typing is not shown", L"Ctrl、Alt、Win と一緒に押したキーとファンクションキーを画面下に短く表示します。文字の入力は表示しません", L"在屏幕底部短暂显示与 Ctrl、Alt、Win 一起按下的键以及功能键。不显示普通输入"},
+    {L"창이 가릴 때만 숨기기", L"Hide only while covered", L"ウィンドウが重なるときだけ隠す", L"仅在被窗口遮挡时隐藏"},
+    {L"자동 숨기기를 켰을 때, 작업표시줄 자리를 덮는 창이 없으면 계속 표시합니다", L"With auto-hide on, the taskbar stays while no window covers its place", L"自動的に隠す設定のとき、タスクバーの場所を覆うウィンドウがなければ表示し続けます", L"开启自动隐藏时，如果没有窗口覆盖任务栏的位置，则保持显示"},
     {L"열린 창 바둑판 정렬", L"Arrange windows in a grid", L"ウィンドウを格子状に並べる", L"将窗口排成网格"},
     {L"정렬 전 자리로 되돌리기", L"Undo window grid", L"並べる前の位置に戻す", L"还原窗口排列"},
     {L"창 테두리 표시", L"Window border", L"ウィンドウの枠", L"窗口边框"},
