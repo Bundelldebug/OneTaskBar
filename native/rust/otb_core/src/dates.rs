@@ -108,7 +108,7 @@ fn clock(time: &SYSTEMTIME, lang: i32) -> String {
     filled(&out)
 }
 
-fn long_date(day: Day, lang: i32) -> String {
+pub fn long_date(day: Day, lang: i32) -> String {
     let time = day.system();
     let (date, name) = (written(&time, lang, ""), written(&time, lang, "dddd"));
     // Some languages' long date names the weekday already.
@@ -171,7 +171,7 @@ fn city_time(name: &str, lang: i32) -> Option<Told> {
 }
 
 /// "2027-01-01", "2027년 1월 1일", "12월 25일", "12/25", "christmas"; a day without its year is the next one.
-fn date_named(text: &str, today: Day) -> Option<Day> {
+pub fn date_named(text: &str, today: Day) -> Option<Day> {
     let words = match text {
         "크리스마스" | "성탄절" | "christmas" | "クリスマス" | "圣诞节" => "12-25",
         "새해" | "new year" | "元旦" | "正月" => "1-1",

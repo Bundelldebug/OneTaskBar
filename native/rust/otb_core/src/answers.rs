@@ -3,7 +3,7 @@
 
 use crate::dates::{self, Day};
 use crate::ffi::{say, string, OtbText};
-use crate::{chance, layouts, money, ports, power_plan, qr, sites};
+use crate::{chance, heavy, layouts, lunar, money, ports, power_plan, qr, sites, texts};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
 };
@@ -38,6 +38,10 @@ pub enum Kind {
     /// `task` a snippets::Task, `copy` its text, `due` its name.
     Snippet,
     Port,
+    /// Made of the typed text; `copy` is all of it.
+    Text,
+    /// `conversion` while it is measured.
+    Heavy,
 }
 
 /// What Enter does and the card shows. `copy` is what is copied (the reminder's title, the QR code's text).
@@ -584,6 +588,12 @@ fn later(text: &str, query: &str, lang: i32) -> Option<Answer> {
     if let Some(words) = ports::answer(text, lang) {
         return Some(Answer { kind: Kind::Port, copy: words.clone(), words, ..Default::default() });
     }
+    if let Some(words) = texts::make(tidy(query), lang) {
+        return Some(Answer { kind: Kind::Text, copy: words.clone(), words, ..Default::default() });
+    }
+    if let Some((words, conversion)) = heavy::answer(text, lang) {
+        return Some(Answer { kind: Kind::Heavy, conversion, words, ..Default::default() });
+    }
     let words = chance::draw(text, tidy(query), lang)?;
     Some(Answer { kind: Kind::Chance, copy: words.clone(), words, ..Default::default() })
 }
@@ -607,7 +617,7 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
         .or_else(|| address(text))
         .or_else(|| convert(text))
         .or_else(|| exchange(text, lang))
-        .or_else(|| dates::answer(text, today, lang).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
+        .or_else(|| dates::answer(text, today, lang).or_else(|| lunar::answer(text, today, lang)).map(|(words, copy)| Answer { kind: Kind::Date, words, copy, ..Default::default() }))
         .or_else(|| sites::look(query, lower, lang).map(|(words, copy)| Answer { kind: Kind::Web, words, copy, ..Default::default() }))
         .or_else(|| {
             let value = Calc::run(&normalized(text)?)?;
@@ -617,11 +627,15 @@ pub fn answer(query: &str, today: Day, lang: i32) -> Answer {
 }
 
 /// Shown while nothing is typed, in the four languages.
-pub const EXAMPLES: [[&str; 4]; 15] = [
+pub const EXAMPLES: [[&str; 4]; 19] = [
     ["도쿄 시간", "time in tokyo", "東京 時間", "东京 时间"],
     ["30평", "100 km/h", "100 km/h", "100 km/h"],
     ["타이머 10분", "timer 10 min", "timer 10 min", "timer 10 min"],
     ["30분 뒤 종료", "shut down in 30 min", "シャットダウン 23:30", "关机 23:30"],
+    ["1시간 뒤 음악 멈춤", "stop music in 1 hour", "音楽を停止 23:30", "停止音乐 23:30"],
+    ["무거운 앱", "heavy apps", "重いアプリ", "内存占用"],
+    ["음력 8월 15일", "lunar 8/15", "旧暦 8月15日", "农历 8月15日"],
+    ["글자 수 안녕하세요", "character count hello", "文字数 こんにちは", "字数 你好"],
     ["유튜브 고양이", "youtube cats", "youtube 猫", "youtube 猫"],
     ["100달러", "100 eur", "100 usd", "100 usd"],
     ["글자 추출", "ocr", "ocr", "ocr"],

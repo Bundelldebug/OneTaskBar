@@ -28,7 +28,7 @@ OtbAnswer otb_answer(const wchar_t* query, size_t len, int32_t lang);
 OtbText otb_answer_number(double value);
 OtbText otb_answer_example(size_t index, int32_t lang);
 
-// src/power_plan.rs: an act (0 shut down, 1 restart, 2 sleep, 3 lock, 4 screen off) done later
+// src/power_plan.rs: an act (0 shut down, 1 restart, 2 sleep, 3 lock, 4 screen off, 5 pause what plays) done later
 void otb_power_run(int32_t act, int32_t lang);
 void otb_power_cancel();
 OtbText otb_power_title(int32_t act, int32_t lang);
@@ -39,7 +39,7 @@ int32_t otb_layout_save(const wchar_t* path, size_t path_len, const wchar_t* nam
 void otb_layout_restore(const wchar_t* path, size_t path_len, const wchar_t* name, size_t name_len);
 void otb_layout_probe(const HWND* windows, size_t count, const int32_t* rects);
 
-// src/money.rs: the rates for a question about money are still on their way
+// src/money.rs: the rates for a question about money, or the measuring of heavy apps, are still on their way
 bool otb_money_loading();
 void otb_money_probe();
 

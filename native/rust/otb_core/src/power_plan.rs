@@ -4,6 +4,7 @@
 use crate::ffi::{say, wide, OtbText};
 use crate::files::{aside, otb_pc_task};
 use windows::core::{PCWSTR, PWSTR};
+use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager as Sessions, GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY};
 use windows::Win32::System::Shutdown::{AbortSystemShutdownW, InitiateSystemShutdownExW, SHTDN_REASON_FLAG_PLANNED};
@@ -22,14 +23,16 @@ pub enum Act {
     Sleep,
     Lock,
     ScreenOff,
+    Quiet,
 }
 
-const ACTS: [(Act, &str, [&str; 4]); 5] = [
+const ACTS: [(Act, &str, [&str; 4]); 6] = [
     (Act::ShutDown, "pc 끄기|컴퓨터 끄기|컴퓨터 종료|시스템 종료|pc 종료|종료|shut down|shutdown|シャットダウン|关机", ["PC 끄기", "Shut down", "シャットダウン", "关机"]),
     (Act::Restart, "다시 시작|재시작|재부팅|restart|reboot|再起動|重启", ["다시 시작", "Restart", "再起動", "重启"]),
     (Act::Sleep, "절전 모드|절전|잠자기|sleep|スリープ|睡眠", ["절전 모드", "Sleep", "スリープ", "睡眠"]),
     (Act::Lock, "화면 잠금|잠금|잠그기|lock|ロック|锁定", ["PC 잠그기", "Lock", "ロック", "锁定"]),
     (Act::ScreenOff, "화면 끄기|모니터 끄기|screen off|画面オフ|关闭屏幕", ["화면 끄기", "Screen off", "画面オフ", "关闭屏幕"]),
+    (Act::Quiet, "음악 멈춤|음악 멈추기|음악 끄기|음악 정지|노래 멈춤|노래 끄기|노래 정지|영상 멈춤|영상 끄기|재생 멈춤|재생 정지|stop music|pause music|stop playback|音楽を停止|音楽停止|停止音乐|停止播放", ["재생 멈춤", "Stop playback", "再生を停止", "停止播放"]),
 ];
 
 #[derive(Debug, PartialEq)]
@@ -157,7 +160,7 @@ pub fn plan(text: &str, now: u32, lang: i32, length: fn(&str) -> Option<f64>, sp
 
 /// "종료 취소": calls a plan off.
 pub fn cancels(text: &str) -> bool {
-    ["종료 취소", "종료 예약 취소", "예약 종료 취소", "예약 취소", "재시작 취소", "다시 시작 취소", "절전 취소", "cancel shutdown", "cancel restart", "シャットダウン取消", "取消关机"].contains(&text)
+    ["종료 취소", "종료 예약 취소", "예약 종료 취소", "예약 취소", "재시작 취소", "음악 멈춤 취소", "다시 시작 취소", "절전 취소", "cancel shutdown", "cancel restart", "シャットダウン取消", "取消关机"].contains(&text)
 }
 
 pub fn seconds_today() -> u32 {
@@ -178,6 +181,16 @@ fn may_shut_down() -> windows::core::Result<()> {
     }
 }
 
+/// Everything that plays and lets itself be paused; what is already still stays as it is.
+fn quiet() -> windows::core::Result<()> {
+    for session in Sessions::RequestAsync()?.join()?.GetSessions()? {
+        if session.GetPlaybackInfo().and_then(|info| info.PlaybackStatus()) == Ok(Playback::Playing) {
+            _ = session.TryPauseAsync().and_then(|asked| asked.join());
+        }
+    }
+    Ok(())
+}
+
 /// The plan's time has come. Programs with unsaved work still ask, as from the Start menu.
 #[no_mangle]
 pub extern "C" fn otb_power_run(act: i32, lang: i32) {
@@ -193,6 +206,7 @@ pub extern "C" fn otb_power_run(act: i32, lang: i32) {
         2 => otb_pc_task(1),
         3 => otb_pc_task(0),
         4 => otb_pc_task(2),
+        5 => _ = aside("stop playback", || _ = quiet()),
         _ => {}
     }
 }
@@ -238,6 +252,8 @@ mod tests {
             ("shut down at 11 pm", Act::ShutDown, 7200., "23:00에 PC 끄기"),
             ("9시 종료", Act::ShutDown, 43200., "9:00에 PC 끄기"),
             ("5분 뒤 화면 끄기", Act::ScreenOff, 300., "5분 뒤 화면 끄기"),
+            ("1시간 뒤 음악 멈춤", Act::Quiet, 3600., "1시간 뒤 재생 멈춤"),
+            ("stop music in 20 min", Act::Quiet, 1200., "20분 뒤 재생 멈춤"),
             ("5분 뒤 화면 잠금", Act::Lock, 300., "5분 뒤 PC 잠그기"),
         ] {
             assert_eq!(ask(text), Some((act, seconds, words.into())), "{text}");
@@ -246,7 +262,7 @@ mod tests {
 
     #[test]
     fn not_plans() {
-        for text in ["종료", "잠금", "30 종료", "3 뒤 종료", "25시 종료", "종료 버튼", "2일 뒤 종료", "프로그램 종료", "0분 뒤 종료", "30시간 뒤 종료", "sleep music", "13:7 종료", "오후 13시 종료"] {
+        for text in ["음악 끄기", "음악 멈춤 노래", "종료", "잠금", "30 종료", "3 뒤 종료", "25시 종료", "종료 버튼", "2일 뒤 종료", "프로그램 종료", "0분 뒤 종료", "30시간 뒤 종료", "sleep music", "13:7 종료", "오후 13시 종료"] {
             assert_eq!(ask(text), None, "{text}");
         }
         assert!(cancels("종료 취소") && !cancels("종료"));

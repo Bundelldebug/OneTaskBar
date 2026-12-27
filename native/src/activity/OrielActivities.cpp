@@ -280,7 +280,7 @@ std::vector<Item> Items() {
         item.detail = Clock(item.seconds);
         item.progress = 1 - item.seconds / std::max(1.0, plan.total);
         item.label = L"power";
-        item.symbol = "power";
+        item.symbol = plan.act == 5 ? "pause" : "power";
         item.accent = 0xE5534B;
         items.push_back(std::move(item));
     }

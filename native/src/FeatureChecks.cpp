@@ -25,6 +25,7 @@
 #include "ui/GlassMenu.h"
 #include <array>
 #include <atomic>
+#include <tuple>
 #include <filesystem>
 #include <fstream>
 #include "launcher/QuickToggles.h"
@@ -274,6 +275,16 @@ void FeatureChecks::Plans(auto& check, auto& capture) {
     search.OpenResult(search.navigation.front());
     check(search.query == L"창 배치 복원 업무" && search.command.answer.find(L"업무") != std::wstring::npos && search.command.act == 1, "saving tells what was kept");
     capture(search.Handle(), L"search-layout");
+    for (const auto& [asked, type, name] : {std::tuple{L"음력 8월 15일", search::Command::Date, L"search-lunar"}, std::tuple{L"base64 Hello", search::Command::Text, L"search-text"},
+                                            std::tuple{L"1시간 뒤 음악 멈춤", search::Command::Power, L"search-quiet"}, std::tuple{L"무거운 앱", search::Command::Heavy, L"search-heavy"}}) {
+        search.OpenWith(asked);
+        check(search.command.type == type && !search.command.answer.empty(), "a new question has its answer");
+        for (int i = 0; i < 40 && search.command.unit; ++i) Pump(100);
+        capture(search.Handle(), name);
+    }
+    check(!search.command.unit && search.command.answer.find(L"B · ") != std::wstring::npos, "the heavy apps come after the measuring");
+    search.OpenWith(L"sha256 abc");
+    capture(search.Handle(), L"search-hash");
     search.OpenWith(L"상용구 회사 주소 = 서울특별시 중구 세종대로 110");
     search.OpenResult(search.navigation.front());
     check(search.query == L"회사 주소" && search.command.type == search::Command::Snippet && search.command.copy == L"서울특별시 중구 세종대로 110", "a snippet comes back by its name");
