@@ -1,5 +1,11 @@
 # Shared handoff
 
+## A1E1 started on 360a10c, 2026-12-27
+The owner wants continuous local development and verified PC application, starting the next version immediately. Keep one worker in this checkout. A1E1 started with its maintenance pass immediately after A1D9 application. No push, publication or design changes.
+- Fresh A1D9 baseline under .qa-data/loop-a1e1/before-idle and before-music, same installed SHA256 as below. 35.25 s each, 16 logical processors. CPU time 0.0887% / 0.0831%, cycles 1.1798 / 1.6613% of one core, private 168.58 / 186.33 MiB, music 36.08 fps. Both sessions passed and restored the installed app and guard. No target claim.
+- Next inspect native/src/system/PinnedTray.cpp ReconcileTrayEntry and the change source. Idle tray pins were 14 scans and 343 Mcycles, assistants 217 Mcycles. Look for redundant work without slowing UI response. In native/src/custom/Power.cpp, a valid system meter already takes priority over GPU estimates. Keep working NVIDIA power accuracy. Investigate intermittent rows failure noted below. No A1E1 code yet.
+- In addition to the maintenance pass, implement at least four user improvements from [COMPETITION.md](COMPETITION.md). Per-monitor sizing and edge still use shared style globals. Check all consumers before changing them. Run Test-All, remeasure, then back up and apply the verified build. Continue with the next version immediately.
+
 ## A1D9 on 0174fdd, 2026-12-27
 Code 071945d. Installed SHA256 FD55EDFAB91DBCF337943124D5A584237F465832E37FE8EC6C500042BF0D735C with backup, verified app and guard (.qa-data/loop-a1d9/applied). Local only.
 - display_options.rs, RustFeatures.h, Dock.cpp, DockAlignmentChecks.cpp, SettingsPages.cpp, SettingsNavigation.cpp, native README and four build IDs. Each display can override clock seconds, Show Desktop, side margins and Start gap. Search prefers global settings on ties and includes the display in the path. See [usage](../native/README.md).
