@@ -6,13 +6,15 @@ Owner, 2026-12-27: repeat development without end, with a new rule: compare with
 
 **Rules, set anew by the owner on 2026-12-27 (they replace all earlier ones):**
 1. Every third version has a full debugging and optimization pass; it does not count as a feature or improvement. (A1D1, A1D4, A1D7 ...)
-2. Every version adds at least two improvements or new features, basically taken from the reference programs.
+2. Every version adds at least **four** improvements or new features, basically taken from the reference programs (two until A1D2; raised by the owner on 2026-12-27, from A1D3 on).
 3. The design language is not changed. Where a change is clearly needed (readability), an example is applied on the real PC, a screenshot shown to the owner and their OK waited for.
 4. Targets: 0.05 % of the processor (all cores, as Task Manager counts) and under 170 MB; as little battery and power as possible, for laptops.
 5. Optimization changes no use and no function; above all animations never get less smooth for it.
 6. New code in Rust; older code may be turned into Rust while optimizing, working exactly as before.
 
 After every version the owner gets a detailed report in Korean with screenshots.
+
+**The loop ends with A1D4** (owner, 2026-12-27). After it these documents are brought up to date, because another agent takes over.
 
 **Licence, 2026-12-27:** the owner decided that One TaskBar will not be sold and is under the GNU GPL 3.0 from now on (it was MIT up to A1C7, which stays noted in `THIRD_PARTY_NOTICES.txt`). "Good enough to be sold" remains the measure of quality. The owner also named [Smooth](https://github.com/fursonek/smooth) (GPL 3.0, Rust) as a reference; its code may be used now, with its authors' notice in `THIRD_PARTY_NOTICES.txt` and at the top of the file. Nothing was taken so far.
 
