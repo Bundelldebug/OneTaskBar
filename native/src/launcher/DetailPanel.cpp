@@ -388,6 +388,11 @@ void DetailPanel::AddLevelText(float& actionHeight, auto& add, auto& text) const
         text(samsungStatus, 11, 9, 5);
         add(Row::Action, L"삼성 설정에서 성능 모드 열기  ›", kSamsungOpen, actionHeight, 5, 5);
     }
+    if (samsungState.protection.available) {
+        text(L"배터리 보호", 12, 10, 10);
+        add(Row::Protect, L"", -1, samsungState.protection.adjustable ? 108.f : 60.f, 0, 5);
+        add(Row::Action, L"삼성 설정에서 배터리 보호 열기  ›", kProtectOpen, actionHeight, 5, 5);
+    }
     if (!powerKnown) return;
     text(L"Windows 성능 모드", 12, 10, 10);
     if (modeKnown) {
@@ -620,13 +625,12 @@ void DetailPanel::DrawModeChoice(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink
     float cell = (box.right - box.left - 16) / 4;
     const char* glyphsFor[] = {"moon", "volume-low", "leaf", "bolt"};
     const wchar_t* names[] = {L"조용함", L"저소음", L"최적화", L"고성능"};
-    bool ready = samsung::CurrentAccess() == samsung::Access::Ready;
     for (int id = 0; id < 4; ++id) {
         bool supported = false;
         for (const auto& mode : samsungState.modes) supported |= mode.id == id;
         if (!supported) continue;
         float cx = box.left + 8 + cell * (id + .5f), top = box.top + 13;
-        bool selected = samsungState.selected == id, enabled = ready && !changingSamsung;
+        bool selected = samsungState.selected == id, enabled = !changingSamsung;
         D2D1_RECT_F key = D2D1::RectF(cx - 21.5f, top, cx + 21.5f, top + 43);
         if (selected && whole && !touchedPlanMode) Current(key, 21.5f, 300 + id);
         Press(context, kSamsungModes + id, key, [&] {
@@ -637,6 +641,43 @@ void DetailPanel::DrawModeChoice(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink
             glyphs::Draw(context, glyphsFor[id], selected ? material::OnInk() : ink, D2D1::Point2F(cx, top + 21.5f), 23);
         }, 21.5f);
         Label(context, names[id], 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, top + 43 + 7, cx + cell / 2, box.bottom - 12), ink, false, true);
+    }
+}
+
+void DetailPanel::DrawProtection(ID2D1DeviceContext* context, D2D1_COLOR_F ink, D2D1_COLOR_F soft, const D2D1_RECT_F& box) {
+    // The card of the other rows: what it does now and its switch, and under them the five limits.
+    const auto& state = samsungState.protection;
+    material::Film(context, box, 26);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(state.on ? D2D1::ColorF(0x387EF7) : D2D1::ColorF(0x687888), brush.Put());
+    const D2D1_RECT_F row = D2D1::RectF(box.left, box.top, box.right, box.top + 60);
+    const float middle = (row.top + row.bottom) / 2, x = row.right - 34;
+    Press(context, kProtect, row, [&] {
+        wchar_t words[96];
+        swprintf(words, 96, state.on ? loc::Say(L"%d%%까지만 충전", L"Charges only up to %d%%", L"%d%%までに制限", L"最多充电至 %d%%")
+                                     : loc::Say(L"%d%%까지 충전", L"Charges to %d%%", L"%d%%まで充電", L"充电至 %d%%"), state.on ? state.limit : 100);
+        Label(context, state.on ? L"사용 중" : L"사용 안 함", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(row.left + 16, middle - 19, x - 24, middle + 1), ink, false, true);
+        Label(context, words, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(row.left + 16, middle + 2, x - 24, middle + 19), soft, false, true);
+        brush->SetOpacity(changingSamsung ? .55f : 1);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x - 18, middle - 10, x + 18, middle + 10), 10, 10), brush.Get());
+        brush->SetColor(D2D1::ColorF(0xFFFFFF));
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + (state.on ? 8.f : -8.f), middle), 8, 8), brush.Get());
+    }, 26);
+    if (!state.adjustable) return;
+    const float left = box.left + 12, gap = 6, wide = (box.right - 12 - left - 4 * gap) / 5;
+    for (int i = 0; i < 5; ++i) {
+        const int percent = 50 + i * 10;
+        const float at = left + i * (wide + gap);
+        const D2D1_RECT_F key = D2D1::RectF(at, box.top + 62, at + wide, box.top + 96);
+        const bool chosen = state.on && state.limit == percent;
+        Press(context, kLimits + i, key, [&] {
+            brush->SetColor(chosen ? material::OnFace() : Argb(0x30, 0, 0, 0));
+            brush->SetOpacity(chosen ? 1 : state.on && !changingSamsung ? 1 : .55f);
+            context->FillRoundedRectangle(D2D1::RoundedRect(key, 17, 17), brush.Get());
+            D2D1_COLOR_F number = chosen ? material::OnInk() : ink;
+            if (!state.on) number.a *= .5f;
+            Label(context, std::to_wstring(percent) + L"%", 12, chosen ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center, key, number, false);
+        }, 17);
     }
 }
 
@@ -910,6 +951,10 @@ bool DetailPanel::DrawDeviceRows(auto& line, ID2D1DeviceContext*& context, D2D1_
         DrawModeChoice(context, ink, box, whole);
         break;
     }
+    case Row::Protect: {
+        DrawProtection(context, ink, soft, box);
+        break;
+    }
     case Row::Choice: {
         DrawSelectedLine(context, ink, line, box);
         break;
@@ -1081,14 +1126,17 @@ bool DetailPanel::PowerArrived() {
     return true;
 }
 
-void DetailPanel::ChangeSamsung(int mode) {
+void DetailPanel::ChangeSamsung(int what, int value) {
     if (changingSamsung) return;
     changingSamsung = true;
-    status = L"삼성 성능 모드를 적용하는 중…";
+    changedSamsung = what;
+    status = what ? L"배터리 보호 설정을 적용하는 중…" : L"삼성 성능 모드를 적용하는 중…";
+    // Samsung Settings takes the foreground for a moment when it opens; this page stays.
+    keptBefore = std::exchange(keepOnDeactivate, true);
     Render();
     HWND window = surface.Handle();
-    background::Run("DetailPanel.ChangeSamsung", [mode, window] {
-        auto* error = new std::wstring(samsung::Set(mode));
+    background::Run("DetailPanel.ChangeSamsung", [what, value, window] {
+        auto* error = new std::wstring(what == 0 ? samsung::Set(value) : what == 1 ? samsung::SetProtection(value != 0) : samsung::SetLimit(value));
         if (!PostMessageW(window, kSamsungMessage, 1, reinterpret_cast<LPARAM>(error))) delete error;
     });
 }
@@ -1327,9 +1375,13 @@ bool DetailPanel::PressChoice(int& id) {
         }
         return true;
     }
+    if (id >= kLimits) {
+        if (samsungState.protection.on) ChangeSamsung(2, 50 + (id - kLimits) * 10);
+        return true;
+    }
     if (id >= kSamsungModes) {
         touchedPlanMode = false;
-        ChangeSamsung(id - kSamsungModes);
+        ChangeSamsung(0, id - kSamsungModes);
         return true;
     }
     return false;
@@ -1406,6 +1458,13 @@ bool DetailPanel::HandleDetailAction(int& id) {
     case kSamsungOpen:
         Close();
         samsung::Open();
+        break;
+    case kProtect:
+        ChangeSamsung(1, !samsungState.protection.on);
+        break;
+    case kProtectOpen:
+        Close();
+        shell::Open(L"samsungsettings15:-Go-ProtectBattery");
         break;
     case kMute:
         if (audio) audio->SetMuted(!muted);
@@ -1507,7 +1566,9 @@ bool DetailPanel::HandlePowerError(WPARAM& wParam, LPARAM& lParam) {
     if (wParam == 1) {
         std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(lParam));
         changingSamsung = false;
-        status = error && !error->empty() ? *error : L"삼성 성능 모드를 적용했습니다.";
+        keepOnDeactivate = keptBefore;
+        if (surface.Visible() && GetForegroundWindow() != surface.Handle()) SetForegroundWindow(surface.Handle());
+        status = error && !error->empty() ? *error : changedSamsung ? L"배터리 보호 설정을 바꿨습니다." : L"삼성 성능 모드를 적용했습니다.";
     }
     if (page == L"power") LoadPower();
     if (surface.Visible()) Render();

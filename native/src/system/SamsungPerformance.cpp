@@ -9,6 +9,7 @@
 
 #include "core/Json.h"
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 
 namespace otb {
 
@@ -123,8 +124,11 @@ samsung::Access Exchange(int action, const std::wstring& key, const std::wstring
 }  // namespace
 
 samsung::State samsung::Read(bool installed) {
+    if (probe) return *probe;
     State state;
     if (!installed) return state;
+    const OtbProtect protect = otb_protect_read();
+    state.protection = {protect.supported, protect.on, protect.adjustable, protect.limit};
     bool supported = false;
     std::wstring list;
     int selected = -1, fan = -1;
@@ -174,9 +178,8 @@ samsung::Access samsung::CurrentAccess() { return access; }
 std::wstring samsung::AccessMessage() {
     switch (access.load()) {
     case Access::Denied:
-        return L"이 삼성 버전은 외부 앱의 직접 변경을 허용하지 않습니다. 삼성 설정에서 변경해 주세요.";
     case Access::Unavailable:
-        return L"삼성 성능 모드 서비스에 연결하지 못했습니다. 다시 검색하거나 삼성 설정에서 변경해 주세요.";
+        return L"모드를 누르면 삼성 설정을 통해 바꿉니다. 몇 초 걸릴 수 있습니다.";
     case Access::Unknown:
         return L"삼성 성능 모드 연결을 확인하는 중…";
     default:
@@ -184,13 +187,42 @@ std::wstring samsung::AccessMessage() {
     }
 }
 
+// Samsung Settings makes the change on its own page.
+static std::wstring OnItsPage(int what, int value) {
+    const int result = otb_samsung_apply(what, value);
+    Log("samsung", "change " + std::to_string(what) + " to " + std::to_string(value) + ": " + std::to_string(result));
+    switch (result) {
+    case 0: return L"";
+    case 1: return L"삼성 설정을 열지 못했습니다.";
+    case 2: return L"삼성 설정에서 이 항목을 찾지 못했습니다. 삼성 설정에서 직접 바꿔 주세요.";
+    case 3: return L"삼성 설정이 변경을 적용했는지 확인하지 못했습니다. 현재 설정을 유지합니다.";
+    default: return L"이 기기에서 지원하지 않는 설정입니다.";
+    }
+}
+
+std::wstring samsung::SetProtection(bool on) {
+    if (!probe) return OnItsPage(1, on);
+    probe->protection.on = on;
+    return L"";
+}
+
+std::wstring samsung::SetLimit(int percent) {
+    if (!probe) return OnItsPage(2, percent);
+    probe->protection.limit = percent;
+    return L"";
+}
+
 std::wstring samsung::Set(int value) {
+    if (probe) {
+        probe->selected = value;
+        return L"";
+    }
     State before = Read(true);
     bool supported = false;
     for (const auto& mode : before.modes) supported |= mode.id == value;
     if (!before.available || !supported || value < 0 || value > 3) return L"이 기기에서 지원하지 않는 삼성 성능 모드입니다.";
     if (before.selected == value) return L"";
-    if (Probe(false) != Access::Ready) return AccessMessage();
+    if (Probe(false) != Access::Ready) return OnItsPage(0, value);
     std::wstring output;
     {
         std::lock_guard<std::mutex> lock(requestGate);

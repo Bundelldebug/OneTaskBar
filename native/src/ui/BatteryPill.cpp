@@ -7,6 +7,7 @@
 #include "ui/Glyphs.h"
 #include "ui/Motion.h"
 #include "ui/Text.h"
+#include "core/RustFeatures.h"
 #include "custom/Power.h"
 #include "ui/Style.h"
 #include <functional>
@@ -62,7 +63,7 @@ BatteryCharge ChargeWithin(BatteryCharge charge, const D2D1_RECT_F& at, const D2
 }
 
 static void DrawBatteryDigits(ID2D1DeviceContext*& context, D2D1_RECT_F& rect, float& height, float& width,
-    const std::wstring& label, float& reveal, D2D1_COLOR_F& fillInk, D2D1_COLOR_F& trackInk, float& fillRight) {
+    const std::wstring& label, float& reveal, const char* mark, D2D1_COLOR_F& fillInk, D2D1_COLOR_F& trackInk, float& fillRight) {
     float size = height * .61f, glyph = height * .53f, gap = height * .055f;
     auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
     float text = Width(label, format), extra = (glyph + gap) * reveal;
@@ -86,7 +87,7 @@ static void DrawBatteryDigits(ID2D1DeviceContext*& context, D2D1_RECT_F& rect, f
             D2D1_COLOR_F faded = ink;
             faded.a *= reveal;
             // Paint.Icon draws at the given size; glyphs::Draw takes a Glyph element's size (2 larger).
-            glyphs::Draw(context, "bolt", faded, D2D1::Point2F(x + glyph / 2, rect.top + height / 2), glyph + 2);
+            glyphs::Draw(context, mark, faded, D2D1::Point2F(x + glyph / 2, rect.top + height / 2), glyph + 2);
         }
         Com<ID2D1SolidColorBrush> brushInk;
         context->CreateSolidColorBrush(ink, brushInk.Put());
@@ -204,7 +205,7 @@ static void PaintDesktopPower(BatteryPaint& paint, D2D1_COLOR_F restInk, UINT32 
 }
 
 static void PaintBatteryState(BatteryPaint& paint, int level, bool connected, const BatteryCharge* charge,
-                              const PillOptions* options, auto& chargeBrush, auto& clipped, auto& digits) {
+                              const PillOptions* options, const char*& mark, auto& chargeBrush, auto& clipped, auto& digits) {
     auto& [context, rect, width, capsule, brush, watts, onDark, coloredCharge, colourAmount] = paint;
     const D2D1_COLOR_F white = D2D1::ColorF(1, 1, 1), lightInk = Hex(0xFF14201C);
     UINT32 track = onDark ? 0xFFA7B0AB : 0xFF2A322E;
@@ -220,6 +221,15 @@ static void PaintBatteryState(BatteryPaint& paint, int level, bool connected, co
     float fillRight = rect.left + fillWidth;
     std::wstring label = watts >= 0 ? custom::PowerText(watts) : std::to_wstring(level);
     float reveal = charge ? 1.f : options && options->bolt >= 0 ? options->bolt : connected ? 1.f : 0.f;
+    // While the charger's mark fades after unplugging it stays the one that stood there; then the saving mark may come.
+    static bool wasFull = false;
+    const int state = otb_battery_mark(level, plugged);
+    if (plugged) wasFull = state == 2;
+    mark = wasFull ? "shield-full" : "bolt";
+    if (!plugged && reveal <= .01f && state == 3) {
+        mark = "power-saving";
+        reveal = 1;
+    }
     UINT32 rest = low ? (onDark ? 0xFFE0606C : 0xFFB92835) : (onDark ? (plugged && coloredCharge ? 0xFF8A9690 : 0xFFFFFFFF) : 0xFF0F1512);
     clipped([&] {
         context->CreateSolidColorBrush(Mix(Hex(onDark ? 0xFFA7B0AB : 0xFF2A322E), Hex(track), colourAmount), brush.Put());
@@ -259,13 +269,14 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     };
     // BatteryPill.Digits: the number (and the bolt, faded by `reveal`) centred in the capsule, in two passes: `fillInk`
     // over the charged part (left of `fillRight`), `trackInk` over the rest.
+    const char* mark = "bolt";
     auto digits = [&](const std::wstring& label, float reveal, D2D1_COLOR_F fillInk, D2D1_COLOR_F trackInk, float fillRight) {
-        DrawBatteryDigits(context, rect, height, width, label, reveal, fillInk, trackInk, fillRight);
+        DrawBatteryDigits(context, rect, height, width, label, reveal, mark, fillInk, trackInk, fillRight);
     };
     // The pill is drawn against the dock: a dark capsule on a light dock, a white capsule on a dark dock. The charged
     // part is always the stronger tone and the empty part the softer one; while plugged in the number stays white.
     BatteryPaint paint{context, rect, width, capsule, brush, watts, onDark, coloredCharge, colourAmount};
-    PaintBatteryState(paint, level, connected, charge, options, chargeBrush, clipped, digits);
+    PaintBatteryState(paint, level, connected, charge, options, mark, chargeBrush, clipped, digits);
 }
 
 }  // namespace otb

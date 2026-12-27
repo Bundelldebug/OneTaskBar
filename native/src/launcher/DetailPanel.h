@@ -61,8 +61,8 @@ public:
     void ShowApps(bool on);
 
 private:
-    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kSystemSettings, kTitleSettings, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kModes = 700, kPlans = 800, kAppMutes = 900 };
-    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer, Battery, Samsung, Choice, AppHint, App };
+    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kSystemSettings, kTitleSettings, kProtect, kProtectOpen, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kLimits = 650, kModes = 700, kPlans = 800, kAppMutes = 900 };
+    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer, Battery, Samsung, Protect, Choice, AppHint, App };
     struct Line {
         Row kind;
         std::wstring text;
@@ -83,6 +83,7 @@ private:
     Com<ID2D1SolidColorBrush> outputBrush;
     ID2D1DeviceContext* outputContext = nullptr;
     friend struct ReferenceUiChecks;
+    friend struct FeatureChecks;
     // The ring waits for a scan and becomes the first card of the list.
     D2D1_RECT_F firstCard{};
     D2D1_RECT_F currentBox{};
@@ -118,7 +119,8 @@ private:
     void LoadPower();
     void TakePower();
     bool PowerArrived();
-    void ChangeSamsung(int mode);
+    // what: 0 the performance mode, 1 battery protection, 2 its limit
+    void ChangeSamsung(int what, int value);
     void LoadOutputs();
     void ChooseOutput(int index);
     void DrawWash(ID2D1DeviceContext* context);
@@ -153,7 +155,8 @@ private:
     int peerActions = 0;
     // The power page: the Windows performance modes and plans, Samsung'"'"'s performance mode.
     std::vector<powermode::Choice> modes, plans;
-    bool modeKnown = false, changingSamsung = false;
+    bool modeKnown = false, changingSamsung = false, keptBefore = false;
+    int changedSamsung = 0;
     GUID selectedMode{};
     samsung::State samsungState;
     // The selections are read on a worker (the power service takes 45 to 100 ms); powerKnown is false until the first answer.
@@ -226,6 +229,7 @@ private:
     void DrawNetworkBox(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, D2D1_RECT_F& box,
         auto& network);
     void DrawModeChoice(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_RECT_F& box, bool& whole);
+    void DrawProtection(ID2D1DeviceContext* context, D2D1_COLOR_F ink, D2D1_COLOR_F soft, const D2D1_RECT_F& box);
     void DrawPasswordField(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& line, D2D1_RECT_F& box);
     void DrawPeerBox(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, D2D1_RECT_F& box,
         auto& peer);

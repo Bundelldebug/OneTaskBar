@@ -227,6 +227,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
     // Poll app badges/progress cheaply; repaint only when a signal changes or attention pulses.
     SetTimer(apps.Handle(), 41, 700, nullptr);
     audio.reset(new AudioWatcher(status.Handle()));
+    otb_battery_watch(status.Handle());
     audio->Read(volume, muted);
     wifi.reset(new WifiWatcher(status.Handle()));
     ReadWifi();

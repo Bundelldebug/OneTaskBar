@@ -16,6 +16,7 @@
 #include "dock/WindowPreview.h"
 #include "gfx/FrameClock.h"
 #include "launcher/CalendarPanel.h"
+#include "launcher/DetailPanel.h"
 #include "launcher/StashPanel.h"
 #include "launcher/Switcher.h"
 #include "settings/Backup.h"
@@ -577,6 +578,64 @@ void FeatureChecks::Bar(auto& check, auto& capture) {
     dock.DropOver(-1);
 }
 
+// The battery's three marks, and Samsung's settings on the power page, with readings of its own.
+void FeatureChecks::Power(auto& check, auto& capture) {
+    int level = 95;
+    bool plugged = false;
+    {
+        Dock dock(false, nullptr, false, true, [&](bool& external) { external = plugged; return level; });
+        const auto show = [&](int percent, bool charger, bool saving, int limit, const wchar_t* name) {
+            level = percent;
+            plugged = charger;
+            otb_battery_probe(saving, limit);
+            dock.DrawStatus();
+            capture(dock.StatusWindow(), name);
+        };
+        show(95, false, true, 0, L"battery-saving");
+        check(otb_battery_mark(95, false) == 3, "saving power on battery has its mark");
+        show(60, true, true, 0, L"battery-charging");
+        check(otb_battery_mark(60, true) == 1, "charging keeps the bolt while saving");
+        show(80, true, false, 80, L"battery-limit");
+        check(otb_battery_mark(80, true) == 2 && otb_battery_mark(100, true) == 2, "full, or at the limit, is the shield");
+        dock.coloredCharging = true;
+        show(100, true, false, 0, L"battery-full");
+        dock.coloredCharging = false;
+        show(80, false, false, 80, L"battery-plain");
+        check(otb_battery_mark(80, false) == 0, "on battery without saving there is no mark");
+        otb_battery_probe(false, -1);
+    }
+    auto state = std::make_shared<samsung::State>();
+    state->available = true;
+    state->selected = 2;
+    state->modes = {{0, L"조용함"}, {1, L"저소음"}, {2, L"최적화"}, {3, L"고성능"}};
+    state->protection = {true, true, true, 80};
+    samsung::probe = state;
+    {
+        DetailPanel page;
+        page.OpenPage(L"power");
+        Pump(900);
+        page.scroll = 60;
+        page.Render();
+        capture(page.surface.Handle(), L"power-samsung");
+        page.Pressed(DetailPanel::kSamsungModes + 3);
+        Pump(400);
+        check(state->selected == 3 && page.samsungState.selected == 3 && !page.changingSamsung, "a Samsung mode is chosen on the page");
+        page.Pressed(DetailPanel::kLimits + 4);
+        Pump(400);
+        check(page.samsungState.protection.limit == 90, "the charge limit is chosen on the page");
+        page.Pressed(DetailPanel::kProtect);
+        Pump(400);
+        check(!page.samsungState.protection.on, "battery protection is switched off");
+        page.Pressed(DetailPanel::kLimits);
+        Pump(400);
+        check(page.samsungState.protection.limit == 90, "a limit is not taken while protection is off");
+        capture(page.surface.Handle(), L"power-samsung-off");
+        page.Close();
+        Pump(500);
+    }
+    samsung::probe.reset();
+}
+
 void FeatureChecks::Backup(auto& check) {
     Json before, after;
     const std::wstring file = DataFolder() + L"\\check-backup.json";
@@ -617,6 +676,7 @@ bool FeatureChecks::Run(std::string& report) {
         Windows(check, capture);
         passed = Dock::CheckInput(report) && passed;
         Bar(check, capture);
+        Power(check, capture);
         Backup(check);
     }
     LauncherPanel::KeepOnDeactivate(false);

@@ -411,6 +411,7 @@ private:
     std::function<int(bool&)> readPower;
     int batteryLevel = -2;
     bool batteryConnected = false;
+    int batteryMark = 0;  // the bolt, the shield or the saving mark (otb_battery_mark)
     BatteryCharge charge;
     double charging = -1;
 

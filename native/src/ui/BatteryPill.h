@@ -14,6 +14,7 @@ struct BatteryCharge {
 };
 // `watts` >= 0 shows power instead of the level (and fills a battery-less PC's capsule by it); `bolt` >= 0 is
 // how far the charging bolt is shown (the unplug fade), otherwise it follows `connected`.
+// What stands before the number follows otb_battery_mark: the bolt, the shield when full, the saving mark on battery.
 struct PillOptions {
     double watts = -1;
     float bolt = -1;

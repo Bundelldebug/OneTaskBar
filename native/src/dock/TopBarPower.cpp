@@ -1,6 +1,7 @@
 #include "dock/TopBar.h"
 #include "gfx/FrameClock.h"
 #include "core/Json.h"
+#include "core/RustFeatures.h"
 #include "shell/Pins.h"
 #include "ui/Style.h"
 
@@ -12,12 +13,14 @@ void TopBar::RefreshPower(bool animate) {
         level = -1;
         connected = false;
     }
-    if (level == batteryLevel && connected == batteryConnected)
+    const int mark = otb_battery_mark(level, connected);
+    if (level == batteryLevel && connected == batteryConnected && mark == batteryMark)
         return;
     bool hadBattery = batteryLevel >= 0;
     bool plugged = hadBattery && !batteryConnected && connected;
     batteryLevel = level;
     batteryConnected = connected;
+    batteryMark = mark;
     if (!connected || level < 0)
         StopCharge();
     else if (animate && plugged)

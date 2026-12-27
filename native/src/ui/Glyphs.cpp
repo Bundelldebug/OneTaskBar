@@ -635,6 +635,13 @@ static bool DrawPlayback(auto& context, auto& kind, auto& brush, auto& stroke, a
         DrawSettingsMark(kind, fill);
     } else if (kind == "bolt") {
         fill(Poly({Pt(14, 1), Pt(4, 14), Pt(11, 14), Pt(9, 23), Pt(21, 9), Pt(14, 9)}, true));
+    } else if (kind == "shield-full") {
+        fill(SvgPath("M12,1.4 C14.6,3.4 17.6,4.4 21,4.6 L21,11.6 C21,17 17.4,20.9 12,22.9 C6.6,20.9 3,17 3,11.6 L3,4.6 C6.4,4.4 9.4,3.4 12,1.4 Z"));
+    } else if (kind == "power-saving") {
+        // One UI's saving mark: a battery with a downward arrowhead cut into its corner.
+        fill(SvgPath("M5.2,4 L5.2,2.8 Q5.2,1.6 6.4,1.6 L10.2,1.6 Q11.4,1.6 11.4,2.8 L11.4,4 L13.6,4 Q15.8,4 15.8,6.2 L15.8,10.6 L12.4,10.6 "
+                     "C9,10.6 7,13.6 8.8,16.6 L12.3,21.8 L3,21.8 Q1,21.8 1,19.8 L1,6.2 Q1,4 3.2,4 Z"));
+        fill(SvgPath("M12.4,13.1 L21.8,13.1 Q23.4,13.1 22.6,14.5 L18.1,21.8 Q17.1,23.2 16.1,21.8 L11.6,14.5 Q10.8,13.1 12.4,13.1 Z"));
     } else if (kind == "windows-update") {
         // Two circular Windows Update arrows plus an orange pending-restart dot at bottom-right.
         stroke(SvgPath("M18.5,8.2 A7.5,7.5 0 0 0 6.2,7.2 M18.5,3.5 L18.5,8.2 L13.8,8.2"), 1.85f);

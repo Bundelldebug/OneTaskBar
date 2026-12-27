@@ -185,6 +185,21 @@ int32_t otb_microphone();
 void otb_microphone_look();
 void otb_microphone_toggle(int32_t lang);
 
+// src/battery.rs: what stands beside the number in the battery capsule: 0 nothing, 1 the bolt, 2 the shield (full, or at
+// the limit that protects it), 3 the saving mark. A watching window gets WM_POWERBROADCAST when saving begins or ends.
+int32_t otb_battery_mark(int32_t level, bool plugged);
+void otb_battery_watch(HWND window);
+void otb_battery_probe(bool saving, int32_t limit);  // a check's readings; limit -1: the PC's again
+
+// src/samsung.rs: Samsung Settings' battery protection, and changes made on its own page (blocks; for a worker).
+// what: 0 performance mode, 1 protection on or off, 2 its limit. 0 done, 1 no app, 2 no control, 3 not taken, 4 not supported
+struct OtbProtect {
+    bool supported, on, adjustable;
+    int32_t limit;
+};
+OtbProtect otb_protect_read();
+int32_t otb_samsung_apply(int32_t what, int32_t value);
+
 // src/type_out.rs: one copied line typed into `window` key by key
 bool otb_type_out_can(const wchar_t* text, size_t len);
 void otb_type_out(const wchar_t* text, size_t len, HWND window);

@@ -1,6 +1,7 @@
 #include "dock/CompanionClock.h"
 #include "custom/MaximizedArea.h"
 #include "dock/TopBar.h"
+#include "core/RustFeatures.h"
 #include "dock/CompanionFullscreen.h"
 #include "system/WindowsUpdate.h"
 #include "ui/ScreenLuminance.h"
@@ -140,6 +141,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
     left->Show();
     right->Show();
     SetTimer(right->Handle(), kClockTimer, 1000, nullptr);
+    otb_battery_watch(right->Handle());
     SetTimer(right->Handle(), kLanguageTimer, OnBattery() ? 1500 : 700, nullptr);
     SetTimer(right->Handle(), kWifiTimer, OnBattery() ? 30000 : 10000, nullptr);
     // Once the band has been reserved and the wallpaper shows behind it.
