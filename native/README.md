@@ -25,6 +25,18 @@ Images are opaque. Screenshots up to 8,388,608 pixels (including 3840 × 2160) f
 It skips oversized images and items excluded from history. Turning it off clears saved images,
 including pinned history entries. Images already pinned to the desktop remain separate.
 
+In clipboard search, type a filter before the words to find. Combine filters with spaces,
+for example `:고정 :이미지 360` or `:pin :link example.com`. Start with two colons to find a literal colon.
+
+| Filter | Matches |
+| --- | --- |
+| `:pin` or `:고정` | Pinned entries |
+| `:image` or `:이미지` | Pictures |
+| `:text` or `:텍스트` | Text entries |
+| `:link` or `:링크` | Web addresses |
+| `:color` or `:색상` | Hex colors |
+| `:lines` or `:여러줄` | Multiline text |
+
 ## Dragging out of One TaskBar
 
 Drag a text or picture card from clipboard history into a compatible app. You can also drag

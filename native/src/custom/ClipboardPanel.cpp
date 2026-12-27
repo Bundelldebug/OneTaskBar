@@ -350,8 +350,10 @@ std::wstring Ago(ULONGLONG time) {
 }
 std::wstring Preview(const std::wstring& text) {
     size_t first = text.find_first_not_of(L" \t\r\n"), last = text.find_last_not_of(L" \t\r\n");
-    std::wstring trimmed = first == std::wstring::npos ? L"" : text.substr(first, last - first + 1);
-    return trimmed.size() > 400 ? trimmed.substr(0, 400) : trimmed;
+    if (first == std::wstring::npos) return {};
+    size_t count = std::min<size_t>(400, last - first + 1);
+    if (count && IS_HIGH_SURROGATE(text[first + count - 1])) --count;
+    return text.substr(first, count);
 }
 }  // namespace
 
@@ -377,9 +379,22 @@ ClipboardPanel::ClipboardPanel() : LauncherPanel(L"One TaskBar · 클립보드",
 }
 
 void ClipboardPanel::Filter() {
-    shown = clipboard_history::Snapshot();
+    auto next = clipboard_history::Snapshot();
     const std::wstring asked = Preview(find.Shown());
-    if (!asked.empty()) std::erase_if(shown, [&](const auto& entry) { return rust::Find(entry.text, asked) == std::wstring::npos; });
+    if (!asked.empty()) {
+        std::erase_if(next, [&](const auto& entry) {
+            return !otb_clip_matches(entry.text.data(), entry.text.size(), bool(entry.image), entry.pinned, asked.data(), asked.size());
+        });
+    }
+    // Reuse only thumbnails still visible in this panel. History never owns a device bitmap.
+    for (auto& entry : next) {
+        if (!entry.image) continue;
+        const auto prior = std::find_if(shown.begin(), shown.end(), [&](const auto& old) {
+            return old.image == entry.image;
+        });
+        if (prior != shown.end()) entry.thumb = prior->thumb;
+    }
+    shown.swap(next);
 }
 
 int ClipboardPanel::Aimed() const { return chosen >= 0 ? chosen : !shown.empty() && !Blank(find.Shown()) ? 0 : -1; }
@@ -576,15 +591,16 @@ void ClipboardPanel::DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR
                     draw::VerbatimLabel(context, text, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                                         D2D1::RectF(textLeft, card.top + 12, card.left + 16 + textWidth, card.top + 12 + textHeight), ink, true);
                 }
-                Label(context, Ago(entry.time), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                const auto age = Ago(entry.time);
+                Label(context, age, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                       D2D1::RectF(card.left + 16, card.top + 12 + textHeight + 6, card.right - 50, card.top + 12 + textHeight + 22), soft, false);
                 if (!extent.empty())
                     draw::VerbatimLabel(context, L"·  " + extent, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                                        D2D1::RectF(card.left + 24 + draw::TextWidth(Ago(entry.time), 11.5f, DWRITE_FONT_WEIGHT_NORMAL), card.top + 12 + textHeight + 6, card.right - 50,
+                                        D2D1::RectF(card.left + 24 + draw::TextWidth(age, 11.5f, DWRITE_FONT_WEIGHT_NORMAL), card.top + 12 + textHeight + 6, card.right - 50,
                                                     card.top + 12 + textHeight + 22),
                                         soft);
             }, 22);
-            if (!Link(entry.text).empty()) {
+            if (!entry.image && !Link(entry.text).empty()) {
                 const float chip = draw::TextWidth(L"링크 열기", 11.5f, DWRITE_FONT_WEIGHT_NORMAL) + 22;
                 const auto open = D2D1::RectF(card.right - 48 - chip, card.bottom - 32, card.right - 48, card.bottom - 8);
                 Press(context, kLinks + int(i), open, [&] {

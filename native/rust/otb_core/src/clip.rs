@@ -224,7 +224,7 @@ pub fn put_picture(side: i32, dark: impl Fn(i32, i32) -> bool) -> bool {
 // ---- an entry of the history ----
 
 /// The web address when the whole text is one (http or https).
-fn link(text: &str) -> Option<&str> {
+pub(crate) fn link(text: &str) -> Option<&str> {
     let address = text.trim();
     let body = ["https://", "http://"].iter().find_map(|scheme| address.get(..scheme.len()).filter(|start| start.eq_ignore_ascii_case(scheme)).map(|_| &address[scheme.len()..]))?;
     let whole = address.len() <= 2000 && body.starts_with(char::is_alphanumeric) && !address.contains(|c: char| c <= ' ' || c.is_whitespace() || "\"<>".contains(c));

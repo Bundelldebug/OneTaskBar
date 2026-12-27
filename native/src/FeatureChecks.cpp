@@ -414,6 +414,16 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
     check(panel.shown.size() == 2 && panel.shown.front().pinned, "same dimensions retain distinct images and duplicates retain their pin");
     panel.Render();
     capture(panel.Handle(), L"clipboard-images");
+    const auto previousThumb = panel.shown.empty() ? nullptr : panel.shown.front().thumb.Get();
+    panel.find.SetText(L":고정 :이미지 360");
+    check(panel.shown.size() == 1 && panel.shown.front().pinned, "search pinned images by width");
+    panel.Render();
+    check(previousThumb && !panel.shown.empty() && panel.shown.front().thumb.Get() == previousThumb, "filter keeps the same image bitmap");
+    capture(panel.Handle(), L"clipboard-filtered");
+    panel.find.SetText(L":text");
+    check(panel.shown.empty(), "text filter excludes images");
+    panel.find.Clear();
+    panel.Render();
     check(panel.shown.size() == 2 && panel.shown.front().thumb, "image preview uploaded");
     check(!panel.Pointer(WM_LBUTTONDOWN, 40, 130) && !panel.Pointer(WM_MOUSEMOVE, 42, 133),
           "small movements preserve clipboard clicks");
