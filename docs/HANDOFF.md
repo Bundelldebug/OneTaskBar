@@ -1,5 +1,11 @@
 # Shared handoff
 
+## A1D8 on 29e96ea, 2026-12-27
+Code 6d02788, installed D56E5FC5727B663AE255B57214CE1A1537B0830520D0662C8A0CC5E29A53D5FA. Backup and verified app and guard under .qa-data/loop-a1d8/applied. Local only.
+- display_options.rs, lib.rs, RustFeatures.h, Dock.cpp, DockAlignmentChecks.cpp, SettingsPages.cpp, SettingsWindow.cpp, LocNative.cpp, native README and four build IDs. Per-display overrides for labels, clock, Search, Task View and hide-when-covered plus reset. Global settings remain the fallback. See [usage](../native/README.md).
+- .qa-data/loop-a1d8/rust.log: 133 passed, 4 ignored. First build 81EF715C8D487E9FEEF2F6DC867E26D7C63F34297B63F177E4A0C95E2A2202D0 passed 8 checks before improving monitor descriptions. Final build final/matrix passed 7 of 8. rows-95 exited -1073740940 (0xC0000374), cause unresolved. Three individual rows-repeat runs and all six confirm/matrix runs passed on the same binary. Visually checked final/matrix/options-{95,100}/settings-18-bottom.png. Tested one real panel and distinct preference keys, not separate live displays.
+- Next start A1D9 immediately, extend per-display layout controls and investigate the intermittent rows failure. No push or publication.
+
 ## A1D7 on c8612ed, 2026-12-27
 Owner wants immediate continuation after every verified PC application. Do not wait for a scheduled run. A1D7 code 5808e80, Release SHA256 D49FF22C64839808B679EBFDF8422C94367ECE28416E2C1851BC8AFE81323FB6. Applied and verified on the PC (.qa-data/loop-a1d7/applied). Next A1D8 monitor-specific settings.
 - outbound.rs, clip_image.rs, pin.rs, clip.rs, lib.rs and Cargo.toml, RustFeatures.h, ClipboardPanel.*, LauncherPanel.h and FeatureChecks.cpp: text and image cards, corner screenshots and marked pins drag out. In-memory Unicode and DIB plus virtual BMP. See [usage](../native/README.md). No actual third-party mouse drop tested.
