@@ -10,6 +10,9 @@ Click the screenshot preview to pin it. Drag with Shift to draw, Ctrl to highlig
 or Ctrl+Shift to outline a rectangle. Shift+right-click undoes the last mark.
 Ctrl+Shift+right-click restores it. With the picture focused, press Z to undo or Y to redo.
 Press 1 for original size, F to fit within the current work area, or 0 to restore full opacity.
+R rotates right, L rotates left, and 2 turns the picture 180 degrees. H mirrors left to right
+and V flips top to bottom. The marks move with the image, including marks restored with Y.
+Only the pin changes. Copy or drag it to use the transformed image.
 Middle-click copies the marked image at its original resolution. Marks last until you close
 the pin. A plain drag moves it, the wheel zooms, and right-click closes it.
 

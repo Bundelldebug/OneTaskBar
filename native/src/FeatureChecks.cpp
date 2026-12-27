@@ -231,6 +231,21 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
             SendMessageW(whole, WM_KEYDOWN, 'F', 0);
             Pump(150);
             check(SaveProbeWindow(whole, DataFolder() + L"\\shot-fit.png"), "fit marked image and restore opacity");
+            SendMessageW(whole, WM_KEYDOWN, 'R', 0);
+            Pump(150);
+            GetWindowRect(whole, &large);
+            check(large.right - large.left == 400 && large.bottom - large.top == 600 &&
+                  SaveProbeWindow(whole, DataFolder() + L"\\shot-right.png"), "rotate marked pin clockwise");
+            SendMessageW(whole, WM_KEYDOWN, 'L', 0);
+            SendMessageW(whole, WM_KEYDOWN, 'H', 0);
+            Pump(150);
+            check(SaveProbeWindow(whole, DataFolder() + L"\\shot-mirror.png"), "mirror marked pin");
+            SendMessageW(whole, WM_KEYDOWN, 'V', 0);
+            SendMessageW(whole, WM_KEYDOWN, '2', 0);
+            Pump(150);
+            GetWindowRect(whole, &large);
+            check(large.right - large.left == 600 && large.bottom - large.top == 400 &&
+                  SaveProbeWindow(whole, DataFolder() + L"\\shot-restored.png"), "restore orientation and dimensions");
             SendMessageW(whole, WM_NCRBUTTONUP, 0, 0);
         }
         Pump(300);

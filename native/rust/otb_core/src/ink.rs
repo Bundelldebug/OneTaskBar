@@ -69,6 +69,19 @@ impl Ink {
         true
     }
 
+    pub(crate) fn transform(&mut self, op: crate::pin_transform::Transform, width: i32, height: i32) {
+        let map = |p: &mut Point| *p = op.point(*p, width, height);
+        for mark in self.done.iter_mut().chain(&mut self.undone).chain(&mut self.current) {
+            match mark {
+                Mark::Pen(path) => path.iter_mut().for_each(map),
+                Mark::Highlight(a, b) | Mark::Frame(a, b) => {
+                    map(a);
+                    map(b);
+                }
+            }
+        }
+    }
+
     pub fn paint(&self, pixels: &mut [u32], width: i32, height: i32, zoom: f32) {
         let project = |(x, y): Point| {
             (

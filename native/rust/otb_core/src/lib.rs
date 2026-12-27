@@ -56,6 +56,7 @@ mod clip_navigation;
 mod outbound;
 mod display_options;
 pub mod pin;
+mod pin_transform;
 pub mod power_plan;
 pub mod qr;
 pub mod quiet;

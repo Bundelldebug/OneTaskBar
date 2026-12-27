@@ -18,31 +18,37 @@ impl Stored {
     fn pack(source: &[u32]) -> Option<Self> {
         const BUDGET: usize = 16 * 1024 * 1024;
         let limit = (source.len() * 3).min(BUDGET);
-        let mut runs = Vec::<u32>::new();
-        for &pixel in source {
-            if let Some(last) = runs.last_mut() {
-                if *last & 0xffffff == pixel && *last >> 24 < 255 {
-                    *last += 1 << 24;
-                    continue;
+        // Count before allocating. A noisy 4K capture can exceed the budget
+        // without ever building a temporary 16 MiB run buffer.
+        let encoded = || {
+            let mut rest = source;
+            std::iter::from_fn(move || {
+                let pixel = *rest.first()?;
+                let mut count = 1;
+                while count < rest.len() && count < 256 && rest[count] == pixel {
+                    count += 1;
                 }
-            }
-            if (runs.len() + 1) * 4 > limit {
-                drop(runs);
-                if source.len() * 3 > BUDGET {
-                    return None;
-                }
-                let rgb = source
-                    .iter()
-                    .map(|p| {
-                        let [b, g, r, _] = p.to_le_bytes();
-                        [b, g, r]
-                    })
-                    .collect();
-                return Some(Self::Rgb(rgb));
-            }
-            runs.push(pixel);
+                rest = &rest[count..];
+                Some(pixel | (((count - 1) as u32) << 24))
+            })
+        };
+        let count = encoded().take(limit / 4 + 1).count();
+        if count * 4 <= limit {
+            let mut runs = Vec::with_capacity(count);
+            runs.extend(encoded());
+            return Some(Self::Runs(runs.into_boxed_slice()));
         }
-        Some(Self::Runs(runs.into_boxed_slice()))
+        if source.len() * 3 > BUDGET {
+            return None;
+        }
+        let rgb = source
+            .iter()
+            .map(|p| {
+                let [b, g, r, _] = p.to_le_bytes();
+                [b, g, r]
+            })
+            .collect();
+        Some(Self::Rgb(rgb))
     }
 
     fn append(&self, out: &mut Vec<u32>, alpha: u32) {
@@ -162,8 +168,13 @@ fn decode(dib: &[u8]) -> Option<(Box<Image>, Preview)> {
         }
         clip::pixels_of(dib)?
     };
+    let stored = Stored::pack(&pixels)?;
     let ratio = (320. / width as f32).min(144. / height as f32).min(1.);
-    let thumb = pin::shrunk(&pixels, width, height, ratio);
+    let thumb = if ratio == 1. {
+        pixels
+    } else {
+        pin::shrunk(&pixels, width, height, ratio)
+    };
     let view = Preview {
         width,
         height,
@@ -173,7 +184,7 @@ fn decode(dib: &[u8]) -> Option<(Box<Image>, Preview)> {
     };
     Some((
         Box::new(Image {
-            pixels: Stored::pack(&pixels)?,
+            pixels: stored,
             width,
             height,
             thumb,

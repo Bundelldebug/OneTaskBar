@@ -131,8 +131,24 @@ impl Pin {
         if w <= 0 || h <= 0 {
             return;
         }
+        use crate::pin_transform::Transform;
+        let transform = match key {
+            0x52 => Some(Transform::Right),
+            0x4c => Some(Transform::Left),
+            0x48 => Some(Transform::Horizontal),
+            0x56 => Some(Transform::Vertical),
+            0x32 => Some(Transform::Half),
+            _ => None,
+        };
+        if let Some(op) = transform {
+            self.drag_base = None;
+            self.ink.transform(op, self.width, self.height);
+            (self.width, self.height) = op.pixels(&mut self.piece, self.width, self.height);
+        }
         self.scale = scale;
-        self.size = if key == 0x31 {
+        self.size = if transform.is_some() {
+            self.size
+        } else if key == 0x31 {
             1.
         } else {
             (w as f32 / self.width as f32).min(h as f32 / self.height as f32).min(1.)
@@ -228,7 +244,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             match w.0 {
                 0x5a if pin.ink.undo() => pin.redraw(window),
                 0x59 if pin.ink.redo() => pin.redraw(window),
-                0x30 | 0x31 | 0x46 => pin.view_key(window, w.0),
+                0x30 | 0x31 | 0x46 | 0x52 | 0x4c | 0x48 | 0x56 | 0x32 => pin.view_key(window, w.0),
                 _ if w.0 as u16 == VK_ESCAPE.0 => pin.leave(),
                 _ => return DefWindowProcW(window, message, w, l),
             }
