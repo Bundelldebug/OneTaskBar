@@ -1,5 +1,9 @@
 # Shared handoff
 
+## A1E5 restarted by owner, base 9241978
+Owner explicitly restarted the loop after A1E4. Continue local improvements and verified PC application, no publication or push. Next full maintenance A1E7. Code b32e486 adds per-monitor middle click, wheel switching, wheel volume and Windows logo. Updated display_options.rs, RustFeatures.h, Dock.cpp, DockAlignmentChecks.cpp, DockInput.cpp, SettingsPages.cpp, README and four identifiers. Ctrl+wheel over Task View respects disabled switching.
+- Rust release 140 passed, 4 ignored. Session 18270 runs Build-Native then isolated loc, rows, dock-alignment, options, display-parts and dock-row-motion. Check .qa-data/loop-a1e5/build.log and checks.log, then checks/matrix/*/summary.json. Do not duplicate. Inspect options-95 and options-100 settings-18-bottom.png. A1E4 still installed. If verified use native/tools/Apply-VerifiedNative.ps1 -Report .qa-data/loop-a1e5/applied, verify both processes and SHA256. Update COMPETITION and handoff, then immediately start A1E6. Automation 816c036e-2fbe-426b-9d9a-c656c3fb8a3b is the fallback. Older stop entries below are historical.
+
 ## STOPPED at A1E4, installed 2026-12-28 00:28 KST
 Owner ended the loop. Automation deleted. Do not start A1E5 or follow older continuation instructions. No push or publication. No pending tests or installs.
 - Final code 160c0c9 on f0eebf3, receipt HEAD de925c2. Installed SHA256 715FF7256FC5737245C86CE00A07B3653A69D979FC18F1FEC6678EF61E78F729. App and guard 46780 and 49140 responding. Verified A1E3 backup in .qa-data/loop-a1e4/applied/previous.exe.
