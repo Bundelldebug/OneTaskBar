@@ -2,6 +2,7 @@
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "dock/Dock.h"
+#include "launcher/FolderPanel.h"
 #include "shell/SamsungSelect.h"
 #include "launcher/AppMenu.h"
 #include "search/SearchCommand.h"
@@ -189,11 +190,13 @@ std::wstring CatalogId(const Pin& pin) {
 }  // namespace
 
 std::wstring DockIconIdentity(const Pin& pin) {
+    if (PlaceOf(pin) != Place::None) return pin.target;
     std::wstring id = CatalogId(pin);
     return id.empty() ? pin.Identity() : id;
 }
 
 std::wstring DockIconSource(const Pin& pin) {
+    if (PlaceOf(pin) != Place::None) return pin.target;
     // The app's catalog entry first, as StartTile::IconSource does: the same picture in the dock and in Start.
     if (std::wstring id = CatalogId(pin); AppsFolderId(id)) return L"shell:AppsFolder\\" + id;
     // A packaged app (Package!App) is found in the apps folder by its id. Any other id ("Internet", "Chrome._crx_..",
@@ -1125,6 +1128,7 @@ void Dock::DrawDexOverflow(const ULONGLONG& now, bool& animateLoading, float& sc
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(Ink(), brush.Put());
     DrawLauncherButtons(context, dex, brush);
+    DrawGap(context, brush.Get());
     // The Dex bar is 2 shorter and its icons are 27.
     const float iconSize = dex ? 28.f : kIcon;
     D2D1_MATRIX_3X2_F unshifted;
@@ -1883,6 +1887,7 @@ void Dock::NameRunningApp(const Item& item, data::AppRef& ref) {
 }
 
 void Dock::AppMenu(Item item) {
+    if (PlaceOf(item.pin) != Place::None) return PlaceMenu(item);
     // WindowPicker.Menu (dock: no window list, no administrator entry): open anew, the Start and dock pins, Task
     // Manager, and "창 닫기" while it has windows. The pins change the C# data files, so they are available only while
     // the C# app is not running (shell/DataStore).
@@ -2047,6 +2052,7 @@ void Dock::ActivateItemWindow(auto& item) {
 }
 
 void Dock::ClickItem(Item item) {
+    if (PlaceOf(item.pin) != Place::None) return OpenPlace(item);
     // Ctrl+Shift+click starts it as administrator (as Windows' taskbar).
     if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
         HWND firstWindow = item.windows.empty() ? nullptr : item.windows.front();
@@ -2413,6 +2419,7 @@ bool Dock::OpenStartMenu() {
     entries.push_back({6, L"화면 색 추출", "dock-theme"});
     entries.push_back({7, L"화면 조각 고정", "pin"});
     entries.push_back({8, L"화면에서 크기 재기", "screenshot"});
+    if (data::Writable()) entries.push_back({12, L"폴더를 작업표시줄에 고정", "folder"});
     entries.push_back({3, L"창 배치 저장", "window"});
     entries.push_back({4, L"창 배치 복원", "window"});
     entries.push_back({10, L"열린 창 바둑판 정렬", "window"});
@@ -2428,6 +2435,8 @@ bool Dock::OpenStartMenu() {
         if (openAppSettings) openAppSettings();
     } else if (choice >= 5 && choice <= 8) {
         otb_pick_start(choice - 5, rust::Lang());
+    } else if (choice == 12) {
+        PickFolder();
     } else if (choice == 9) {
         otb_windows_gather(rust::Lang());
     } else if (choice == 10 || choice == 11) {

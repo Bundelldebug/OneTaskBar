@@ -8,6 +8,7 @@
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "PanelProbe.h"
+#include "launcher/FolderPanel.h"
 #include "shell/DataStore.h"
 #include "ui/Style.h"
 
@@ -126,6 +127,67 @@ void Dock::CheckLabels(auto& check, auto& pump, auto& dock) {
     dock.Layout();
     dock.DrawApps();
     check(L"Icons alone are back as they were", dock.items.empty() || dock.items[0].width == 0);
+}
+
+// Folders among the apps, on a folder of the check's own.
+void Dock::CheckPlaces(auto& check, auto& pump, auto& dock) {
+    namespace fs = std::filesystem;
+    const fs::path home = fs::path(DataFolder()) / L"folder-check";
+    fs::create_directories(home / L"사진 모음");
+    for (int i = 1; i <= 26; ++i) std::ofstream(home / (L"문서 " + std::to_wstring(i) + (i % 3 ? L".txt" : L".html"))) << i;
+    std::ofstream(home / L"사진 모음" / L"안쪽 파일.txt") << 1;
+    const auto pinned = [&] { return size_t(std::count_if(dock.all.begin(), dock.all.end(), [](const Item& item) { return item.pinned; })); };
+    const size_t before = pinned();
+    const std::wstring second = before > 1 ? dock.all[1].pin.key : L"";
+    check(L"The place before an app is found, its middle is not", dock.GapAt(int(dock.ItemX(1) * dock.apps.Scale())) == 1 && dock.GapAt(int((dock.ItemX(1) + dock.pitch / 2) * dock.apps.Scale())) == -1);
+    dock.PinPaths({home.wstring(), (home / L"문서 1.txt").wstring()}, 1);
+    const bool kept = pinned() == before + 2 && PlaceOf(dock.all[1].pin) == Place::Folder && PlaceOf(dock.all[2].pin) == Place::File && dock.all[3].pin.key == second;
+    check(L"A folder and a file dropped between two apps are kept there", kept);
+    if (kept) {
+        dock.PinPaths({home.wstring()}, 0);
+        check(L"Dropped again it only moves", pinned() == before + 2 && PlaceOf(dock.all[0].pin) == Place::Folder);
+        dock.DropOver(-1, 2);
+        dock.DrawApps();
+        pump(200);
+        SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\dock-places.png");
+        dock.DropOver(-1);
+        LauncherPanel::KeepOnDeactivate(true);
+        const Item item = dock.all[0];
+        dock.OpenPlace(item);
+        pump(1500);
+        auto& panel = *dock.folder;
+        check(L"The folder opens over its button with folders first", panel.Visible() && panel.entries.size() == 27 && panel.entries[0].folder && panel.entries[2].name == L"문서 2.txt");
+        SaveProbeWindow(panel.Handle(), DataFolder() + L"\\folder-panel.png");
+        RECT at{}, row{};
+        GetWindowRect(panel.Handle(), &at);
+        GetWindowRect(dock.apps.Handle(), &row);
+        check(L"and stands clear of the dock", at.bottom <= row.top);
+        panel.Key(VK_END);
+        pump(400);
+        check(L"The keyboard reaches the last file and brings it into view", panel.chosen == 26 && panel.offset.value > 0 && panel.offset.value <= panel.scrollMax + .5f);
+        SaveProbeWindow(panel.Handle(), DataFolder() + L"\\folder-panel-end.png");
+        panel.Key(VK_HOME);
+        panel.Key(VK_RETURN);
+        pump(500);
+        check(L"Enter opens a folder in place", panel.path != panel.root && panel.entries.size() == 1);
+        panel.Key(VK_BACK);
+        pump(500);
+        check(L"Backspace goes back to it", panel.path == panel.root && panel.chosen == 0);
+        for (wchar_t letter : std::wstring(L"문서 2")) panel.Find(letter);
+        check(L"Typing finds a name", panel.chosen == 2);
+        dock.OpenPlace(item);
+        pump(700);
+        check(L"The button closes it again", !panel.Visible());
+        dock.folder.reset();
+        LauncherPanel::KeepOnDeactivate(false);
+        for (int i = 0; i < 2; ++i) {
+            const auto place = std::find_if(dock.all.begin(), dock.all.end(), [](const Item& one) { return PlaceOf(one.pin) != Place::None; });
+            const Pin pin = place->pin;
+            if (data::SetDockPinned({pin.key, pin.name, L"", pin.target, L""}, false)) dock.ReloadPins();
+        }
+        check(L"Taken off, the row is as it was", pinned() == before);
+    }
+    fs::remove_all(home);
 }
 
 // A window that asks glows up and down for ten seconds and then stays lit without being drawn again and again.
@@ -388,6 +450,7 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
     CheckLoadingParts(check, pump, dock);
     CheckAttentionRests(check, dock);
     CheckLabels(check, pump, dock);
+    CheckPlaces(check, pump, dock);
 
     CreateRowWindows(check, pump, rect, dock, newPlane, planeButton);
 }

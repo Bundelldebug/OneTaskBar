@@ -228,6 +228,12 @@ void otb_mute_probe(const wchar_t* name, size_t len, bool muted);
 HWND otb_window_next(const HWND* windows, size_t count, HWND front, int32_t step);
 HWND otb_window_last(const HWND* windows, size_t count);
 HWND otb_window_on_top(const HWND* windows, size_t count);
+// A folder kept on the dock. The list: "ok" (or "gone"), then "d" or "f" and a name each. What a path is: 1 a folder, 2 a
+// file, 0 a program or a shortcut. Files put into it as Explorer does it, and Windows' window for choosing one.
+OtbText otb_folder_list(const wchar_t* path, size_t length, bool newest);
+int32_t otb_place_kind(const wchar_t* path, size_t length);
+bool otb_folder_take(const wchar_t* folder, size_t length, const wchar_t* files, size_t filesLength, bool copy);
+OtbText otb_folder_pick(HWND owner);
 // The row of apps with names (0 icons only, 1 windows together when full, 2 never): the width of a named button, 0 for
 // icons only; `together` says per app whether its windows share one button.
 float otb_row_plan(const uint32_t* windows, size_t count, float room, float pitch, int32_t mode, bool* together);

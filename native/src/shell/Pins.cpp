@@ -19,6 +19,31 @@
 namespace otb {
 
 namespace {
+constexpr const wchar_t kFolderKey[] = L"place:d:", kFileKey[] = L"place:f:";
+}
+
+Place PlaceOf(const Pin& pin) {
+    if (pin.key.starts_with(kFolderKey)) return Place::Folder;
+    return pin.key.starts_with(kFileKey) ? Place::File : Place::None;
+}
+
+Pin PlacePin(const std::wstring& path, Place kind) {
+    Pin pin;
+    pin.target = path;
+    while (pin.target.size() > 3 && pin.target.back() == L'\\') pin.target.pop_back();
+    pin.name = pin.target.substr(pin.target.find_last_of(L"\\/") + 1);
+    if (pin.name.empty()) pin.name = pin.target;
+    if (kind != Place::None) {
+        pin.key = (kind == Place::Folder ? kFolderKey : kFileKey) + pin.target;
+        return pin;
+    }
+    pin.key = pin.target;
+    if (webapp::EndsWithLower(pin.target, L".exe")) pin.executable = pin.target;
+    if (const size_t dot = pin.name.find_last_of(L'.'); dot != std::wstring::npos && dot > 0) pin.name.resize(dot);
+    return pin;
+}
+
+namespace {
 std::wstring Lower(std::wstring text) {
     std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
     return text;

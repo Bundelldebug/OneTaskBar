@@ -12,6 +12,11 @@ struct Pin {
     std::wstring Identity() const { return !appId.empty() ? appId : !target.empty() ? target : executable; }
 };
 
+// A folder or a file kept on the dock instead of an app. Its key says so: the disk is not asked while the dock is drawn.
+enum class Place { None, Folder, File };
+Place PlaceOf(const Pin& pin);
+Pin PlacePin(const std::wstring& path, Place kind);
+
 // The C# app's data folder: %LOCALAPPDATA%\OneTaskBar\Data. Read only; the native app never writes there yet.
 std::wstring LegacyDataFolder();
 // The visible dock pins, in the order the C# dock shows them: the C# app's resolved list (startup-dock-cache.json:

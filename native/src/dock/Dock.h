@@ -297,6 +297,16 @@ private:
     float RowWidth(size_t count) const;
     std::wstring LabelOf(const Item& item) const;
     void DrawLabel(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, const Item& item, float x, float fade, bool hot) const;
+    // DockPlaces.cpp: folders and files kept among the apps, and the places between the apps where more can be dropped.
+    std::unique_ptr<class FolderPanel> folder;
+    int dropGap = -1;
+    int GapAt(int along) const;
+    void PinPaths(const std::vector<std::wstring>& paths, int gap);
+    void PickFolder();
+    void OpenPlace(const Item& item);
+    void PlaceMenu(const Item& item);
+    void DrawGap(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) const;
+    static void CheckPlaces(auto& check, auto& pump, auto& dock);
     static void CheckLabels(auto& check, auto& pump, auto& dock);
     int HitStatus(int x) const;
     void ClickStatus(int part);
@@ -379,7 +389,7 @@ private:
     void HideTip();
     // DockInput.cpp: the middle button, the wheel, files dropped on an app, the window entries of its menu.
     void AcceptFiles();
-    void DropOver(int index);
+    void DropOver(int index, int gap = -1);
     bool DropTimer(WPARAM id);
     void DropFiles(const std::vector<std::wstring>& paths);
     void CycleWindows(const Item& item, int step);

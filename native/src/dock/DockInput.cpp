@@ -177,14 +177,17 @@ void Dock::AcceptFiles() {
         },
         [this](POINT at) {
             ScreenToClient(apps.Handle(), &at);
-            const int index = HitItem(Along(MAKELPARAM(at.x, at.y)));
-            DropOver(index);
-            return index >= 0 && index < int(items.size());
+            const int along = Along(MAKELPARAM(at.x, at.y)), index = HitItem(along), gap = GapAt(along);
+            DropOver(index, gap);
+            // A file kept on the dock takes no others.
+            return gap >= 0 || (index >= 0 && index < int(items.size()) && PlaceOf(items[size_t(index)].pin) != Place::File);
         });
 }
 
-void Dock::DropOver(int index) {
-    if (index == dropOver) return;
+void Dock::DropOver(int index, int gap) {
+    if (gap >= 0) index = -1;
+    if (index == dropOver && gap == dropGap) return;
+    dropGap = gap;
     if (dropOver >= 0) presses[PressKey(dropOver)].Leave();
     dropOver = index >= 0 && index < int(items.size()) ? index : -1;
     KillTimer(apps.Handle(), kDropTimer);
@@ -210,9 +213,16 @@ void Dock::DropFiles(const std::vector<std::wstring>& paths) {
     POINT at{};
     GetCursorPos(&at);
     ScreenToClient(apps.Handle(), &at);
-    const int index = HitItem(Along(MAKELPARAM(at.x, at.y)));
+    const int along = Along(MAKELPARAM(at.x, at.y)), index = HitItem(along);
+    if (const int gap = GapAt(along); gap >= 0) return PinPaths(paths, gap);
     if (index < 0 || index >= int(items.size()) || paths.empty()) return;
     const Item& item = items[size_t(index)];
+    if (PlaceOf(item.pin) == Place::File) return;
+    if (PlaceOf(item.pin) == Place::Folder) {
+        const std::wstring all = rust::Joined(paths);
+        otb_folder_take(item.pin.target.data(), item.pin.target.size(), all.data(), all.size(), GetKeyState(VK_CONTROL) < 0);
+        return;
+    }
     OpenWith(item.pin, item.windows.empty() ? nullptr : item.windows.front(), paths);
 }
 

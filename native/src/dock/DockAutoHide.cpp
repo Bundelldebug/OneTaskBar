@@ -8,6 +8,7 @@
 
 #include "core/Log.h"
 #include "dock/Dock.h"
+#include "launcher/FolderPanel.h"
 #include "gfx/FrameClock.h"
 #include "ui/Motion.h"
 #include "ui/Style.h"
@@ -120,7 +121,7 @@ void Dock::RevealFullscreen() {
 }
 
 bool Dock::Busy() {
-    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible() || (overflow && overflow->Visible())) return true;
+    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible() || (overflow && overflow->Visible()) || (folder && folder->Visible())) return true;
     return panelsOpen && panelsOpen();
 }
 
