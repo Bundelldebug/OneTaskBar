@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1E4 final validation, loop stopped
+Owner requested stop at A1E4. Automation deleted. No A1E5. A1E3 stays installed until A1E4 passes.
+- Initial A1E4 f0eebf3 SHA256 49DC12448C75BDC71B1F6B764328BD77E4318909A75725FB1DC0DD91E540539A. .qa-data/loop-a1e4/full passed 111/111, Recovery and Panels. Runtime workload passed but animation failed at 27.70 fps. Inspected both features clipboard-filtered.png captures. After-idle passed at CPU 0.0526%, 167.48 MiB. After-music failed at 23.20 fps, CPU 0.0526%, 200.64 MiB. All restored. First comparison command used a nonexistent receipt path and exited before launching. Rechecked the two exact binaries in recheck-a1e3 and recheck-a1e4. Both failed at 23.81 and 23.87 fps, both restored.
+- 160c0c9 removes the extra compositor wait after the passive timer in native/src/gfx/FrameClock.cpp. Active animation timing unchanged. Candidate 715FF7256FC5737245C86CE00A07B3653A69D979FC18F1FEC6678EF61E78F729 passed paced-music at 38.15 fps and restored. Targeted regression and all sessions in paced/ running. Next check summaries, idle, install with backup if verified and stop.
+
 ## Stop at A1E4 by owner request
 The recurring automation was deleted. Finish only A1E4 verification, measurements and verified local installation. Do not start A1E5 or resume the improvement loop from earlier entries. No push or publication.
 
