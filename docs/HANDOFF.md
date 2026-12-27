@@ -1,5 +1,16 @@
 # Shared handoff
 
+## Improvement loop against paid taskbars, 2026-12-27 (active)
+
+Owner, 2026-12-27: repeat development without end, with a new rule: compare with the well-known paid taskbars and keep improving until One TaskBar is complete enough to be sold. The points rule of the earlier loops no longer applies. Each version is committed, applied to this PC and recorded here; nothing is pushed or published until the owner says so. The comparison and the open gaps are in [COMPETITION.md](COMPETITION.md): take the top open row, finish it, record it, go on.
+
+### 10.0.0 A1C8 (app names, folders on the bar), 2026-12-27
+Commits 5435e50 and e6eb761, installed SHA256 483447AB341D7FB7FCC2037FC4D17FEAD5BD404C7DD7A0D4C5DDBB60C74D922D (`.qa-data/loop-a1c8/applied`).
+- `row.rs`, `dock/DockLabels.cpp`: names beside the icons and a button for every window (`DockCombine`: 0 icons, 1 while there is room, 2 always; 0 by default). Bottom and top edge only.
+- `folder.rs`, `launcher/FolderPanel.*`, `dock/DockPlaces.cpp`: folders and files among the apps, by dropping them between two apps or from the Start button's menu; a folder opens as a grid. Pins are kept as `place:d:` / `place:f:` in the same files as the app pins.
+- Checks: all 111 probe runs and the recovery, panel stress and runtime sessions passed (`.qa-data/loop-a1c8/full`). With media playing 4.14 % of one core by cycles and 202 MiB private (A1C7: 3.7 % and 202 MiB); other compilers and checks ran in part of that time, so the difference is not established.
+- Not tried for real: dragging files with a mouse, names with other apps' windows, a second monitor, the new wording in English, Japanese and Chinese.
+
 ## Native 10.0.0 A1C7 stable published, 2026-12-27
 
 Owner: publish A1C7 with everything since A1C4. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C7 (latest, unsigned) from 11a4ca6 (code 2d1f24e); the downloaded assets match the checksums. The same exe is installed here, SHA256 E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524E74945C8C636F1E95. Package `dist/native-A1C7-20261227-stable`: 16 files, Defender found nothing. `main` and the READMEs were not updated.
