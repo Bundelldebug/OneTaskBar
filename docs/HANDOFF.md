@@ -2,7 +2,7 @@
 
 ## Improvement loop, resumed 2026-12-27
 
-Owner, 2026-12-27: after A1C3 run the endless loop again. Same rules as below (four points a version; new features in Rust count 1, improvements 0.5, a debugging and optimization pass 1 and at most every second version). No end point. Only A1C3 was cleared for publication: later versions are committed, installed on this PC and recorded here, not pushed.
+Owner, 2026-12-27: after A1C3 run the endless loop again. Same rules as below (four points a version; new features in Rust count 1, improvements 0.5, a debugging and optimization pass 1 and at most every second version). It ended with A1C7. Only A1C3 was cleared for publication: later versions are committed, installed on this PC and recorded here, not pushed.
 
 ### 10.0.0 A1C4 (4 features, no debugging pass), 2026-12-27
 Commit ecd7fa6, installed SHA256 C0344F1B5D76959823B22E14FB6E3F9D3BE9C5B3CD9921405A4ADCF1944C042B (`.qa-data/loop-a1c4/applied`).
@@ -30,6 +30,17 @@ Commit 1123b7e, installed SHA256 CCD59829BC32236482712DA6F7B9CFC02C8696F55375FB9
 - Not tried for real: closing another app, a busy Explorer, starting the helper.
 
 **Owner, 2026-12-27: A1C7 is the last version of the loop.** It is to have a hard debugging and optimization pass and better readability and icons in the settings window.
+
+### 10.0.0 A1C7 (the last one: settings window, debugging and optimization), 2026-12-27
+Commit 2d1f24e, installed SHA256 E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524E74945C8C636F1E95 (`.qa-data/loop-a1c7/applied`).
+- Settings: the big picture and the repeated titles are gone; every page, group and row has an icon that fits it (`SettingsIcons.cpp`); choices stand at the right end of their row; pages with nothing to set are hidden. A check fails when an icon is named that nothing draws. "세계 시각 도시" had no Seoul and showed an empty field.
+- A window that asked for attention had the dock drawn 20 times a second until somebody opened it. Its glow moves for ten seconds now and then stays.
+- The running bar under an app that starts or answers is drawn alone (`Dock::DrawLoadingParts`), not with the whole dock. It and the scrolling and loading of the island and the top bar's cards stand still while every display is off.
+- `tools/Measure-Runtime.ps1` also counts cycles (`cyclesOneCorePercent`). **The older `cpuOneCorePercent` figures are not to be trusted:** Windows counts in ticks of 15.6 ms, and the same build read 1.0 and 2.7 %.
+- Next idea if the processor is to go down further: while music plays the interface thread takes about 3 % of one core, mostly handing the wave's pictures to the compositor.
+- Not tried for real: an app that asks for attention, displays off, the settings window in other languages or with a mouse.
+
+**The loop has ended with A1C7.** No next version is planned. A1C4 to A1C7 are neither pushed nor published; that waits for the owner.
 
 ## Native 10.0.0 A1C3 stable published, 2026-12-27
 
