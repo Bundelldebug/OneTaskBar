@@ -13,6 +13,15 @@ Commits 5435e50 and e6eb761, installed SHA256 483447AB341D7FB7FCC2037FC4D17FEAD5
 - Checks: all 111 probe runs and the recovery, panel stress and runtime sessions passed (`.qa-data/loop-a1c8/full`). With media playing 4.14 % of one core by cycles and 202 MiB private (A1C7: 3.7 % and 202 MiB); other compilers and checks ran in part of that time, so the difference is not established.
 - Not tried for real: dragging files with a mouse, names with other apps' windows, a second monitor, the new wording in English, Japanese and Chinese.
 
+### 10.0.0 A1C9 (screen readers, keyboard, high contrast, readable glass), 2026-12-27
+Commit bb3fbfd, installed SHA256 47ECF72008831BD3E94B1E3AECD639D9AE89355EE6C0F51978589B9B8FA1C5C9 (`.qa-data/loop-a1c9/applied`).
+- `access.rs`, `ui/Access.*`: UI Automation for the dock and every panel. Names are gathered from what a button draws once a client has asked; `SpotName` / `Switched` where that does not say it.
+- `launcher/LauncherKeys.cpp`: Tab, Enter and Space in every panel. `dock/DockKeys.cpp`: Win+T and Win+B put the keyboard on the dock. Over an administrator window these two stay Windows' own: the helper does not forward them.
+- `style::Contrast()`: black faces with white lines with a Windows contrast theme or `HighContrast`; the Fluid look falls back to 9.5 then.
+- Glass gets darker over a bright screen in every look (`readability::Film`); measured over a white window 6.7:1 and 5.0:1, was 4.9:1 and 3.7:1.
+- Checks: all 111 probe runs and the three sessions passed (`.qa-data/loop-a1c9/full`). With media playing one run read 6.96 % of one core by cycles; repeated back to back A1C9 3.46 % and A1C8 4.01 %, about 205 MiB private each. The first reading is unexplained.
+- Not tried for real: Narrator, a Windows contrast theme, Win+T and Win+B on the keyboard.
+
 ## Native 10.0.0 A1C7 stable published, 2026-12-27
 
 Owner: publish A1C7 with everything since A1C4. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C7 (latest, unsigned) from 11a4ca6 (code 2d1f24e); the downloaded assets match the checksums. The same exe is installed here, SHA256 E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524E74945C8C636F1E95. Package `dist/native-A1C7-20261227-stable`: 16 files, Defender found nothing. `main` and the READMEs were not updated.
