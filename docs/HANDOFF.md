@@ -4,6 +4,8 @@
 
 Owner, 2026-12-27: repeat development without end, with a new rule: compare with the well-known paid taskbars and keep improving until One TaskBar is complete enough to be sold. The points rule of the earlier loops no longer applies. Each version is committed, applied to this PC and recorded here; nothing is pushed or published until the owner says so. The comparison and the open gaps are in [COMPETITION.md](COMPETITION.md): take the top open row, finish it, record it, go on.
 
+**Licence, 2026-12-27:** the owner decided that One TaskBar will not be sold and is under the GNU GPL 3.0 from now on (it was MIT up to A1C7, which stays noted in `THIRD_PARTY_NOTICES.txt`). "Good enough to be sold" remains the measure of quality. The owner also named [Smooth](https://github.com/fursonek/smooth) (GPL 3.0, Rust) as a reference; its code may be used now, with its authors' notice in `THIRD_PARTY_NOTICES.txt` and at the top of the file. Nothing was taken so far.
+
 ### 10.0.0 A1C8 (app names, folders on the bar), 2026-12-27
 Commits 5435e50 and e6eb761, installed SHA256 483447AB341D7FB7FCC2037FC4D17FEAD5BD404C7DD7A0D4C5DDBB60C74D922D (`.qa-data/loop-a1c8/applied`).
 - `row.rs`, `dock/DockLabels.cpp`: names beside the icons and a button for every window (`DockCombine`: 0 icons, 1 while there is room, 2 always; 0 by default). Bottom and top edge only.

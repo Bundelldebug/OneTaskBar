@@ -288,6 +288,6 @@ rustup toolchain install stable-x86_64-pc-windows-gnu
 
 ## 라이선스
 
-[MIT License](LICENSE) · [타사 저작권 고지](THIRD_PARTY_NOTICES.txt)
+[GNU GPL 3.0](LICENSE) (10.0.0 A1C7까지는 MIT) · [타사 저작권 고지](THIRD_PARTY_NOTICES.txt)
 
 Microsoft, 삼성, Apple과 관계없는 개인 프로젝트입니다. 화면에 보이는 앱 아이콘과 상표는 각 소유자의 것이며, 앱은 PC에 설치된 앱에서 아이콘을 읽어 표시합니다.

@@ -1446,7 +1446,7 @@ Section About(const Writer& w) {
     rows.push_back(Heading(L"앱 정보"));
     rows.push_back(Info(L"현재 버전", L"One TaskBar " + update::Current() + beta));
     rows.push_back(Info(L"상세 버전", update::Detail() + beta + L" · 빌드 " + TEXT(__DATE__)));
-    rows.push_back(Info(L"개발", L"OneTaskBar contributors · MIT 라이선스"));
+    rows.push_back(Info(L"개발", L"OneTaskBar contributors · GPL-3.0 라이선스"));
     rows.push_back(Info(L"저장소", L"github.com/Bundelldebug/OneTaskBar"));
     rows.push_back(Info(L"설치 위치", folder));
     rows.push_back(Heading(L"업데이트"));

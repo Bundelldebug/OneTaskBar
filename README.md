@@ -286,6 +286,6 @@ The result is `native/out/OneTaskBarNative.exe`. The root `src/` folder holds th
 
 ## License
 
-[MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+[GNU GPL 3.0](LICENSE) (versions up to 10.0.0 A1C7: MIT) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
 
 An independent project, not affiliated with Microsoft, Samsung or Apple. App icons and trademarks shown belong to their owners; the app reads icons from the apps installed on your PC.

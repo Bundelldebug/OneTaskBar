@@ -23,4 +23,4 @@ the settings of an earlier C# installation. The build is unsigned, so Windows ma
 Windows notifications is optional, asks for administrator approval once, and can be done again later from the
 notification centre or the settings. The earlier C# version can be removed during setup or from the About settings page.
 
-MIT License. See `LICENSE` and `THIRD_PARTY_NOTICES.txt`.
+GNU GPL 3.0. See `LICENSE` and `THIRD_PARTY_NOTICES.txt`.

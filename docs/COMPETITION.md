@@ -12,6 +12,12 @@ ObjectDock could not be opened. A reader of
 [AlternativeTo](https://alternativeto.net/news/2026/11/stardock-announces-start11-v3-with-start-menu-widgets-taskbar-grouping-and-layout-sharing/)
 calls Start11 v3 "mostly cosmetics" with "many bugs", so being free of faults is itself worth money.
 
+Added by the owner on 2026-12-27: [Smooth](https://github.com/fursonek/smooth) 0.6 (free, Rust, about 7,000 stars), the
+closest one to One TaskBar: glass bar, a pill that grows into a home panel, Start, Alt+Tab, quick settings. It is under
+the GPL 3: since 2026-12-27 One TaskBar is as well (the owner: it will not be sold), so its code may be used. Whatever is taken
+keeps its authors' notice and is named in `THIRD_PARTY_NOTICES.txt` and at the top of the file. Its page names 25 MB of
+private memory with one screen and 0.4 to 0.9 % of one core at rest; One TaskBar has about 170 to 200 MiB and 1.1 %.
+
 | Gap | Who has it | State |
 | --- | --- | --- |
 | App names, a button for every window, combine when full or never | Start11, StartAllBack, DisplayFusion, Windows 11 | done, A1C8 (`DockCombine`) |
@@ -22,14 +28,22 @@ calls Start11 v3 "mostly cosmetics" with "many bugs", so being free of faults is
 | High contrast | Windows | done, A1C9 (`HighContrast`, or Windows' contrast themes) |
 | Several apps as one group that starts together | Start11 (workspaces), Nexus (Launch Pads) | open |
 | Recently closed windows and apps, opened again | Start11 ("More") | open |
+| Memory: 25 to 37 MB against our 170 to 200 MiB | Smooth | open, find out what holds it |
+| A new screenshot waits a moment to be dragged, enlarged or drawn on | Smooth | open |
+| A window moved by dragging its preview, also to another screen | Smooth | open |
+| Previous, pause and next in a player's window preview | Smooth | open |
+| "Dentist tomorrow 3 pm" typed into the calendar makes an entry | Smooth | open (search has reminders) |
+| Pictures in the clipboard list, dragged out of it | Smooth | open, check what is there |
+| An update that does not start is taken back by itself | Smooth | open |
+| More languages (16) | Smooth | open, after the rest: 4 now |
 | Dividers between pins | Start11 | open |
-| Hide only while a window covers the bar | StartAllBack | open |
+| Hide only while a window covers the bar | StartAllBack, Smooth | open |
 | Layouts per set of monitors | Nexus Ultimate, DisplayFusion | open |
 | Bar settings per monitor (edge, size, hiding) | DisplayFusion | open |
 | First start: choose the look and the basics in a minute | Start11 | open |
 | A report the user can send after a fault, without private data | paid products in general | open |
 | Signed setup | all | needs the owner: a certificate has to be bought |
-| Trial, licence keys, a shop | all | needs the owner: price, shop and terms are theirs to decide |
+| Trial, licence keys, a shop | all | dropped: the owner decided on 2026-12-27 that it will not be sold |
 
 Ahead of them already: live activities, the island, search answers, quick settings, notification centre, Samsung
 devices, screen tools, settings backup, four languages.

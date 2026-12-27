@@ -78,7 +78,7 @@ using System.Reflection;
 [assembly: AssemblyTitle("One TaskBar")]
 [assembly: AssemblyProduct("One TaskBar")]
 [assembly: AssemblyCompany("OneTaskBar contributors")]
-[assembly: AssemblyCopyright("Copyright 2026 OneTaskBar contributors. MIT License.")]
+[assembly: AssemblyCopyright("Copyright 2026 OneTaskBar contributors. GNU GPL 3.0.")]
 [assembly: AssemblyVersion("$Version.0")]
 [assembly: AssemblyFileVersion("$Version.0")]
 [assembly: AssemblyInformationalVersion("$product")]
