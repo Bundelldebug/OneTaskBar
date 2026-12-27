@@ -46,6 +46,13 @@ Commit 4945bb7, installed SHA256 C8696214042F9A427FB8020AA70BFC5ED544409D513E169
 - Checks: 110 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d1/full`). `features-95` failed one line, words over a white window: it asks for the darker glass the owner had taken back. The glass is the same code as A1C8. The line is asked of the Fluid look only from now on. **Decided by the owner, 2026-12-27:** the original glass stays, over white windows too. Do not raise or change it again.
 - Not tried for real: opening and closing a group of real apps, a screen reader in the settings window.
 
+### 10.0.0 A1D2 (hide only while covered, the player's keys), 2026-12-27
+Commit ed16f9e, installed SHA256 42885858B86677E65CC67E0C0CFA9097F126A2F9359EF0E062636D604D9464F9 (`.qa-data/loop-a1d2/applied`).
+- `cover.rs`, `Dock::WatchCover`: with auto-hide and `DockHideCovered` (off by default) the dock stays while no other program's window lies over it. Told by window events, not by asking.
+- `dock/WindowPreview`: previous, play and next under the preview of the app that plays.
+- Checks: 111 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d2/full`). With media 1.32 % of one core by cycles, 195 MiB private.
+- Not tried for real: a real player's keys, other apps' windows over the dock in daily use, a second monitor.
+
 ## Native 10.0.0 A1C7 stable published, 2026-12-27
 
 Owner: publish A1C7 with everything since A1C4. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C7 (latest, unsigned) from 11a4ca6 (code 2d1f24e); the downloaded assets match the checksums. The same exe is installed here, SHA256 E7F9F7BB11C8DE8BA5122D5A0AECA9E00CC7CA6A6C81524E74945C8C636F1E95. Package `dist/native-A1C7-20261227-stable`: 16 files, Defender found nothing. `main` and the READMEs were not updated.
