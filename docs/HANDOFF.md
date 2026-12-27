@@ -28,10 +28,21 @@ Commit bb3fbfd, installed SHA256 47ECF72008831BD3E94B1E3AECD639D9AE89355EE6C0F51
 - `access.rs`, `ui/Access.*`: UI Automation for the dock and every panel. Names are gathered from what a button draws once a client has asked; `SpotName` / `Switched` where that does not say it.
 - `launcher/LauncherKeys.cpp`: Tab, Enter and Space in every panel. `dock/DockKeys.cpp`: Win+T and Win+B put the keyboard on the dock. Over an administrator window these two stay Windows' own: the helper does not forward them.
 - `style::Contrast()`: black faces with white lines with a Windows contrast theme or `HighContrast`; the Fluid look falls back to 9.5 then.
-- Glass gets darker over a bright screen in every look (`readability::Film`); measured over a white window 6.7:1 and 5.0:1, was 4.9:1 and 3.7:1.
+- Glass gets darker over a bright screen in every look (`readability::Film`); measured over a white window 6.7:1 and 5.0:1, 4.9:1 and 3.7:1 at a step in between; the glass of A1C8, which is back now, has 1.9:1 and 1.4:1.
 - **Taken back the same day:** the darker glass over a bright screen. It made Start and the quick settings flat grey and the owner did not want it. A1C9 with only that put back is installed: SHA256 5D6D6B3B44759C39EB434CC04ABB59FCF0952855EF4D42265A73083AC8E9C8FB (`.qa-data/loop-a1d1/hot`); its quick settings have A1C8's colours.
 - Checks: all 111 probe runs and the three sessions passed (`.qa-data/loop-a1c9/full`). With media playing one run read 6.96 % of one core by cycles; repeated back to back A1C9 3.46 % and A1C8 4.01 %, about 205 MiB private each. The first reading is unexplained.
 - Not tried for real: Narrator, a Windows contrast theme, Win+T and Win+B on the keyboard.
+
+### 10.0.0 A1D1 (first optimization version; app groups, settings by keyboard), 2026-12-27
+Commit 4945bb7, installed SHA256 C8696214042F9A427FB8020AA70BFC5ED544409D513E1697980129421AF25B03 (`.qa-data/loop-a1d1/applied`).
+- `gfx/Sprite`, `ui/WaveReel`: the media wave, long titles, the bar under a busy app, the answering light and the turning record are drawn once and only moved, at the same 38 steps a second. A new picture for the compositor costs five to ten times a move.
+- The taskbar badges are asked of the frame the app buttons stand in, and of the whole taskbar once a minute. The live row is not drawn when its words are the same as at the last tick.
+- `groups.rs`, `shell/AppGroups`, `launcher/GroupPanel`, `dock/DockGroups.cpp`: several apps behind one button, opened with their windows' places and closed together.
+- `settings/SettingsKeys.cpp`: the settings window by Tab, arrows, Enter and Space, and by screen readers.
+- Measured with media playing: 1.18 to 1.37 % of one core by cycles (0.07 to 0.09 % of all; A1C9 3.46 %), 188 to 205 MiB private. At rest without media 1.16 % and 173 MiB, one run with an outlier of the power reader in it. Targets 0.05 % and 170 MB are not reached.
+- Memory: `nvml.dll` (watts of the graphics card) holds about 20 MiB. Windows' own reading (`D3DKMT_ADAPTER_PERFDATA`) differs by 2 to 4 W, so it was not taken.
+- Checks: 110 of 111 probe runs and the three sessions passed (`.qa-data/loop-a1d1/full`). `features-95` failed one line, words over a white window: it asks for the darker glass the owner had taken back. The glass is the same code as A1C8. The line is asked of the Fluid look only from now on. **Open for the owner:** whether anything is to be done about 9.5 glass over plain white.
+- Not tried for real: opening and closing a group of real apps, a screen reader in the settings window.
 
 ## Native 10.0.0 A1C7 stable published, 2026-12-27
 
