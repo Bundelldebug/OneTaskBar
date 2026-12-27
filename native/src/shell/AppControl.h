@@ -26,6 +26,7 @@ public:
     std::function<void(int command, int value)> switchKey;
     // Win+number: the app at that place of the dock, or one more window of it.
     std::function<void(int index, bool another)> dockKey;
+    std::function<void(bool status)> dockFocus;  // Win+T, Win+B
     // Win+Tab.
     std::function<void()> taskViewKey;
     // The pointer rests in a corner that does something.

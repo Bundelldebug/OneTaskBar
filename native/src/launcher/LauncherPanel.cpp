@@ -17,6 +17,7 @@
 #include "ui/Material.h"
 #include "ui/DockLook.h"
 #include "ui/Readability.h"
+#include "ui/Access.h"
 #include "ui/Style.h"
 #include "ui/TileOptics.h"
 #include "ui/Refraction.h"
@@ -38,6 +39,7 @@ double Smooth(double a, double b, double x) {
 
 LauncherPanel::LauncherPanel(const wchar_t* title, float radius, Style style) : surface(title, false, true), radius(radius), style(style) {
     surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
+    OfferAccess();
     surface.TouchScroll([this] { return TouchScrolling(); });
 }
 
@@ -257,8 +259,8 @@ void LauncherPanel::Place() {
 
 bool LauncherPanel::Read(bool fresh) {
     if (fresh) brightness = -1;
-    int level = PlainTint() ? -1 : 0;
-    if (style::Fluid() && !PlainTint()) {
+    int level = style::Fluid() && PlainTint() ? -1 : 0;
+    if (style::Fluid() ? !PlainTint() : !style::Dark()) {
         double now = readability::Around(panelScreen, surface.Scale());
         // Small changes are ignored (LiquidReadability.Hysteresis).
         if (now < 0 || (brightness >= 0 && std::abs(now - brightness) < .045)) return false;
@@ -798,7 +800,7 @@ void LauncherPanel::PlacePanelSurface(bool& reopening, const bool& noActivate, U
         admin::Front(surface.Handle());
     }
     if(reopening && elastic)CompanionResumed();
-    if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
+    if (style::Fluid() || !style::Dark()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
     LogOpening(began, stillFrom, drawFrom, showFrom);
 }
 
@@ -1189,6 +1191,8 @@ void LauncherPanel::Animate() {
 
 void LauncherPanel::Render() {
     spots.clear();
+    names.clear();
+    named = access::Asked();
     if (!elements.empty()) {
         lastElements = std::move(elements);
         lastStarts = std::move(starts);
@@ -1204,6 +1208,7 @@ void LauncherPanel::Render() {
                 context->FillRoundedRectangle({{width*.5f-13,6,width*.5f+13,9},1.5f,1.5f},brush.Get());
         }
         DrawOrb(context);
+        DrawKeyed(context);
     });
     TrackFocus();
     if (Visible() && Icons::HasPendingRetry() && !iconRetryPending)
@@ -1593,6 +1598,16 @@ float LauncherPanel::Turn(const D2D1_RECT_F& rect) {
 }
 
 void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body, float face) {
+    if (access::Asked() && !inert) {
+        access::Naming naming;
+        DrawPress(context, id, rect, body, face);
+        names[id] = naming.Name();
+        return;
+    }
+    DrawPress(context, id, rect, body, face);
+}
+
+void LauncherPanel::DrawPress(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body, float face) {
     if (inert) {
         body();
         return;
@@ -1788,7 +1803,7 @@ std::optional<bool> LauncherPanel::HandlePanelHover(UINT& message, WPARAM& wPara
             return true;
         }
         if (wParam != kReadTimer) return Extra(message, wParam, lParam, result);  // the panel's own timers
-        // The backdrop may have changed under an open Fluid panel.
+        // The backdrop may have changed under an open panel.
         if (!closing && fade < 0 && appear >= 1 && Read(false)) {
             AdvanceStatusMotion();
         }
@@ -1812,6 +1827,7 @@ std::optional<bool> LauncherPanel::HandlePanelButtons(UINT& message, WPARAM& wPa
     switch (message) {
     case WM_LBUTTONDOWN:
         if (closing) return true;
+        ForgetKeyed();
         input::PointerPosition(&pressedAt);
         down = HitTest(GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale - originY);
         if (down != kNone && !Enabled(down)) down = kNone;
@@ -1836,6 +1852,10 @@ std::optional<bool> LauncherPanel::HandlePanelButtons(UINT& message, WPARAM& wPa
             if (!Back()) Close();
             return true;
         }
+        if (KeyedMessage(message, wParam)) return true;
+        return Extra(message, wParam, lParam, result);
+    case WM_CHAR:
+        if (KeyedMessage(message, wParam)) return true;
         return Extra(message, wParam, lParam, result);
     }
     return std::nullopt;

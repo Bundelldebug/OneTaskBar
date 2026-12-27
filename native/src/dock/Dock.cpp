@@ -189,6 +189,15 @@ std::wstring CatalogId(const Pin& pin) {
 }
 }  // namespace
 
+std::wstring ShortcutName(const std::wstring& key) {
+    static const std::pair<const wchar_t*, const wchar_t*> names[] = {{L"bluetooth", L"블루투스"}, {L"buds", L"Galaxy Buds"}, {L"calendar", L"달력"},
+        {L"capture", L"화면 캡처"}, {L"manager", L"작업 관리자"}, {L"settings", L"One TaskBar 설정"}, {L"touch-keyboard", L"터치 키보드"}, {L"cast", L"캐스트"},
+        {L"desktop", L"바탕화면 보기"}};
+    for (const auto& [id, name] : names)
+        if (key == id) return loc::T(name);
+    return {};
+}
+
 std::wstring DockIconIdentity(const Pin& pin) {
     if (PlaceOf(pin) != Place::None) return pin.target;
     std::wstring id = CatalogId(pin);
@@ -225,6 +234,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
     apps.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return AppsMessage(m, w, l, r); });
     start.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return StartMessage(m, w, l, r); });
     status.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return StatusMessage(m, w, l, r); });
+    OfferAccess();
     shellHook = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(apps.Handle());
     // Poll app badges/progress cheaply; repaint only when a signal changes or attention pulses.
@@ -799,6 +809,7 @@ void Dock::DrawStart() {
         // Custom StartIconWindows: the Windows logo in the dock's opposite ink (the same start screen opens).
         else if (startLogo) ink = style::DockDark() ? D2D1::ColorF(1, 1, 1, startPress.cell.opacity.value) : D2D1::ColorF(0x14201C, startPress.cell.opacity.value);
         glyphs::Draw(context, systemStart || startLogo ? "windows-start" : "apps", ink, D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * grow), size);
+        DrawStop(context, start.Handle());
     });
 }
 
@@ -1129,6 +1140,7 @@ void Dock::DrawDexOverflow(const ULONGLONG& now, bool& animateLoading, float& sc
     context->CreateSolidColorBrush(Ink(), brush.Put());
     DrawLauncherButtons(context, dex, brush);
     DrawGap(context, brush.Get());
+    if (partItem < 0) DrawStop(context, apps.Handle());
     // The Dex bar is 2 shorter and its icons are 27.
     const float iconSize = dex ? 28.f : kIcon;
     D2D1_MATRIX_3X2_F unshifted;
@@ -1353,6 +1365,7 @@ void Dock::DrawStatus() {
     status.Draw([&](ID2D1DeviceContext* context) {
         Plate(context,{0,0,statusWidth,kHeight});
         PaintStatusInk(context);
+        DrawStop(context, status.Handle());
     });
 }
 
@@ -2377,6 +2390,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (apps.Visible()) DrawApps();
         return true;
     }
+    if (StopKey(message, w)) return true;
     if (message == shellHook) return UpdateWindowAttention(w, l);
     if (auto handled = HandleAppShortcuts(message, l)) return *handled;
     if (auto handled = HandleAppTimers(message, w)) return *handled;
@@ -2827,6 +2841,7 @@ void Dock::LoadDockOptions(auto& settings) {
         otb_dim_set(settings["DimOthers"].Bool(false) ? kDark[std::clamp(int(settings["DimOthersLevel"].Number(1)), 0, 2)] : 0);
     }
     if (!master) StartKey::SetDockKeys(replace && settings["DockNumberKeys"].Bool(true));
+    if (!master) StartKey::SetDockFocus(replace);
     style::Reload();
     if (connectedBefore < 0) {
         bool connected = false;

@@ -58,6 +58,12 @@ public:
     void ProbeExpand() { ToggleExpanded(); }
     // The same commands from the fullscreen media board, without opening quick settings.
     void InvokeAction(const std::wstring& key);
+
+protected:
+    std::wstring SpotName(int id) const override;
+    std::optional<bool> Switched(int id) const override;
+
+public:
     companion_home::QuickSnapshot SnapshotForHome();
     std::function<void()> openFullscreen;
 

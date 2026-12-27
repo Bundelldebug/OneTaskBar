@@ -8,6 +8,7 @@
 #include "ui/Fluid.h"
 #include "ui/FluidLook.h"
 #include "ui/DockLook.h"
+#include "ui/Readability.h"
 #include "ui/Style.h"
 #include "ui/TileOptics.h"
 
@@ -59,6 +60,18 @@ void Flat(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
 }
 
+// A contrast theme: nothing shines through, and a line says where things end.
+bool Plain(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float line, float opacity = 1) {
+    if (!style::Contrast()) return false;
+    const float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
+    Flat(context, box, r, D2D1::ColorF(D2D1::ColorF::Black), opacity);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, opacity), brush.Put());
+    const auto inside = D2D1::RectF(box.left + line / 2, box.top + line / 2, box.right - line / 2, box.bottom - line / 2);
+    if (brush) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, r - line / 2, r - line / 2), brush.Get(), line);
+    return true;
+}
+
 }  // namespace
 
 void material::Release() {
@@ -82,6 +95,12 @@ void Light(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, fl
 
 // GlassLens's .85 DIP rim of the 9.5 glass (white 150 -> pale 53 -> clear -> shade 30).
 static void LensRim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
+    if (style::Contrast()) {
+        Com<ID2D1SolidColorBrush> line;
+        context->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), line.Put());
+        if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + .5f, box.top + .5f, box.right - .5f, box.bottom - .5f), radius - .5f, radius - .5f), line.Get(), 1);
+        return;
+    }
     float w = box.right - box.left;
     D2D1_GRADIENT_STOP stops[] = {
         {0.f, Argb(82, 255, 255, 255)},
@@ -100,6 +119,7 @@ void material::GlassEdge(ID2D1DeviceContext* context, const D2D1_RECT_F& box, fl
 }
 
 void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, bool edge, int level) {
+    if (Plain(context, box, radius, 1.5f)) return;
     if (style::Fluid()) {
         // The black membrane with only a faint edge, so that it still reads on a black wallpaper.
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
@@ -119,7 +139,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         // Before 9.5: PanelMaterial.Surface(true, modern: false), black at 30 %, no GlassLens; panels keep the window's
         // #38FFFFFF .7 border, the dock has none.
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
-        Flat(context, box, r, coloured ? tinted : deep ? Argb(224, 13, 16, 20) : Argb(77, 0, 0, 0), 1);
+        Flat(context, box, r, coloured ? tinted : deep ? Argb(224, 13, 16, 20) : D2D1::ColorF(0, 0, 0, readability::Film(level)), 1);
         if (!edge) return;
         Com<ID2D1SolidColorBrush> line;
         context->CreateSolidColorBrush(Argb(0x38, 255, 255, 255), line.Put());
@@ -128,7 +148,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         return;
     }
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(coloured ? tinted : deep ? Argb(224, 13, 16, 20) : Argb(77, 18, 23, 32), brush.Put());
+    context->CreateSolidColorBrush(coloured ? tinted : deep ? Argb(224, 13, 16, 20) : D2D1::ColorF(18 / 255.f, 23 / 255.f, 32 / 255.f, readability::Film(level)), brush.Put());
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
@@ -148,6 +168,7 @@ void DockPlateBody(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
 }  // namespace
 
 void material::DockPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
+    if (Plain(context, box, radius, 1.5f)) return;
     DockPlateBody(context, box, radius);
     // DockAppearance.Outline: #66FFFFFF on a dark dock, #48000000 on a light one.
     if (custom::look.dockOutline) Outline(context, box, radius, style::DockDark() ? Argb(0x66, 255, 255, 255) : Argb(0x48, 0, 0, 0));
@@ -178,6 +199,7 @@ void DockPlateBody(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
 }  // namespace
 
 void material::Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
+    if (Plain(context, box, radius, 1, opacity)) return;
     // Custom CardOutline: #42FFFFFF around panel cards.
     if (!style::Glass95()) {
         // Paint.Button before 9.5: #1CFFFFFF, corners of 18.
@@ -192,6 +214,7 @@ void material::Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
 }
 
 void material::Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
+    if (Plain(context, box, radius, 1, opacity)) return;
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     if (!style::Glass95()) {
@@ -215,7 +238,7 @@ void material::Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
 }
 
 void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
-    if (!style::Glass95()) return;
+    if (style::Contrast() || !style::Glass95()) return;
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     if (style::Fluid()) {
@@ -254,6 +277,7 @@ D2D1_COLOR_F material::Text(float alpha) {
     return style::Glass95() ? D2D1::ColorF(0xF5 / 255.f, 0xF7 / 255.f, 0xFC / 255.f, alpha) : D2D1::ColorF(1, 1, 1, alpha);
 }
 D2D1_COLOR_F material::Muted(float alpha) {
+    if (style::Contrast()) return D2D1::ColorF(1, 1, 1, alpha);
     if (style::Day()) return D2D1::ColorF(0x565C69, alpha);
     if (style::Dark()) return D2D1::ColorF(0xCD / 255.f, 0xD4 / 255.f, 0xDE / 255.f, alpha);
     return style::Glass95() ? D2D1::ColorF(0xD1 / 255.f, 0xD9 / 255.f, 0xE7 / 255.f, alpha) : D2D1::ColorF(0xDB / 255.f, 0xE3 / 255.f, 0xDF / 255.f, alpha);

@@ -14,6 +14,7 @@
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
 #include "ui/Material.h"
+#include "ui/Readability.h"
 
 namespace otb {
 
@@ -75,7 +76,8 @@ void StashPanel::Place() {
     // The launcher panels' glass; a file held over it lightens the face.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
     surface.SetGlassShape(shape, kRadius);
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius); });
+    const int legibility = readability::At(surface.Handle(), scale);
+    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
 }
 
 void StashPanel::Toggle() {

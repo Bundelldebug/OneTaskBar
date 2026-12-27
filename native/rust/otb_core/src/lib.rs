@@ -6,6 +6,7 @@ pub mod search;
 
 // Features written in Rust from 10.0.0 A1A9 on. The C++ side only draws them and passes the input on
 // (native/src/core/RustFeatures.h).
+pub mod access;
 pub mod alt_drag;
 pub mod answers;
 pub mod app_mute;

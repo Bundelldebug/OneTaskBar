@@ -35,6 +35,8 @@ extern const Word kNative[] = {
     {L"읽는 중…", L"Reading…", L"読み込み中…", L"正在读取…"},
     {L"이름순", L"By name", L"名前順", L"按名称"},
     {L"최신순", L"Newest", L"新しい順", L"最新"},
+    {L"고대비로 표시", L"High contrast", L"ハイコントラスト表示", L"高对比度显示"},
+    {L"비치는 유리 대신 검은 바탕과 흰 선으로 그립니다. Windows 고대비 테마에서는 항상 이렇게 보입니다", L"Black surfaces with white lines instead of see-through glass. Always on with a Windows contrast theme", L"透けるガラスの代わりに黒い背景と白い線で描画します。Windows のコントラスト テーマでは常にこの表示になります", L"以黑色背景和白色线条代替透明玻璃。使用 Windows 对比度主题时始终如此显示"},
     {L"앱 이름 표시", L"App names", L"アプリ名の表示", L"显示应用名称"},
     {L"자리가 있으면", L"When there is room", L"余裕があるとき", L"有空间时"},
     {L"열린 창마다 버튼과 이름을 따로 표시합니다. 자리가 있으면을 고르면 좁아질 때 창이 많은 앱부터 하나로 묶습니다. 위쪽과 아래쪽 작업표시줄에만 적용됩니다", L"Every open window gets its own button and name. With When there is room, apps with the most windows are combined first as space runs out. For taskbars at the top or bottom", L"開いているウィンドウごとにボタンと名前を表示します。「余裕があるとき」では、狭くなるとウィンドウの多いアプリからまとめます。上下のタスクバーにのみ適用されます", L"为每个打开的窗口单独显示按钮和名称。选择“有空间时”，空间不足时会先合并窗口最多的应用。仅适用于顶部和底部任务栏"},

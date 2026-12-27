@@ -1,4 +1,5 @@
 #include "ui/Draw.h"
+#include "ui/Access.h"
 
 #include "core/Log.h"
 #include "core/RustFeatures.h"
@@ -84,6 +85,7 @@ size_t draw::KeptTexts() { return texts.size(); }
 static void PaintLabel(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align,
                  const D2D1_RECT_F& box, D2D1_COLOR_F color, bool wrap, bool top, bool keep) {
     if (text.empty()) return;
+    access::Said(text);
     auto layout = LayoutOf(text, size, weight, align, box.right - box.left, box.bottom - box.top, top, wrap, true, keep);
     if (!layout) return;
     Com<ID2D1SolidColorBrush> brush;

@@ -1029,6 +1029,7 @@ struct ShellSession {
         auto* days = calendar.get();
         auto* bar = nowBar.get();
         control->dockKey = [owner](int index, bool another) { owner->OpenByNumber(index, another); };
+        control->dockFocus = [owner](bool onStatus) { owner->TakeKeyboard(onStatus); };
         control->cornerRest = [owner, keeper = control.get()](int action) {
             if (StartKey::OverFullscreen()) return;
             if (action == Dock::kCornerOverview && keeper->taskViewKey) keeper->taskViewKey();

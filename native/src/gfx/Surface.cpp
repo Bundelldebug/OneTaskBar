@@ -1,4 +1,5 @@
 #include "gfx/Surface.h"
+#include "ui/Access.h"
 #include "shell/SamsungSelect.h"
 #include <windowsx.h>
 #include <shellscalingapi.h>
@@ -130,6 +131,7 @@ Surface::~Surface() {
     // set the callback is already being torn down (with libc++ its unique_ptr to this surface is null by then), so a
     // message reaching it crashed every exit (ActivityChips: alert restarts, notification linking, startup changes).
     message = nullptr;
+    access::Withdraw(window);
     if (window) SetWindowLongPtrW(window, GWLP_USERDATA, 0);
     touch.Detach();
     if (shown) Graphics::Instance().RestSoon();
@@ -186,6 +188,7 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
         if (self->touch.Message(message, w, l))
             return 0;
         LRESULT result = 0;
+        if (access::Message(window, message, w, l, result)) return result;
         // A window that is not showing is told of no DPI change it can act on: take the new scale of its monitor, so the
         // next size is worked out with it.
         if (message == WM_DISPLAYCHANGE && !self->shown) self->UseMonitorDpi(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY));

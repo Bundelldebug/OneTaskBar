@@ -3,12 +3,16 @@
 #include <algorithm>
 #include <filesystem>
 #include <cmath>
+#include <atomic>
 #include <fstream>
+#include <thread>
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "PanelProbe.h"
 #include "launcher/FolderPanel.h"
+#include "system/AutomationClient.h"
+#include "ui/Access.h"
 #include "shell/DataStore.h"
 #include "ui/Style.h"
 
@@ -130,6 +134,88 @@ void Dock::CheckLabels(auto& check, auto& pump, auto& dock) {
 }
 
 // Folders among the apps, on a folder of the check's own.
+namespace {
+// What a screen reader gets from a window, asked from another thread as another program would. With `press` the part of
+// that name is pressed too.
+struct Heard {
+    std::vector<std::pair<std::wstring, RECT>> parts;
+    bool pressed = false, focus = false;
+};
+Heard Listen(HWND window, const std::wstring& press, auto& pump) {
+    Heard heard;
+    std::atomic_bool done{false};
+    std::thread reader([&] {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        {
+            auto client = CreateAutomationClient();
+            Com<IUIAutomationElement> root;
+            Com<IUIAutomationCondition> every;
+            Com<IUIAutomationElementArray> found;
+            Com<IUIAutomationInvokePattern> invoke;  // pressed when all is read: the window shows other parts then
+            int count = 0;
+            if (client && SUCCEEDED(client->ElementFromHandle(window, root.Put())) && root && SUCCEEDED(client->CreateTrueCondition(every.Put())) &&
+                SUCCEEDED(root->FindAll(TreeScope_Children, every.Get(), found.Put())) && found) found->get_Length(&count);
+            for (int i = 0; i < count; ++i) {
+                Com<IUIAutomationElement> one;
+                found->GetElement(i, one.Put());
+                BSTR name = nullptr;
+                RECT at{};
+                BOOL focused = FALSE;
+                if (!one || FAILED(one->get_CurrentName(&name))) continue;
+                one->get_CurrentBoundingRectangle(&at);
+                one->get_CurrentHasKeyboardFocus(&focused);
+                heard.focus |= focused != FALSE;
+                heard.parts.emplace_back(name ? name : L"", at);
+                SysFreeString(name);
+                if (!press.empty() && heard.parts.back().first == press)
+                    one->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern), invoke.PutVoid());
+            }
+            if (invoke) heard.pressed = SUCCEEDED(invoke->Invoke());
+        }
+        CoUninitialize();
+        done = true;
+    });
+    for (int i = 0; i < 100 && !done; ++i) pump(50);
+    reader.join();
+    std::string names;
+    for (const auto& [name, at] : heard.parts) names += Narrow(name) + " [" + std::to_string(at.left) + "," + std::to_string(at.top) + " " + std::to_string(at.right - at.left) + "x" + std::to_string(at.bottom - at.top) + "] | ";
+    Log("access", (std::to_string(heard.parts.size()) + (heard.focus ? " focus " : " ") + names).c_str());
+    return heard;
+}
+}  // namespace
+
+// The dock by keyboard, and as a screen reader finds it. Nothing on it is pressed.
+void Dock::CheckStops(auto& check, auto& pump, auto& dock) {
+    const auto stops = dock.Stops();
+    const size_t shown = size_t(std::count_if(stops.begin(), stops.end(), [&](const Stop& stop) { return stop.window == dock.apps.Handle(); }));
+    check(L"Every app on the dock can be reached by keyboard", shown >= dock.items.size());
+    check(L"and every part has a name", std::all_of(stops.begin(), stops.end(), [](const Stop& stop) { return !stop.name.empty(); }));
+    if (stops.size() < 3) return;
+    dock.stopAt = stops[1].id;
+    dock.StepStop(1);
+    check(L"The arrow goes on to the next part", dock.stopAt == stops[2].id);
+    dock.StepStop(int(stops.size()) - 2);
+    check(L"and from the last to the first", dock.stopAt == stops[0].id);
+    dock.stopAt = stops[2].id;
+    dock.DrawStops();
+    pump(200);
+    SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\dock-keyboard.png");
+    const auto heard = Listen(dock.apps.Handle(), L"", pump);
+    check(L"A screen reader finds the same apps", heard.parts.size() == shown);
+    check(L"and hears where the keyboard is", heard.focus);
+    RECT row{};
+    GetWindowRect(dock.apps.Handle(), &row);
+    bool named = !heard.parts.empty(), inside = named;
+    for (const auto& [name, at] : heard.parts) {
+        named = named && !name.empty();
+        inside = inside && at.right > at.left && at.left >= row.left - 2 && at.right <= row.right + 2;
+    }
+    check(L"with their names", named);
+    check(L"and places", inside);
+    dock.StopKey(WM_KEYDOWN, VK_ESCAPE);
+    check(L"Escape takes the mark away", dock.stopAt == 0);
+}
+
 void Dock::CheckPlaces(auto& check, auto& pump, auto& dock) {
     namespace fs = std::filesystem;
     const fs::path home = fs::path(DataFolder()) / L"folder-check";
@@ -175,6 +261,15 @@ void Dock::CheckPlaces(auto& check, auto& pump, auto& dock) {
         check(L"Backspace goes back to it", panel.path == panel.root && panel.chosen == 0);
         for (wchar_t letter : std::wstring(L"문서 2")) panel.Find(letter);
         check(L"Typing finds a name", panel.chosen == 2);
+        SendMessageW(panel.Handle(), WM_KEYDOWN, VK_TAB, 0);
+        SendMessageW(panel.Handle(), WM_KEYDOWN, VK_TAB, 0);
+        pump(200);
+        SaveProbeWindow(panel.Handle(), DataFolder() + L"\\folder-panel-tab.png");
+        check(L"Tab goes to the panel's buttons", panel.Keyed());
+        const auto heard = Listen(panel.Handle(), L"사진 모음", pump);
+        pump(500);
+        check(L"A screen reader reads the folder", heard.parts.size() > 6 && std::none_of(heard.parts.begin(), heard.parts.end(), [](const auto& part) { return part.first.empty(); }));
+        check(L"and opens one in it", heard.pressed && panel.path != panel.root);
         dock.OpenPlace(item);
         pump(700);
         check(L"The button closes it again", !panel.Visible());
@@ -451,6 +546,7 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
     CheckAttentionRests(check, dock);
     CheckLabels(check, pump, dock);
     CheckPlaces(check, pump, dock);
+    CheckStops(check, pump, dock);
 
     CreateRowWindows(check, pump, rect, dock, newPlane, planeButton);
 }

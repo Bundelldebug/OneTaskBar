@@ -228,6 +228,13 @@ void otb_mute_probe(const wchar_t* name, size_t len, bool muted);
 HWND otb_window_next(const HWND* windows, size_t count, HWND front, int32_t step);
 HWND otb_window_last(const HWND* windows, size_t count);
 HWND otb_window_on_top(const HWND* windows, size_t count);
+// Screen readers (ui/Access): how the parts of a window are read and pressed, the answer to WM_GETOBJECT, where the keyboard
+// is (negative: other parts than before), and the end of a window.
+typedef void (*OtbAccessAdd)(void* into, int32_t id, int32_t kind, int32_t state, const RECT* at, const wchar_t* name, size_t length);
+void otb_access_set(void (*read)(HWND window, void* into, OtbAccessAdd add), bool (*press)(HWND window, int32_t id));
+LRESULT otb_access_answer(HWND window, WPARAM w, LPARAM l);
+void otb_access_tell(HWND window, int32_t id);
+void otb_access_end(HWND window);
 // A folder kept on the dock. The list: "ok" (or "gone"), then "d" or "f" and a name each. What a path is: 1 a folder, 2 a
 // file, 0 a program or a shortcut. Files put into it as Explorer does it, and Windows' window for choosing one.
 OtbText otb_folder_list(const wchar_t* path, size_t length, bool newest);

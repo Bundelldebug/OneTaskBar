@@ -16,10 +16,10 @@ calls Start11 v3 "mostly cosmetics" with "many bugs", so being free of faults is
 | --- | --- | --- |
 | App names, a button for every window, combine when full or never | Start11, StartAllBack, DisplayFusion, Windows 11 | done, A1C8 (`DockCombine`) |
 | Folders and files on the bar, opened as a grid; drop files into them | Start11, Nexus (Grid Stacks), MyDockFinder | done, A1C8 (`FolderPanel`) |
-| Words that stay readable on glass over a bright screen | all (solid or tuned plates) | open |
-| Screen readers: names, roles and presses for what the bar and panels show | Windows' own taskbar; nobody advertises it | open |
-| The bar by keyboard alone (as Win+T, Win+B) | Windows, Nexus (hotkeys) | open |
-| High contrast | Windows | open |
+| Words that stay readable on glass over a bright screen | all (solid or tuned plates) | done, A1C9: at least 4.5:1 over a white window |
+| Screen readers: names, roles and presses for what the bar and panels show | Windows' own taskbar; nobody advertises it | done for the dock and panels, A1C9 (`access.rs`); the settings window is open |
+| The bar by keyboard alone (as Win+T, Win+B) | Windows, Nexus (hotkeys) | done, A1C9 (Win+T, Win+B, Tab); the settings window is open |
+| High contrast | Windows | done, A1C9 (`HighContrast`, or Windows' contrast themes) |
 | Several apps as one group that starts together | Start11 (workspaces), Nexus (Launch Pads) | open |
 | Recently closed windows and apps, opened again | Start11 ("More") | open |
 | Dividers between pins | Start11 | open |

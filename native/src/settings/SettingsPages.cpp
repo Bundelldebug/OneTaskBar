@@ -795,6 +795,7 @@ Section Display(const Writer& w) {
     const std::vector<std::wstring> modes{L"Windows 따르기", L"라이트", L"다크"};
     rows.push_back(Chips(L"One TaskBar 색 모드", modes, 3, [w] { return std::clamp(w.prefs().Int("UITheme", 0), 0, 2); },
                          [w](int value) { w.Set("UITheme", value); }));
+    rows.push_back(Pref(w, L"고대비로 표시", L"비치는 유리 대신 검은 바탕과 흰 선으로 그립니다. Windows 고대비 테마에서는 항상 이렇게 보입니다", "HighContrast", false));
     rows.push_back(Pref(w, L"작업표시줄 색 모드 분리", L"독의 색 모드를 패널·시작 메뉴와 다르게 설정합니다", "SeparateDockTheme", false));
     Block dock = Chips(L"작업표시줄 색 모드", modes, 3, [w] { return std::clamp(w.prefs().Int("DockTheme", 0), 0, 2); },
                        [w](int value) { w.Set("DockTheme", value); });

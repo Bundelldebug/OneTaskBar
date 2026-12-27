@@ -62,6 +62,8 @@ double Pace();
 bool Dark();
 // AppTheme.DockDark: the dock's own choice (SeparateDockTheme and DockTheme), else the panels'.
 bool DockDark();
+// Plain black faces with white lines: Windows' contrast themes, or the app's own switch (HighContrast).
+bool Contrast();
 // Performance.Light: decorative work left out (LightEffects, or a PC with four or fewer processors or 6 GB or less).
 bool Light();
 // Whether this UI can opt into a live panel backdrop without overriding the user's blur/light-effects switches.

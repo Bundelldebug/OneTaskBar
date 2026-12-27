@@ -24,8 +24,11 @@
 #include "shell/DataStore.h"
 #include "ui/Draw.h"
 #include "ui/GlassMenu.h"
+#include "ui/Material.h"
 #include <array>
 #include <atomic>
+#include <cmath>
+#include <map>
 #include <tuple>
 #include <filesystem>
 #include <fstream>
@@ -338,6 +341,53 @@ void FeatureChecks::Calendar(auto& capture) {
     calendar.ProbeDay(next, now, {{20270101, {L"주간 디자인 리뷰", L"우유 사기"}}, {20270115, {L"치과 예약"}}, {20261230, {L"송년회"}}});
     capture(calendar.Handle(), L"calendar");
     calendar.HideNow();
+}
+
+// The colour most of a window has on the screen.
+static D2D1_COLOR_F FaceOf(HWND window) {
+    RECT at{};
+    GetWindowRect(window, &at);
+    const int width = at.right - at.left, height = at.bottom - at.top;
+    HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
+    HGDIOBJ before = SelectObject(copy, bitmap);
+    BitBlt(copy, 0, 0, width, height, screen, at.left, at.top, SRCCOPY);
+    SelectObject(copy, before);
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    std::vector<UINT32> pixels(size_t(width) * size_t(height));
+    GetDIBits(copy, bitmap, 0, UINT(height), pixels.data(), &info, DIB_RGB_COLORS);
+    DeleteObject(bitmap);
+    DeleteDC(copy);
+    ReleaseDC(nullptr, screen);
+    std::map<UINT32, int> counts;
+    for (UINT32 pixel : pixels) ++counts[pixel & 0xFCFCFC];
+    const auto most = std::max_element(counts.begin(), counts.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    return D2D1::ColorF(most->first);
+}
+
+static double Contrast(D2D1_COLOR_F a, D2D1_COLOR_F b) {
+    const auto light = [](D2D1_COLOR_F c) {
+        const auto part = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+        return .2126 * part(c.r) + .7152 * part(c.g) + .0722 * part(c.b) + .05;
+    };
+    return std::max(light(a), light(b)) / std::min(light(a), light(b));
+}
+
+void FeatureChecks::Readable(auto& check, auto& capture, auto& ground) {
+    ground.Draw([](ID2D1DeviceContext* context) { context->Clear(D2D1::ColorF(D2D1::ColorF::White)); });
+    Pump(300);
+    CalendarPanel calendar;
+    calendar.ToggleBeside(nullptr);
+    Pump(1200);
+    capture(calendar.Handle(), L"calendar-white");
+    const auto face = FaceOf(calendar.Handle());
+    const double words = Contrast(face, material::Text()), small = Contrast(face, material::Muted());
+    Log("features", ("over white: words " + std::to_string(words) + " small " + std::to_string(small)).c_str());
+    check(words >= 4.5 && small >= 4.5, "a panel's words stay readable over a white window");
+    calendar.HideNow();
+    ground.Draw([](ID2D1DeviceContext* context) { context->Clear(D2D1::ColorF(0x5B7DA8)); });
+    Pump(200);
 }
 
 void FeatureChecks::Stash(auto& check, auto& capture) {
@@ -684,6 +734,7 @@ bool FeatureChecks::Run(std::string& report) {
         Picks(check, capture);
         Clipboard(check, capture);
         Calendar(capture);
+        Readable(check, capture, *ground);
         Stash(check, capture);
         Windows(check, capture);
         passed = Dock::CheckInput(report) && passed;

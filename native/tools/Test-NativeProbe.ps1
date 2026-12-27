@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/OneTaskBarNative.exe',
     [ValidateSet(85,90,95,100)][int]$UIVersion = 100,
-    [ValidateRange(10,300)][int]$Timeout = 60
+    [ValidateRange(10,300)][int]$Timeout = 60,
+    [switch]$Contrast
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -22,6 +23,7 @@ $settingsPath = Join-Path $data 'settings.json'
 $settings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
 function Set-ProbeSetting([string]$Name, $Value) { $settings | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
 Set-ProbeSetting UIVersion ($UIVersion)
+if ($Contrast) { Set-ProbeSetting HighContrast ($true) }
 # Fixtures must not request the PC's location or modify startup/admin/desktop-menu state.
 Set-ProbeSetting WeatherAutoLocation ($false)
 Set-ProbeSetting WeatherPlace ($null)

@@ -28,6 +28,7 @@
 #include "ui/DockLook.h"
 #include "ui/Material.h"
 #include "ui/MediaCard.h"
+#include "ui/Readability.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -940,9 +941,10 @@ void BarWidgets::PositionStudioCard(const std::string& kind, const bool& same, c
         card.SetBackdropHidden(false);
     }
     card.SetGlassShape(cardShape, corner);
+    const int level = studioCard ? 0 : readability::At(card.Handle(), card.Scale());
     card.DrawPlate([&](ID2D1DeviceContext* context) {
         if (studioCard) material::DockPlate(context, cardShape, corner);
-        else material::GlassPlate(context, cardShape, corner);
+        else material::GlassPlate(context, cardShape, corner, true, level);
     });
     unfold.value = same || !style::Animations()?1.f:0.f;
     unfold.Start(1, studioCard?.23:.32, studioCard?1:.82);

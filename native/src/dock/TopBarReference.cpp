@@ -368,7 +368,7 @@ void TopBar::ApplyHomeShape(const float& scale, const float& w, auto& face, cons
     referenceHomeBounds={x+LONG(std::floor(shape.left*scale)),referenceY,x+LONG(std::ceil(shape.right*scale)),referenceY+LONG(std::ceil(height*scale))};
     ShiftReferenceLanes((width-referenceCompact)*.50f);
     if(companionExternalFootprint&&IsRectEmpty(&externalFootprint))companionExternalFootprint(referenceHomeBounds);
-    if(referenceHome.goal>0 && homeLegibility<0)homeLegibility=style::Fluid()?readability::Level(readability::Around(referenceHomeBounds,scale)):0;
+    if(referenceHome.goal>0 && homeLegibility<0)homeLegibility=readability::For(referenceHomeBounds,scale);
     PaintReferenceGlass(shape, corner);
     if(!glance->Visible())glance->Show();
     homeNoticeSpots.clear();

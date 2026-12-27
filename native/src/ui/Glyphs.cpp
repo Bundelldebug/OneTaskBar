@@ -1,4 +1,5 @@
 #include "ui/Glyphs.h"
+#include "ui/Access.h"
 #include "ui/OutputIcons.h"
 
 #include <cctype>
@@ -685,6 +686,7 @@ static bool DrawPlayback(auto& context, auto& kind, auto& brush, auto& stroke, a
 
 bool glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
                   const WifiMark* wifi) {
+    access::Marked(kind);
     float s = size - 2;
     if (s <= 0) return true;
     D2D1_MATRIX_3X2_F outer;

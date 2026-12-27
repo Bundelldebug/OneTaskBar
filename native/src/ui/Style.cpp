@@ -29,6 +29,12 @@ bool light = false;
 bool dark = false;
 bool dockDark = false;
 bool panelBackdrop = true;
+bool contrast = false;
+
+bool WindowsContrast() {
+    HIGHCONTRASTW now{sizeof(now)};
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(now), &now, 0) && (now.dwFlags & HCF_HIGHCONTRASTON);
+}
 
 bool WindowsDark() {
     DWORD value = 1, size = sizeof(value);
@@ -101,15 +107,15 @@ static void ReadMotionSettings(Json& settings) {
     FrameClock::Instance().SetPace(fluidPace);
     dockSpacing = float(std::clamp(int(settings["DockSpacing"].Number(12)), 0, 16));
     int theme = int(settings["UITheme"].Number(0));
-    dark = theme == 2 || (theme != 1 && WindowsDark());
+    dark = contrast || theme == 2 || (theme != 1 && WindowsDark());
     int dockTheme = int(settings["DockTheme"].Number(0));
-    dockDark = settings["SeparateDockTheme"].Bool(false) ? dockTheme == 2 || (dockTheme != 1 && WindowsDark()) : dark;
+    dockDark = contrast || settings["SeparateDockTheme"].Bool(false) ? dockTheme == 2 || (dockTheme != 1 && WindowsDark()) : dark;
     dock_look::Reload(settings);
     loc::Reload(settings);
     light = settings["LightEffects"].Bool(false) || Weak();
     // FrameRate.Raise: the 60 Hz setting and light effects keep animations at 60.
     FrameClock::Instance().LimitTo60(light || settings["Limit60Hz"].Bool(false));
-    panelBackdrop = !light && settings["Blur"].Bool(true);
+    panelBackdrop = !light && !contrast && settings["Blur"].Bool(true);
     liquid = panelBackdrop && version >= 95 && (version >= 100 || settings["LiquidGlass"].Bool(false));
     dockZoom = float(std::clamp(settings["DockScalePercent"].Number(100), 60.0, 140.0) / 100);
     if (version >= 100) fluid::Reload(settings);
@@ -120,6 +126,8 @@ void style::Reload() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // PreferenceData: UIVersion defaults to 85.
     version = update::EffectiveUi(int(settings["UIVersion"].Number(85)));
+    contrast = settings["HighContrast"].Bool(false) || WindowsContrast();
+    if (contrast) version = std::min(version, 95);  // the Fluid field is all light and colour
     companionBar = settings["CompanionTopBar"].Bool(false);
     dexStyle = !companionBar && version >= 95 && settings["DexDesktop"].Bool(false);
     dockEdge = dexStyle || companionBar ? 3 : std::clamp(int(settings["DockEdge"].Number(3)), 0, 3);
@@ -150,6 +158,7 @@ double style::Pace() { return pace; }
 bool style::Light() { return light; }
 bool style::PanelBackdrop() { return panelBackdrop; }
 bool style::Dark() { return dark; }
+bool style::Contrast() { return contrast; }
 bool style::Day() { return Fluid() && !dark; }
 bool style::DockDark() { return dockDark; }
 bool style::ValueNumbers() { return numbers; }

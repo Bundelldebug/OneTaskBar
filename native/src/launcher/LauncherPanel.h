@@ -11,6 +11,9 @@
 #include "ui/CompanionMotion.h"
 
 namespace otb {
+namespace access {
+struct Part;
+}
 class TopBar;
 class Dock;
 
@@ -183,9 +186,13 @@ protected:
     void Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body);
     // A plain hit area (no motion).
     void Spot(int id, const D2D1_RECT_F& rect) { spots.push_back(SpotRect{rect, id}); }
+    // For screen readers: a name where what is drawn there does not say it, and whether a button is a switch and on.
+    virtual std::wstring SpotName(int) const { return {}; }
+    virtual std::optional<bool> Switched(int) const { return std::nullopt; }
     // What a scrolled list draws outside its view takes no clicks: cuts the hit areas added since `from` to `view`.
     void ClipSpots(size_t from, const D2D1_RECT_F& view);
     size_t SpotCount() const { return spots.size(); }
+    bool Keyed() const { return keyed != kNone; }
     void ResetPresses() { presses.clear(); hover = down = kNone; }
     // While set, Press only draws (a tile in quick settings' edit mode takes no clicks).
     bool inert = false;
@@ -207,6 +214,7 @@ protected:
     static inline bool keepOnDeactivate = false;
 
 private:
+    void DrawPress(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body, float face);
     static constexpr UINT_PTR kArtworkTimer = 0x4F544249;
     static constexpr UINT_PTR kIconRetryTimer = 0x4F54424A;
     bool artworkPending = false;
@@ -271,6 +279,16 @@ private:
     std::vector<SpotRect> spots;
     std::map<int, ButtonPress> presses;
     int hover = kNone, down = kNone;
+    // LauncherKeys.cpp: the button the keyboard is on, and what the buttons drew as their names.
+    int keyed = kNone;
+    bool keySwallowed = false, named = false;
+    std::map<int, std::wstring> names;
+    void OfferAccess();
+    std::vector<access::Part> AccessParts();
+    void MoveKeyed(bool back);
+    bool KeyedMessage(UINT message, WPARAM key);
+    void ForgetKeyed();
+    void DrawKeyed(ID2D1DeviceContext* context);
     bool tracking = false, closing = false;
     companion_motion::Spring seamMotion;
     float seamPadding=0;

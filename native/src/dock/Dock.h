@@ -46,6 +46,8 @@ enum class DockPart { None, Start, Search, Quick, Clock };
 enum StatusPart { kTray, kQuick, kPower, kClock, kExtra, kInput = 8, kDesktopStrip = 9, kMediaLead = 10, kUpdate = 11 };
 // The shell picture of a dock app.
 std::wstring DockIconSource(const Pin& pin);
+// What a status shortcut (DockStatusItems) is called.
+std::wstring ShortcutName(const std::wstring& key);
 // The identity the icon cache and the icon editor know the pin by: its catalog id when Start knows it.
 std::wstring DockIconIdentity(const Pin& pin);
 // A dock app is being launched, or its minimised window restored (`restore` does that): `icon` in screen pixels. True
@@ -62,6 +64,8 @@ public:
                   std::function<int(bool&)> powerReader = {});
     // Win+number: app `index` of the row, or one more window of it.
     void OpenByNumber(int index, bool another);
+    // Win+T and Win+B: the keyboard goes to the apps or the status area.
+    void TakeKeyboard(bool onStatus);
     // --dock-input-test: the shortcuts on windows of its own.
     static bool CheckInput(std::string& report);
     void SetDisplayParts(bool showApps, bool showStatus);
@@ -297,6 +301,26 @@ private:
     float RowWidth(size_t count) const;
     std::wstring LabelOf(const Item& item) const;
     void DrawLabel(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, const Item& item, float x, float fade, bool hot) const;
+    // DockKeys.cpp: every part that can be pressed, for the keyboard and for screen readers.
+    struct Stop {
+        int id;
+        HWND window;
+        D2D1_RECT_F at;  // along the dock, as AppRect takes it
+        std::wstring name;
+    };
+    int stopAt = 0;  // where the keyboard is; 0 nowhere
+    HWND keyboardFrom = nullptr;
+    std::vector<Stop> Stops() const;
+    std::wstring SlotName(int slot) const;
+    std::wstring PartName(int part) const;
+    void OfferAccess();
+    void PressStop(int id);
+    void StepStop(int by);
+    void LeaveKeyboard(bool giveBack);
+    void DrawStops();
+    void DrawStop(ID2D1DeviceContext* context, HWND window) const;
+    bool StopKey(UINT message, WPARAM key);
+    static void CheckStops(auto& check, auto& pump, auto& dock);
     // DockPlaces.cpp: folders and files kept among the apps, and the places between the apps where more can be dropped.
     std::unique_ptr<class FolderPanel> folder;
     int dropGap = -1;

@@ -12,6 +12,7 @@
 #include "ui/Draw.h"
 #include "ui/GlassMenu.h"
 #include "ui/Glyphs.h"
+#include "ui/Loc.h"
 #include "ui/Material.h"
 #include "ui/Style.h"
 
@@ -57,6 +58,33 @@ std::wstring QuickPanel::TitleOf(const std::wstring& key) const {
     if (key == L"volume") return L"음량";
     if (key == L"media") return L"미디어 플레이어";
     return L"기능 토글";
+}
+
+// For screen readers: the round buttons and sliders show no words of their own.
+std::wstring QuickPanel::SpotName(int id) const {
+    if (id == kBrightness) return loc::T(L"밝기") + L" " + std::to_wstring(std::max(0, light)) + L"%";
+    if (id == kVolume) return loc::T(L"음량") + L" " + std::to_wstring(volume) + L"%";
+    if (id >= kToggles && id - kToggles < int(members.size())) return loc::T(TitleOf(members[size_t(id - kToggles)]));
+    if (id >= kTiles && id < kToggles) {
+        const auto shown = Presented();
+        const size_t index = size_t(id >= kCircles ? id - kCircles : id - kTiles);
+        if (index >= shown.size() || (id < kCircles && shown[index].columns * shown[index].rows > 1)) return {};
+        return loc::T(TitleOf(shown[index].key));
+    }
+    return {};
+}
+
+std::optional<bool> QuickPanel::Switched(int id) const {
+    std::wstring key;
+    if (id >= kToggles && id - kToggles < int(members.size())) {
+        key = members[size_t(id - kToggles)];
+    } else if (id >= kTiles && id < kToggles) {
+        const auto shown = Presented();
+        const size_t index = size_t(id >= kCircles ? id - kCircles : id - kTiles);
+        if (index < shown.size() && (id >= kCircles || shown[index].columns * shown[index].rows == 1)) key = shown[index].key;
+    }
+    if (key.empty() || !toggles::Find(key)) return std::nullopt;
+    return On(key);
 }
 
 void QuickPanel::SetEditing(bool value) {

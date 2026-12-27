@@ -21,7 +21,7 @@ UINT notice = 0;
 DWORD held = 0;
 ULONGLONG volumeKeyAt = 0;
 bool takeStart = true, takeSearch = true, fullscreenActive = false;
-bool solo = false, searchHeld = false, taskView = false, tabHeld = false, dockKeys = false;
+bool solo = false, searchHeld = false, taskView = false, tabHeld = false, dockKeys = false, dockFocus = false;
 DWORD digitHeld = 0;
 bool lockKeys = false, findMouse = false;
 int corners[4] = {};
@@ -43,7 +43,7 @@ bool probeFull = false;
 // The modifiers the helper reported with its key: this process cannot read them from under an administrator window.
 int remote = -1;
 void Post(StartKey::Command command, LPARAM value = 0) {
-    if (probe) *probe += command == StartKey::kStart ? "start " : command == StartKey::kSearch ? "search " : command == StartKey::kDockApp ? "app" + std::to_string(value) + " " : "post ";
+    if (probe) *probe += command == StartKey::kStart ? "start " : command == StartKey::kSearch ? "search " : command == StartKey::kDockApp ? "app" + std::to_string(value) + " " : command == StartKey::kDockFocus ? value ? "status " : "dock " : "post ";
     else PostMessageW(target, notice, command, value);
 }
 
@@ -222,6 +222,7 @@ void StartKey::SetFindMouse(bool enabled) { findMouse = enabled; }
 void StartKey::SetTaskView(bool enabled) { taskView = enabled; }
 
 void StartKey::SetDockKeys(bool enabled) { dockKeys = enabled; }
+void StartKey::SetDockFocus(bool enabled) { dockFocus = enabled; }
 
 bool StartKey::DesktopChord(WORD key) {
     bool arrow = key == VK_LEFT || key == VK_RIGHT;
@@ -313,6 +314,15 @@ bool StartKey::GiveChord(DWORD key, DWORD scan, bool extended, bool modifiers) {
 
 // Win+1 to Win+0, and with Shift one more window; with Ctrl or Alt they stay Windows'.
 bool StartKey::TakeNumber(DWORD key) {
+    if (dockFocus && held && (key == 'T' || key == 'B') && !Down(VK_CONTROL) && !Down(VK_MENU) && !Down(VK_SHIFT)) {
+        heldAt = GetTickCount64();
+        if (digitHeld != key) {
+            digitHeld = key;
+            Mask();
+            Post(kDockFocus, key == 'B');
+        }
+        return true;
+    }
     if (!dockKeys || !held || key < '0' || key > '9' || Down(VK_CONTROL) || Down(VK_MENU)) return false;
     heldAt = GetTickCount64();
     if (digitHeld != key) {
@@ -415,6 +425,14 @@ void StartKey::CheckDockKeys(const PlayRemote& play) {
     play("Win+1 opens the first app once, however long it is held", false, kCanSend,
          {{VK_LWIN, true, 0}, {'1', true, kWin}, {'1', true, kWin}, {'1', false, kWin}, {VK_LWIN, false, kWin}},
          {0, kSwallow | kSendMask, kSwallow, kSwallow, 0}, "app0 ");
+    play("Win+T is left to Windows while it is off", false, kCanSend, {{VK_LWIN, true, 0}, {'T', true, kWin}, {'T', false, kWin}, {VK_LWIN, false, kWin}}, {0, 0, 0, 0}, "");
+    dockFocus = true;
+    play("Win+T puts the keyboard on the apps", false, kCanSend, {{VK_LWIN, true, 0}, {'T', true, kWin}, {'T', false, kWin}, {VK_LWIN, false, kWin}},
+         {0, kSwallow | kSendMask, kSwallow, 0}, "dock ");
+    play("Win+B puts it on the status area", false, kCanSend, {{VK_LWIN, true, 0}, {'B', true, kWin}, {'B', false, kWin}, {VK_LWIN, false, kWin}},
+         {0, kSwallow | kSendMask, kSwallow, 0}, "status ");
+    play("Win+Shift+T stays Windows'", false, kCanSend, {{VK_LWIN, true, 0}, {'T', true, kWin | kShift}, {'T', false, kWin | kShift}, {VK_LWIN, false, kWin}}, {0, 0, 0, 0}, "");
+    dockFocus = false;
     play("Win+Shift+0 opens another window of the tenth", false, kCanSend,
          {{VK_LWIN, true, 0}, {VK_LSHIFT, true, kWin}, {'0', true, kWin | kShift}, {'0', false, kWin | kShift}, {VK_LSHIFT, false, kWin}, {VK_LWIN, false, kWin}},
          {0, 0, kSwallow | kSendMask, kSwallow, 0, 0}, "app265 ");

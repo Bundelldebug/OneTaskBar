@@ -369,7 +369,8 @@ void NoticeBanners::Paint(Banner* banner) {
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
     surface.SetGlassShape(shape, banner->Corner());
     // UI 9.5: the panels' own glass (PanelMaterial.PopupSurface with the Glass95 rim), as quick settings.
-    int legibility = readability::At(surface.Handle(), surface.Scale());
+    // Outside the Fluid UI the card has a shade of its own (PaintBannerFace).
+    int legibility = style::Fluid() ? readability::At(surface.Handle(), surface.Scale()) : 0;
     banner->legibility = legibility;
     RECT place{};
     GetWindowRect(surface.Handle(), &place);

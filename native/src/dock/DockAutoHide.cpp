@@ -121,7 +121,7 @@ void Dock::RevealFullscreen() {
 }
 
 bool Dock::Busy() {
-    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible() || (overflow && overflow->Visible()) || (folder && folder->Visible())) return true;
+    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || stopAt || !dragKey.empty() || previews.Visible() || (overflow && overflow->Visible()) || (folder && folder->Visible())) return true;
     return panelsOpen && panelsOpen();
 }
 

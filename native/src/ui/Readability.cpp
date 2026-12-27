@@ -52,8 +52,14 @@ double readability::Around(const RECT& box, float scale) {
 
 int readability::At(HWND window, float scale) {
     RECT box;
-    if (!style::Fluid() || !GetWindowRect(window, &box)) return 0;
-    return Level(Around(box, scale));
+    return GetWindowRect(window, &box) ? For(box, scale) : 0;
+}
+
+int readability::For(const RECT& box, float scale) { return !style::Fluid() && style::Dark() ? 0 : Level(Around(box, scale)); }
+
+float readability::Film(int level) {
+    static constexpr float kShare[kSteps] = {.302f, .41f, .52f, .62f, .71f};
+    return kShare[std::clamp(level, 0, kSteps - 1)];
 }
 
 int readability::Level(double brightness) {

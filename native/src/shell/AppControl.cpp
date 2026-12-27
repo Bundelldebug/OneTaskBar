@@ -86,6 +86,8 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
             if (taskViewKey) taskViewKey();
         } else if (wParam == StartKey::kDockApp) {
             if (dockKey) dockKey(int(lParam & 0xFF), (lParam & 0x100) != 0);
+        } else if (wParam == StartKey::kDockFocus) {
+            if (dockFocus) dockFocus(lParam != 0);
         } else if (wParam == StartKey::kCorner) {
             if (cornerRest) cornerRest(int(lParam));
         } else if (wParam == StartKey::kFindMouse) {
@@ -160,7 +162,8 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     case WM_POWERBROADCAST:
         return Resumed(w);
     case WM_SETTINGCHANGE:
-        if (w == SPI_SETCLIENTAREAANIMATION) style::Reload();
+        if (w == SPI_SETCLIENTAREAANIMATION || w == SPI_SETHIGHCONTRAST) style::Reload();
+        if (w == SPI_SETHIGHCONTRAST) refreshDesktop = true;
         [[fallthrough]];
     case WM_DISPLAYCHANGE:
         // Several arrive together: one rebuild a moment after the last.

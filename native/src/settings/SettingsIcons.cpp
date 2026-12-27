@@ -30,6 +30,7 @@ constexpr Mark kNamed[] = {
     {L"소프트웨어 정보", "pref-info"},
     // 일반
     {L"앱 이름 표시", "keyboard"},
+    {L"고대비로 표시", "brightness"},
     {L"로그인", "user"},
     {L"로그인 시 자동 시작", "startup"},
     {L"휴식 알림", "pref-rest"},
