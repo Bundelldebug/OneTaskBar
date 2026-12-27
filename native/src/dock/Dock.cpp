@@ -1270,7 +1270,7 @@ void Dock::SampleInk() {
     }
     // DockAdaptiveInk.RefreshInk: every second on AC, two on battery, read off the interface thread.
     SetTimer(status.Handle(), kInkTimer, OnBattery() ? 2000 : 1000, nullptr);
-    if (inkBusy || concealedFull || concealedTray || away) return;
+    if (inkBusy || concealedFull || concealedTray || away || !otb_display_on()) return;
     std::array<RECT, 3> areas{};
     HWND windows[3] = {start.Handle(), apps.Handle(), status.Handle()};
     for (int i = 0; i < 3; ++i)

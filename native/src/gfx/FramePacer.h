@@ -9,6 +9,8 @@ class FramePacer {
 public:
     static FramePacer& Instance();
     void Wait();
+    // Sleeps `seconds`, or until a message arrives: false then.
+    bool Rest(double seconds);
     const char* Method() const;
 
 private:

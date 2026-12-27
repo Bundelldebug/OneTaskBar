@@ -1,5 +1,6 @@
 #include "ui/CompactActivityFace.h"
 #include "launcher/ActivityChips.h"
+#include "core/RustFeatures.h"
 
 #include <windowsx.h>
 
@@ -40,7 +41,7 @@ double Smooth(double t) {
 }
 
 // wider chips for two lines (the name on top, the time or detail below, thinner), as the Galaxy Now Bar.
-constexpr UINT_PTR kDiscTimer = 61, kCopyFold = 62;
+constexpr UINT_PTR kCopyFold = 62;
 constexpr float kHigh = 44, kWide = 150, kRound = 44, kSpace = 8, kMargin = 12;
 constexpr float kMediaFull = 132, kMediaSmall = 84;
 constexpr float kCardWidth = 304, kCardHeight = 68;
@@ -237,6 +238,7 @@ ActivityChips::~ActivityChips() {
     FrameClock::Instance().Stop(&growTime);
     FrameClock::Instance().Stop(&copyAt);
     FrameClock::Instance().Stop(&revealFrames);
+    FrameClock::Instance().Stop(&discTimer);
     activity::Unwatch(surface->Handle());
     if (outside) UnhookWindowsHookEx(outside);
     if (hooked == this) hooked = nullptr;
@@ -482,12 +484,18 @@ void ActivityChips::ReadChipOrder() {
 // Resetting a Win32 timer on every source refresh can postpone its next frame indefinitely.
 void ActivityChips::SetDiscTimer(bool active) {
     if (active == discTimer) return;
-    if (active) {
-        discTimer = SetTimer(surface->Handle(), kDiscTimer, 33, nullptr) != 0;
-    } else {
-        KillTimer(surface->Handle(), kDiscTimer);
-        discTimer = false;
+    discTimer = active;
+    if (!active) {
+        FrameClock::Instance().Stop(&discTimer);
+        return;
     }
+    // In the same pictures as the media wave: two decorations on clocks of their own hand twice as many to the compositor.
+    FrameClock::Instance().RunPassive(&discTimer, [this](double) {
+        // Behind a full-screen app nothing moves; the next showing starts it again.
+        if (!shown) return discTimer = false;
+        if (!cardScrolling && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime)) PaintLoadingBars();
+        return true;
+    });
 }
 
 void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
@@ -2225,11 +2233,7 @@ std::optional<bool> ActivityChips::HandleChipTimer(UINT& message, WPARAM& wParam
         if (wParam == kClock) Tick();
         // The expansion spring already paints every frame. Once settled the
         // open loading bar still needs frames between 500 ms activity ticks.
-        if (shown && (wParam == 7 || (wParam == kDiscTimer && !cardScrolling)) &&
-            !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime)) {
-            if (wParam == kDiscTimer) PaintLoadingBars();
-            else Paint();
-        }
+        if (shown && wParam == 7 && otb_display_on() && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime)) Paint();
         if (wParam == 3) {
             KillTimer(surface->Handle(), 3);
             if (shown) Paint();

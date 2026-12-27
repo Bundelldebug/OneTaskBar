@@ -93,9 +93,12 @@ pub unsafe extern "C" fn otb_sqlite_version(path: *const u16, len: usize) -> u64
     std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).map_or(0, |()| sqlite_version(&head))
 }
 
-/// How long to wait between two looks: twice the usual once nobody has touched the PC for more than a minute.
-fn unhurried(usual: u32, idle: u32) -> u32 {
-    if idle > 60_000 {
+/// How long to wait between two looks: twice the usual once nobody has touched the PC for more than a minute, five times
+/// while no display is on.
+fn unhurried(usual: u32, idle: u32, seen: bool) -> u32 {
+    if !seen {
+        usual.saturating_mul(5)
+    } else if idle > 60_000 {
         usual.saturating_mul(2)
     } else {
         usual
@@ -107,7 +110,7 @@ fn unhurried(usual: u32, idle: u32) -> u32 {
 pub extern "C" fn otb_idle_pause(usual: u32) -> u32 {
     let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     if unsafe { GetLastInputInfo(&mut last) }.as_bool() {
-        unhurried(usual, unsafe { GetTickCount() }.wrapping_sub(last.dwTime))
+        unhurried(usual, unsafe { GetTickCount() }.wrapping_sub(last.dwTime), crate::display::otb_display_on())
     } else {
         usual
     }
@@ -128,7 +131,8 @@ mod tests {
 
     #[test]
     fn slower_only_when_nobody_is_there() {
-        assert_eq!((unhurried(3000, 0), unhurried(3000, 60_000), unhurried(3000, 60_001)), (3000, 3000, 6000));
+        assert_eq!((unhurried(3000, 0, true), unhurried(3000, 60_000, true), unhurried(3000, 60_001, true)), (3000, 3000, 6000));
+        assert_eq!(unhurried(3000, 60_001, false), 15000);
         assert!([3000, 6000].contains(&otb_idle_pause(3000)));
     }
 

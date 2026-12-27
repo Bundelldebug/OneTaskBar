@@ -31,6 +31,7 @@
 #include "shell/DesktopMenuEntry.h"
 #include "shell/Maintenance.h"
 #include "shell/OutsideRun.h"
+#include "core/RustFeatures.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
 #include "ui/DockLook.h"
@@ -52,7 +53,7 @@ using namespace otb;
 
 namespace {
 
-const wchar_t* kInstance = L"Local\\OneTaskBar.Native";
+constexpr std::wstring_view kInstance = L"Local\\OneTaskBar.Native";
 const wchar_t* kIslandTitle = L"One TaskBar · island";
 
 double ProcessCpuMs() {
@@ -380,7 +381,11 @@ int RunWithGraphics(const std::wstring& arguments, bool probe, bool glassDemo) {
     int exitCode = 0;
     if (probe) RunProbe(*island);
     else if (glassDemo) ShowGlassDemo();
-    else exitCode = startup::RunShell(arguments, replace, island, control);
+    else {
+        exitCode = startup::RunShell(arguments, replace, island, control);
+        // Not kept alive by a worker that waits for another program.
+        otb_exit_within(10000, exitCode);
+    }
     // Every COM object goes before COM itself: the visible parts first, then caches, then the shared devices.
     island.reset();
     control.reset();  // gives the taskbar back
@@ -395,8 +400,8 @@ int RunWithGraphics(const std::wstring& arguments, bool probe, bool glassDemo) {
 int RunApplication(const std::wstring& arguments) {
     bool probe = arguments.find(L"--probe") != std::wstring::npos;
     bool glassDemo = arguments.find(L"--glass-demo") != std::wstring::npos;
-    HANDLE single = CreateMutexW(nullptr, TRUE, kInstance);
-    const bool taken = GetLastError() == ERROR_ALREADY_EXISTS;
+    const std::wstring_view control = AppControl::kClass;
+    const bool taken = !otb_single_claim(kInstance.data(), kInstance.size(), control.data(), control.size(), 12000);
     // The timing of the transitions runs beside the app in use: its own data copy, and it replaces nothing.
     const bool beside = GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) && GetEnvironmentVariableW(L"ONETASKBAR_PROBE_MOTIONS", nullptr, 0) &&
                         arguments.find(L"--panel-probe") != std::wstring::npos && arguments.find(L"--replace") == std::wstring::npos;
@@ -419,10 +424,12 @@ int RunApplication(const std::wstring& arguments) {
         Log("app", std::string("failed: ") + error.what());
         code = failed;
     }
+    if (!probe) otb_exit_within(10000, code);
     activation::Shutdown();
     RoUninitialize();
-    if (single) CloseHandle(single);
+    // The name goes with the process: a start meanwhile waits for this one instead of running beside it.
     if (code != recovery::kRestart) return code;
+    otb_single_release();
     if (comesBack) recovery::StartAgain(arguments.find(L"--device-lost") == std::wstring::npos ? arguments + L" --device-lost" : arguments);
     return 0;
 }

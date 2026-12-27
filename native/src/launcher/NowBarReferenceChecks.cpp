@@ -9,6 +9,7 @@
 #include "settings/SettingsModel.h"
 #include "shell/DataStore.h"
 #include "ui/Style.h"
+#include "core/RustFeatures.h"
 
 namespace otb {
 namespace {
@@ -72,10 +73,15 @@ void NowBar::CheckInteractiveMotion(auto& check) {
     clock.Run(&interactive, [&](double) { ++interactive; return true; });
     clock.Tick();
     check(L"Interactive animation advances without a redundant passive redraw", passive == 1 && interactive == 1);
-    Sleep(23);
+    Sleep(30);
     clock.Tick();
     check(L"Passive motion advances with accumulated elapsed time", passive == 2 && interactive == 2 && elapsed > .020);
+    otb_display_probe(false);
+    check(L"With the displays off interactive motion still ends", !clock.Unseen());
     clock.Stop(&interactive);
+    check(L"With the displays off decoration stands still", clock.Unseen() && clock.Decoration());
+    otb_display_probe(true);
+    check(L"It goes on when one is on again", !clock.Unseen());
     clock.Stop(&passive);
 }
 

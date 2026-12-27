@@ -14,6 +14,7 @@ struct FramePacer::State {
     CompositorClockFn compositorClock = nullptr;
     DWORD interval = 16;
     const char* method = "sleep";
+    HANDLE timer = nullptr;
 };
 
 FramePacer& FramePacer::Instance() {
@@ -32,6 +33,8 @@ FramePacer::FramePacer() : state(new State) {
     mode.dmSize = sizeof(mode);
     if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
         state->interval = 1000 / mode.dmDisplayFrequency;
+    // The ordinary timers are up to 16 ms late, half a picture of the media wave.
+    state->timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     Log("pacer", state->method);
 }
 
@@ -45,6 +48,15 @@ void FramePacer::Wait() {
     // WaitForVBlank has no timeout when an output disappears. The UI
     // dispatcher must still process shell input while displays reconnect.
     Sleep(state->interval ? state->interval : 1);
+}
+
+bool FramePacer::Rest(double seconds) {
+    if (seconds <= 0) return true;
+    LARGE_INTEGER due{};
+    due.QuadPart = -LONGLONG(seconds * 1e7);
+    if (!state->timer || !SetWaitableTimer(state->timer, &due, 0, nullptr, nullptr, FALSE))
+        return MsgWaitForMultipleObjectsEx(0, nullptr, DWORD(seconds * 1000) + 1, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT;
+    return MsgWaitForMultipleObjectsEx(1, &state->timer, 1000, QS_ALLINPUT, MWMO_INPUTAVAILABLE) != WAIT_OBJECT_0 + 1;
 }
 
 const char* FramePacer::Method() const { return state->method; }

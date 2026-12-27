@@ -185,6 +185,18 @@ int32_t otb_microphone();
 void otb_microphone_look();
 void otb_microphone_toggle(int32_t lang);
 
+// src/single.rs: one app at a time, whatever rights each start has. True: this process is the app. A copy without its
+// control window (`cls`) is on its way out and is waited for, `wait` ms at most. otb_exit_within ends a closing process
+// that a worker would keep alive.
+bool otb_single_claim(const wchar_t* name, size_t name_len, const wchar_t* cls, size_t cls_len, uint32_t wait);
+void otb_single_release();
+void otb_exit_within(uint32_t milliseconds, int32_t code);
+
+// src/display.rs: false while every display is off. The watching thread gets an empty message at each change.
+void otb_display_watch();
+bool otb_display_on();
+void otb_display_probe(bool on);
+
 // src/battery.rs: what stands beside the number in the battery capsule: 0 nothing, 1 the bolt, 2 the shield (full, or at
 // the limit that protects it), 3 the saving mark. A watching window gets WM_POWERBROADCAST when saving begins or ends.
 int32_t otb_battery_mark(int32_t level, bool plugged);

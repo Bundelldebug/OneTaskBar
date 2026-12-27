@@ -11,12 +11,16 @@
 #include <string>
 
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 #include "core/WorkProfile.h"
 #include "gfx/FramePacer.h"
 
 namespace otb {
 namespace {
-constexpr double kPassiveInterval = 1.0 / 66.0;
+constexpr double kInterval60 = 1.0 / 66.0;
+// Decoration (the media wave) moves about a DIP per picture at 30 to 36 a second. What a picture costs is handing it to
+// the desktop compositor, not drawing it, so half as many take half the processor for as long as music plays.
+constexpr double kPassiveInterval = 1.0 / 38.0;
 constexpr double kFirstFrame = 1.0 / 120;
 // After a hitch the motion goes on from about where it was instead of leaping to where it would have been.
 constexpr double kLongestStep = 1.0 / 20;
@@ -77,14 +81,23 @@ void FrameClock::Stop(const void* key) {
     later.erase(std::remove_if(later.begin(), later.end(), [key](const Deferred& job) { return job.key == key; }), later.end());
 }
 
-bool FrameClock::Early() const {
-    if (last == 0 || steps.empty()) return false;
-    if (!limited && !std::all_of(steps.begin(), steps.end(), [](const Entry& e) { return e.passive; })) return false;
+bool FrameClock::Decoration() const {
+    return !steps.empty() && later.empty() && std::all_of(steps.begin(), steps.end(), [](const Entry& e) { return e.passive; });
+}
+
+bool FrameClock::Unseen() const { return Decoration() && !otb_display_on(); }
+
+double FrameClock::DueIn() const {
+    if (last == 0 || steps.empty()) return 0;
+    const double interval = Decoration() ? kPassiveInterval : limited ? kInterval60 : 0;
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
-    // A little under 1/60 s, so a 60 Hz display never skips and a 120 Hz one takes every other frame.
-    return double(now.QuadPart - last) / double(frequency.QuadPart) < kPassiveInterval;
+    return std::max(0.0, interval - double(now.QuadPart - last) / double(frequency.QuadPart));
+}
+
+bool FrameClock::Early() const {
+    return DueIn() > 0;
 }
 
 namespace {
@@ -220,42 +233,70 @@ constexpr ULONGLONG kStall = 200;
 // LoopProfile(): where the UI thread's time goes while the app is at rest. Only window class names, message numbers and
 // timer ids are kept; the 20 busiest are written to the log every 30 s.
 struct LoopCost {
-    double microseconds = 0;
+    double microseconds = 0, cycles = 0;
     unsigned count = 0;
 };
-void Account(const MSG& message, double microseconds) {
+void Account(const std::string& key, double microseconds, double cycles) {
     static std::map<std::string, LoopCost> costs;
     static ULONGLONG reported = GetTickCount64();
-    char window[64] = "", key[160];
-    if (message.hwnd) GetClassNameA(message.hwnd, window, ARRAYSIZE(window));
-    std::snprintf(key, sizeof(key), "%s 0x%04x%s%llu", message.hwnd ? window : "thread", message.message,
-                  message.message == WM_TIMER ? " timer " : " ", message.message == WM_TIMER ? static_cast<unsigned long long>(message.wParam) : 0ull);
+    static unsigned long long ticks = __builtin_ia32_rdtsc();
     auto& cost = costs[key];
     cost.microseconds += microseconds;
+    cost.cycles += cycles;
     ++cost.count;
     const ULONGLONG now = GetTickCount64();
     if (now - reported < 30000) return;
+    const unsigned long long counted = __builtin_ia32_rdtsc();
+    const double perMs = double(counted - ticks) / double(now - reported);
+    ticks = counted;
     reported = now;
     std::vector<std::pair<std::string, LoopCost>> rows(costs.begin(), costs.end());
     costs.clear();
     std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.microseconds > b.second.microseconds; });
     for (size_t i = 0; i < rows.size() && i < 20; ++i)
-        Log("loop", rows[i].first + ": " + std::to_string(rows[i].second.count) + " x, " + std::to_string(int(rows[i].second.microseconds / 1000)) + " ms");
+        Log("loop", rows[i].first + ": " + std::to_string(rows[i].second.count) + " x, " + std::to_string(int(rows[i].second.microseconds / 1000)) + " ms, cpu " +
+                        std::to_string(int(rows[i].second.cycles / perMs)) + " ms");
 }
+
+// One piece of the UI thread's work: how long it took and how much of the processor it had.
+class LoopSpan {
+public:
+    LoopSpan() : on(LoopProfile()) {
+        if (!on) return;
+        QueryPerformanceCounter(&from);
+        QueryThreadCycleTime(GetCurrentThread(), &cycles);
+    }
+    void End(const std::string& key) {
+        if (!on) return;
+        LARGE_INTEGER to{}, frequency{};
+        ULONG64 now = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &now);
+        QueryPerformanceCounter(&to);
+        QueryPerformanceFrequency(&frequency);
+        Account(key, double(to.QuadPart - from.QuadPart) * 1e6 / double(frequency.QuadPart), double(now - cycles));
+    }
+    void End(const MSG& message) {
+        if (!on) return;
+        char window[64] = "", key[160];
+        if (message.hwnd) GetClassNameA(message.hwnd, window, ARRAYSIZE(window));
+        std::snprintf(key, sizeof(key), "%s 0x%04x%s%llu", message.hwnd ? window : "thread", message.message,
+                      message.message == WM_TIMER ? " timer " : " ", message.message == WM_TIMER ? static_cast<unsigned long long>(message.wParam) : 0ull);
+        End(std::string(key));
+    }
+
+private:
+    bool on;
+    LARGE_INTEGER from{};
+    ULONG64 cycles = 0;
+};
 
 void Dispatch(const MSG& message) {
     const ULONGLONG began = GetTickCount64();
     const unsigned modal = modalLoops;
-    LARGE_INTEGER from{}, to{}, frequency{};
-    const bool profile = LoopProfile();
-    if (profile) QueryPerformanceCounter(&from);
+    LoopSpan span;
     TranslateMessage(&message);
     DispatchMessageW(&message);
-    if (profile) {
-        QueryPerformanceCounter(&to);
-        QueryPerformanceFrequency(&frequency);
-        Account(message, double(to.QuadPart - from.QuadPart) * 1e6 / double(frequency.QuadPart));
-    }
+    span.End(message);
     const ULONGLONG took = GetTickCount64() - began;
     if (took < kStall || modal != modalLoops) return;
     char window[96] = "", text[200];
@@ -268,14 +309,18 @@ void Dispatch(const MSG& message) {
 
 static void DispatchTimedMessage(auto& clock) {
     const ULONGLONG began = GetTickCount64();
+    LoopSpan drawn;
     clock.Tick();
+    drawn.End("frame");
     if (GetTickCount64() - began >= kStall) Log("stall", std::to_string(GetTickCount64() - began) + " ms in an animation frame");
     // Wait for the next frame so drawing follows the display's own rate instead of spinning a core.
-    if (clock.Active()) {
+    if (clock.Active() && !clock.Decoration()) {
+        LoopSpan waited;
         FramePacer::Instance().Wait();
         while (clock.Early())
             FramePacer::Instance().Wait();
         clock.Woke();
+        waited.End("frame wait");
     }
 }
 
@@ -285,10 +330,20 @@ static bool FrameTurn(MSG& message) {
     // A busy producer can keep the queue nonempty indefinitely. Reserve time for a frame
     // without dropping messages or polling while idle. The compositor still paces drawing.
     const double deadline = RealSeconds() + .004;
-    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+    for (;;) {
+        LoopSpan looked;
+        const bool got = PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE);
+        looked.End("peek");
+        if (!got) break;
         if (message.message == WM_QUIT) return false;
         Dispatch(message);
         if (!clock.Active() || RealSeconds() >= deadline) break;
+    }
+    if (clock.Decoration()) {
+        // The pointer and the keys do not wait for a picture that is only decoration.
+        if (!FramePacer::Instance().Rest(clock.DueIn())) return true;
+        FramePacer::Instance().Wait();
+        clock.Woke();
     }
     if (clock.Active()) DispatchTimedMessage(clock);
     return true;
@@ -306,11 +361,13 @@ void RunMessagesFor(unsigned milliseconds) {
 
 int RunMessageLoop() {
     MSG message;
+    otb_display_watch();
     // an animation that never settles keeps the whole app drawing every frame; log it once a minute.
     ULONGLONG busySince = 0, busyLogged = 0;
     for (;;) {
         auto& clock = FrameClock::Instance();
-        if (clock.Active()) {
+        const bool still = !clock.Active() || clock.Unseen();
+        if (!still) {
             ULONGLONG now = GetTickCount64();
             if (!busySince) busySince = now;
             if (now - busySince > 20000 && now - busyLogged > 60000) {
@@ -320,7 +377,7 @@ int RunMessageLoop() {
         } else {
             busySince = 0;
         }
-        if (!clock.Active()) {
+        if (still) {
             // At rest: sleep until a message arrives.
             BOOL got = GetMessageW(&message, nullptr, 0, 0);
             if (got <= 0) return got == 0 ? int(message.wParam) : 1;

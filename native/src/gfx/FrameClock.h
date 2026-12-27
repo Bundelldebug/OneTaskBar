@@ -15,7 +15,7 @@ public:
     static FrameClock& Instance();
     // A key replaces an earlier step with the same key, so a retargeted animation never runs twice.
     void Run(const void* key, Step step);
-    // Continuous decorative motion is bounded; interactive geometry stays on the display clock.
+    // Continuous decorative motion is held near 30 a second and stands still while every display is off; interactive geometry stays on the display clock.
     void RunPassive(const void* key, Step step);
     void Stop(const void* key);
     bool Running(const void* key) const {
@@ -24,6 +24,12 @@ public:
         return false;
     }
     bool Active() const { return !steps.empty() || !later.empty(); }
+    // Only decoration moves.
+    bool Decoration() const;
+    // Seconds until the next step is due.
+    double DueIn() const;
+    // Only decoration moves and no display is on: nothing is drawn until one is.
+    bool Unseen() const;
     size_t Count() const { return steps.size(); }
     // One frame: advances every step by the real time since the last frame. The loop says when the display's frame began
     // (Woke): counted from there the steps stay even, whatever the messages handled before the drawing took.
@@ -31,7 +37,7 @@ public:
     void Woke();
     int Frames() const { return frames; }
     // Checks only: every frame's time since the one before and the time its steps took, in milliseconds.
-    // `bounded`: only decoration was moving (the media wave), which is held near 60 a second on purpose.
+    // `bounded`: only decoration was moving (the media wave), which is held near 30 a second on purpose.
     struct Sample {
         double interval, work;
         bool bounded;
