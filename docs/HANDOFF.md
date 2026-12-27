@@ -1,5 +1,8 @@
 # Shared handoff
 
+## A1E2 verification in progress, code 853a871
+Rust release 138 passed and 4 ignored (.qa-data/loop-a1e2/rust.log), including a lossless 3840 × 2160 solid image, noisy image budget, 16-bit masks and row padding. Native build and isolated Test-All features, rows, loc -NoSessions started in session 7977. Check .qa-data/loop-a1e2/build.log, checks.log, checks/matrix/*/summary.json before any retry. Inspect clipboard-images and clipboard-pinned captures, verify build hash, apply with backup, then immediately start A1E3. Current installed version A1E1. No push or publication.
+
 ## A1E1 applied, A1E2 started on 118eca0
 2026-12-27 23:27 KST. Code 63c807c. Installed SHA256 1C8AE2EEC7B82EE95317A19D4DB13E054A790BED5DCF4AAD905BC946DE88D7A2. Backup A1D9 verified in .qa-data/loop-a1e1/applied. App and guard 1412 and 21084 responding. No push or publication.
 - Fresh full run passed 111/111 plus Recovery, Panels, Runtime. All restored the installed pair. Inspected full/matrix/options-{95,100}/settings-18-bottom.png. No physical second-monitor test.
