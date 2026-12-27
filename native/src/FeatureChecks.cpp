@@ -451,6 +451,9 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
     check(history::Snapshot().size() == 1, "clear keeps pinned image");
     history::KeepImages(false);
     check(history::Snapshot().empty(), "turning off clears pinned images");
+    // Start the text fixture with the same selection state as a newly opened panel.
+    panel.Load();
+    check(panel.chosen == -1 && panel.scroll == 0 && panel.shown.empty(), "reopening resets the image selection");
     panel.shown = sample;
     panel.Render();
     capture(panel.Handle(), L"clipboard");
