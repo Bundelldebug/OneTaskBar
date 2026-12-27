@@ -1,5 +1,12 @@
 # Validation
 
+## Native 10.0.0 A1C6 development, 2026-12-27
+
+CCD59829BC32236482712DA6F7B9CFC02C8696F55375FB9AB95BD4C6CD964C63. Private reports in `.qa-data/loop-a1c6`.
+- `cargo test` 105 pass, 3 ignored; one of them puts about 40,000 random questions to the search answers without a panic. Holidays compared with 2025 to 2027 as announced.
+- `features`, `loc`, `recent-apps` 95 on 9B006F8B, which differs in one comma. On this build the first 29 of the 111 matrix runs, exit 0; the rest was stopped in favour of the full run of A1C7. An earlier start of that matrix failed at every run because its script gave Windows PowerShell the module path of PowerShell 7; the app was not at fault.
+- Sessions: Recovery passed; Runtime/Used, media playing, panels closed, 30 s: 0.92 % of one core, 36 pictures a second, 203 MiB private.
+
 ## Native 10.0.0 A1C5 development, 2026-12-27
 
 4CB6C4578231DD43CF4D425581A467A836AE02402BF968427BDF8709ED110D31. Private reports in `.qa-data/loop-a1c5`.

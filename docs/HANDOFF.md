@@ -21,6 +21,16 @@ Commit c972bee, installed SHA256 4CB6C4578231DD43CF4D425581A467A836AE02402BF9684
 - `window_size.rs`: "창 크기" in the dock's app menu and the preview's menu: middle of the screen, 1024 × 768 to 2560 × 1440 where it fits.
 - Not tried for real: a phone reading the Wi-Fi code, other apps' windows, a second monitor.
 
+### 10.0.0 A1C6 (3 features, 2 improvements), 2026-12-27
+Commit 1123b7e, installed SHA256 CCD59829BC32236482712DA6F7B9CFC02C8696F55375FB9AB95BD4C6CD964C63 (`.qa-data/loop-a1c6/applied`).
+- `holidays.rs`: "다음 공휴일", "다음 연휴": Korea's days off by the calendar's rules, with substitute days.
+- `ping.rs`: "핑 google.com"; "핑" alone asks 1.1.1.1. The host is asked only when such a question is typed and the typing has stopped.
+- `close_app.rs`: "크롬 닫기" asks every window of an open app to close.
+- Improvements: keeping the Windows taskbar away asked Explorer every 1.5 s on the interface thread and hung with it when it was busy; it is a worker's task now (`takeover::StartKeeping`). Starting the administrator helper no longer holds that thread either.
+- Not tried for real: closing another app, a busy Explorer, starting the helper.
+
+**Owner, 2026-12-27: A1C7 is the last version of the loop.** It is to have a hard debugging and optimization pass and better readability and icons in the settings window.
+
 ## Native 10.0.0 A1C3 stable published, 2026-12-27
 
 Owner: fix One TaskBar running several times in the background, use less processor, publish. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1C3 (latest, unsigned) from b627b39 (code 535cd7b); the downloaded assets match the checksums. It carries A1C2 too, which was never published. Installed here, SHA256 5313023AC0FE4C5BE5CDCD1F3990DB8C38A4CA179F7C42952CCD8FF0F0CFED65. `main` was not updated.
