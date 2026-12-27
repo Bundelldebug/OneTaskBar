@@ -25,6 +25,9 @@ Images are opaque. Screenshots up to 8,388,608 pixels (including 3840 × 2160) f
 It skips oversized images and items excluded from history. Turning it off clears saved images,
 including pinned history entries. Images already pinned to the desktop remain separate.
 
+Use Page Up and Page Down to move through results. When search is empty, Home and End
+select the first and last cards. Press F2 to pin or unpin the selected entry.
+
 In clipboard search, type a filter before the words to find. Combine filters with spaces,
 for example `:고정 :이미지 360` or `:pin :link example.com`. Start with two colons to find a literal colon.
 

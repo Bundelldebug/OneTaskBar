@@ -437,6 +437,31 @@ bool ClipboardPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             Choose(chosen < 0 ? (step > 0 ? 0 : int(shown.size()) - 1) : chosen + step);
             return true;
         }
+        if (w == VK_PRIOR || w == VK_NEXT) {
+            static_assert(sizeof(D2D1_POINT_2F) == 2 * sizeof(float));
+            Choose(otb_clip_page(rows.data(), rows.size(), Aimed(), viewHeight, w == VK_NEXT));
+            return true;
+        }
+        if ((w == VK_HOME || w == VK_END) && find.Shown().empty()) {
+            Choose(w == VK_HOME ? 0 : int(shown.size()) - 1);
+            return true;
+        }
+        if (w == VK_F2 && Aimed() >= 0 && Aimed() < int(shown.size())) {
+            if (l & (1LL << 30)) return true;
+            const int index = Aimed();
+            const auto entry = shown[size_t(index)];
+            clipboard_history::Pin(entry);
+            Filter();
+            ResetPresses();
+            const auto moved = std::find_if(shown.begin(), shown.end(), [&](const auto& item) {
+                return clipboard_history::Same(entry, item);
+            });
+            const int target = moved == shown.end() ? index : int(moved - shown.begin());
+            chosen = -1;
+            Render();
+            Choose(target);
+            return true;
+        }
         if (w == VK_DELETE && chosen >= 0) {
             const int at = chosen;
             Pressed(kRemoves + at);
@@ -612,6 +637,8 @@ void ClipboardPanel::DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR
             D2D1_RECT_F remove = D2D1::RectF(card.right - 40, card.top + 36, card.right - 10, card.top + 66);
             Press(context, kPins + int(i), pin, [&] { glyphs::Draw(context, "pin", entry.pinned ? ink : soft, D2D1::Point2F(pin.left + 15, pin.top + 15), 16); });
             Press(context, kRemoves + int(i), remove, [&] { glyphs::Draw(context, "close", soft, D2D1::Point2F(remove.left + 15, remove.top + 15), 16); });
+        } else if (entry.thumb && (card.bottom < listTop - viewHeight || card.top > listBottom + viewHeight)) {
+            entry.thumb.Reset();
         }
         y += cardHeight + 9;
     }

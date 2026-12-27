@@ -52,6 +52,7 @@ pub mod pick;
 mod ink;
 mod clip_image;
 mod clip_search;
+mod clip_navigation;
 mod outbound;
 mod display_options;
 pub mod pin;

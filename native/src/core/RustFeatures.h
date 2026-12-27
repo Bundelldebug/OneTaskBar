@@ -157,6 +157,7 @@ bool otb_clip_display(const ClipImage* image, int x, int y);
 bool otb_drag_text(const wchar_t* text, size_t len);
 bool otb_drag_image(const ClipImage* image);
 bool otb_clip_same(const ClipImage* a, const ClipImage* b);
+int32_t otb_clip_page(const void* rows, size_t count, int32_t current, float height, bool forward);
 bool otb_clip_matches(const wchar_t* text, size_t len, bool image, bool pinned, const wchar_t* query, size_t count);
 OtbText otb_clip_link(const wchar_t* text, size_t len);
 int32_t otb_clip_colour(const wchar_t* text, size_t len);

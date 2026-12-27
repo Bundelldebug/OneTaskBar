@@ -439,6 +439,14 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
             SendMessageW(pinned, WM_NCRBUTTONUP, 0, 0);
         }
     }
+    LRESULT keyResult = 0;
+    panel.Extra(WM_KEYDOWN, VK_END, 0, keyResult);
+    panel.Extra(WM_KEYDOWN, VK_F2, 0, keyResult);
+    check(panel.chosen == 0 && panel.shown.size() == 2 && panel.shown.front().pinned && panel.shown.front().image != first.image,
+          "F2 follows the newly pinned image");
+    panel.Extra(WM_KEYDOWN, VK_F2, 1LL << 30, keyResult);
+    check(!panel.shown.empty() && panel.shown.front().pinned, "held F2 does not toggle twice");
+    panel.Extra(WM_KEYDOWN, VK_F2, 0, keyResult);
     history::ClearUnpinned();
     check(history::Snapshot().size() == 1, "clear keeps pinned image");
     history::KeepImages(false);
@@ -453,6 +461,16 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
     panel.Extra(WM_KEYDOWN, VK_DOWN, 0, none);
     check(panel.chosen == 1 && panel.scroll == 0, "arrows keep to the list and in view");
     capture(panel.Handle(), L"clipboard-chosen");
+    panel.Extra(WM_KEYDOWN, VK_HOME, 0, none);
+    check(panel.chosen == 0, "Home reaches the first entry");
+    panel.Extra(WM_KEYDOWN, VK_NEXT, 0, none);
+    check(panel.chosen > 0, "Page Down advances through mixed cards");
+    capture(panel.Handle(), L"clipboard-page");
+    panel.Extra(WM_KEYDOWN, VK_PRIOR, 0, none);
+    check(panel.chosen == 0, "Page Up returns to the first card");
+    panel.Extra(WM_KEYDOWN, VK_END, 0, none);
+    check(panel.chosen == int(sample.size()) - 1 && panel.scroll > 0, "End reveals the last card");
+    capture(panel.Handle(), L"clipboard-end");
     panel.find.SetText(L"없는 글");
     check(panel.shown.empty(), "the clipboard search leaves only what it finds");
     capture(panel.Handle(), L"clipboard-none");
