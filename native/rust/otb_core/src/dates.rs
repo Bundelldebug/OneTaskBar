@@ -20,14 +20,17 @@ fn leap(year: i32) -> bool {
 }
 
 impl Day {
-    pub fn ok(self) -> bool {
-        let most = match self.month {
+    fn month_length(self) -> u32 {
+        match self.month {
             1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
             4 | 6 | 9 | 11 => 30,
             2 => 28 + leap(self.year) as u32,
             _ => 0,
-        };
-        self.day >= 1 && self.day <= most
+        }
+    }
+
+    pub fn ok(self) -> bool {
+        self.day >= 1 && self.day <= self.month_length()
     }
 
     /// Days since 1970-01-01.
@@ -281,6 +284,38 @@ pub extern "C" fn otb_day_walk(day: OtbDay, days: i32) -> OtbDay {
     OtbDay { year: kept.year, month: kept.month as i32, day: kept.day as i32 }
 }
 
+/// Move by whole months, optionally selecting the first (-1) or last (+1) day.
+#[no_mangle]
+pub extern "C" fn otb_day_page(day: OtbDay, months: i32, edge: i32) -> OtbDay {
+    let from = Day { year: day.year, month: day.month as u32, day: day.day as u32 };
+    if !from.ok() || !(1900..=2119).contains(&from.year) || !(-12..=12).contains(&months) {
+        return day;
+    }
+    let index = day.month - 1 + months;
+    let year = day.year + index.div_euclid(12);
+    if !(1900..=2119).contains(&year) {
+        return day;
+    }
+    let month = index.rem_euclid(12) + 1;
+    let last = Day { year, month: month as u32, day: 1 }.month_length() as i32;
+    let chosen = match edge {
+        -1 => 1,
+        1 => last,
+        _ => day.day.min(last),
+    };
+    OtbDay { year, month, day: chosen }
+}
+
+#[no_mangle]
+pub extern "C" fn otb_day_week_edge(day: OtbDay, end: i32) -> OtbDay {
+    let from = Day { year: day.year, month: day.month as u32, day: day.day as u32 };
+    if !from.ok() {
+        return day;
+    }
+    let target = if end == 0 { 0 } else { 6 };
+    otb_day_walk(day, target - from.weekday() as i32)
+}
+
 /// The dock clock's tooltip: today in full, and on a second line the time in a chosen city (`name` as it is shown).
 ///
 /// # Safety
@@ -304,6 +339,21 @@ mod tests {
     use super::*;
 
     const TODAY: Day = Day { year: 2026, month: 12, day: 25 };
+
+    #[test]
+    fn calendar_navigation() {
+        let date = |year, month, day| OtbDay { year, month, day };
+        let key = |d: OtbDay| (d.year, d.month, d.day);
+        assert_eq!(key(otb_day_page(date(2028, 1, 31), 1, 0)), (2028, 2, 29));
+        assert_eq!(key(otb_day_page(date(2028, 2, 29), -12, 0)), (2027, 2, 28));
+        assert_eq!(key(otb_day_page(date(2027, 1, 15), -1, 0)), (2026, 12, 15));
+        assert_eq!(key(otb_day_page(date(2027, 2, 15), 0, 1)), (2027, 2, 28));
+        assert_eq!(key(otb_day_page(date(2027, 2, 15), 0, -1)), (2027, 2, 1));
+        assert_eq!(key(otb_day_week_edge(date(2027, 1, 1), 0)), (2026, 12, 27));
+        assert_eq!(key(otb_day_week_edge(date(2027, 1, 1), 1)), (2027, 1, 2));
+        assert_eq!(key(otb_day_page(date(1900, 1, 1), -1, 0)), (1900, 1, 1));
+        assert_eq!(key(otb_day_page(date(2119, 12, 31), 12, 0)), (2119, 12, 31));
+    }
 
     #[test]
     fn days_and_numbers_agree() {

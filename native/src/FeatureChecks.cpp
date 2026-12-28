@@ -528,13 +528,31 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
     panel.HideNow();
 }
 
-void FeatureChecks::Calendar(auto& capture) {
+void FeatureChecks::Calendar(auto& check, auto& capture) {
     CalendarPanel calendar;
     calendar.ToggleBeside(nullptr);
     Pump(500);
     const SYSTEMTIME now{2026, 12, 5, 25}, next{2027, 1, 5, 1};
     calendar.ProbeDay(next, now, {{20270101, {L"주간 디자인 리뷰", L"우유 사기"}}, {20270115, {L"치과 예약"}}, {20261230, {L"송년회"}}});
     capture(calendar.Handle(), L"calendar");
+    auto go = [&](WPARAM key, bool ctrl, bool shift, int expected) {
+        const bool handled = calendar.Navigate(key, ctrl, shift);
+        const auto& date = calendar.selected;
+        return handled && date.wYear * 10000 + date.wMonth * 100 + date.wDay == expected &&
+            calendar.shown.wMonth == date.wMonth && calendar.shown.wYear == date.wYear;
+    };
+    check(go(VK_RIGHT, true, false, 20270115), "next reminder");
+    capture(calendar.Handle(), L"calendar-reminder");
+    check(go(VK_LEFT, true, false, 20270101) && go(VK_LEFT, true, false, 20261230), "previous reminders");
+    check(go(VK_END, true, false, 20261231) && go(VK_NEXT, false, false, 20270131) &&
+        go(VK_NEXT, false, false, 20270228), "month navigation clamps day");
+    check(go(VK_NEXT, true, false, 20280228) && go(VK_END, true, false, 20280229), "leap year");
+    capture(calendar.Handle(), L"calendar-leap");
+    check(go(VK_HOME, true, false, 20280201) && go(VK_HOME, false, true, 20280130) &&
+        go(VK_END, false, false, 20280205), "week boundaries");
+    for (int i = 0; i < 6; ++i)
+        calendar.Navigate(VK_NEXT, true, false);
+    check(calendar.holidays.size() <= 3, "bounded holiday cache");
     calendar.HideNow();
 }
 
@@ -930,7 +948,7 @@ bool FeatureChecks::Run(std::string& report) {
         Plans(check, capture);
         Picks(check, capture);
         Clipboard(check, capture);
-        Calendar(capture);
+        Calendar(check, capture);
         Readable(check, capture, *ground);
         Stash(check, capture);
         Windows(check, capture);

@@ -58,10 +58,13 @@ private:
         return true;
     }
     void Pressed(int id) override;
-    void Move(int months);
+    friend struct FeatureChecks;
+    void Choose(const SYSTEMTIME& date);
+    bool Navigate(WPARAM key, bool control, bool shift);
+    void Move(int months, int edge = 0);
     // The date in cell `index` of the 42 shown.
     SYSTEMTIME DateAt(int index) const;
-    // The day's public holiday (Holidays.h), or empty. A year is read once.
+    // The day's public holiday (Holidays.h), or empty. Keep the displayed year and its neighbours.
     const std::wstring& HolidayOn(const SYSTEMTIME& day);
     const std::vector<std::wstring>* DueOn(const SYSTEMTIME& day) const;
     void DrawChosenDay(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& soft);

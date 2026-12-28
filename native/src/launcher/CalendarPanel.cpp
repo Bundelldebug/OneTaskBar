@@ -139,6 +139,14 @@ SYSTEMTIME CalendarPanel::DateAt(int index) const {
 const std::wstring& CalendarPanel::HolidayOn(const SYSTEMTIME& day) {
     static const std::wstring none;
     auto year = holidays.find(day.wYear);
+    if (year == holidays.end()) {
+        for (auto it = holidays.begin(); it != holidays.end();) {
+            if (it->first < shown.wYear - 1 || it->first > shown.wYear + 1)
+                it = holidays.erase(it);
+            else
+                ++it;
+        }
+    }
     if (year == holidays.end()) year = holidays.emplace(day.wYear, HolidaysFor(day.wYear)).first;
     const auto found = year->second.find(Key(day));
     return found == year->second.end() ? none : found->second;
@@ -167,23 +175,58 @@ void CalendarPanel::Context(int id) {
     }
 }
 
-void CalendarPanel::Walk(int days) {
-    const OtbDay to = otb_day_walk(DayOf(selected), days);
-    shown = selected = SYSTEMTIME{WORD(to.year), WORD(to.month), WORD(Weekday(to.year, to.month, to.day)), WORD(to.day)};
+void CalendarPanel::Choose(const SYSTEMTIME& date) {
+    if (date.wYear < 1900 || date.wYear > 2119 || Key(date) == Key(selected)) return;
+    shown = selected = date;
     ResetPresses();
     Render();
 }
 
+void CalendarPanel::Walk(int days) {
+    const OtbDay to = otb_day_walk(DayOf(selected), days);
+    Choose(SYSTEMTIME{WORD(to.year), WORD(to.month), WORD(Weekday(to.year, to.month, to.day)), WORD(to.day)});
+}
+
 bool CalendarPanel::Extra(UINT message, WPARAM w, LPARAM, LRESULT&) {
     if (message != WM_KEYDOWN) return false;
+    return Navigate(w, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0);
+}
+
+bool CalendarPanel::Navigate(WPARAM w, bool control, bool shift) {
+    if (control && (w == VK_LEFT || w == VK_RIGHT)) {
+        auto it = due.upper_bound(Key(selected));
+        if (w == VK_LEFT) {
+            it = due.lower_bound(Key(selected));
+            if (it == due.begin()) return true;
+            --it;
+        }
+        if (it != due.end()) {
+            const int year = it->first / 10000, month = it->first / 100 % 100, day = it->first % 100;
+            if (month >= 1 && month <= 12 && day >= 1 && day <= DaysIn(year, month))
+                Choose(SYSTEMTIME{WORD(year), WORD(month), WORD(Weekday(year, month, day)), WORD(day)});
+        }
+        return true;
+    }
     switch (w) {
     case VK_LEFT: Walk(-1); return true;
     case VK_RIGHT: Walk(1); return true;
     case VK_UP: Walk(-7); return true;
     case VK_DOWN: Walk(7); return true;
-    case VK_PRIOR: Move(-1); return true;
-    case VK_NEXT: Move(1); return true;
-    case VK_HOME: Pressed(kToday); return true;
+    case VK_PRIOR:
+    case VK_NEXT:
+        Move((w == VK_PRIOR ? -1 : 1) * (control ? 12 : 1));
+        return true;
+    case VK_HOME:
+    case VK_END:
+        if (control) {
+            Move(0, w == VK_HOME ? -1 : 1);
+        } else if (shift || w == VK_END) {
+            const auto to = otb_day_week_edge(DayOf(selected), w == VK_END);
+            Choose(SYSTEMTIME{WORD(to.year), WORD(to.month), WORD(Weekday(to.year, to.month, to.day)), WORD(to.day)});
+        } else {
+            Pressed(kToday);
+        }
+        return true;
     default: return false;
     }
 }
@@ -217,15 +260,9 @@ D2D1_POINT_2F CalendarPanel::Position(float w, float h, float, float, const D2D1
     return D2D1::Point2F(x, y);
 }
 
-void CalendarPanel::Move(int months) {
-    // MoveMonth: the 1st of the month before or after.
-    int month = shown.wMonth - 1 + months, year = shown.wYear + (month < 0 ? -1 : month / 12);
-    month = (month % 12 + 12) % 12;
-    shown.wYear = WORD(year);
-    shown.wMonth = WORD(month + 1);
-    shown.wDay = 1;
-    ResetPresses();
-    Render();
+void CalendarPanel::Move(int months, int edge) {
+    const auto to = otb_day_page(DayOf(selected), months, edge);
+    Choose(SYSTEMTIME{WORD(to.year), WORD(to.month), WORD(Weekday(to.year, to.month, to.day)), WORD(to.day)});
 }
 
 void CalendarPanel::DrawCalendarCell(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, int& day, bool& isToday, bool& chosen,
@@ -342,24 +379,7 @@ void CalendarPanel::Pressed(int id) {
         ResetPresses();
         Render();
     } else if (id >= kDays && id < kDays + 42) {
-        // A day is chosen and its month shows.
-        int i = id - kDays, lead = Weekday(shown.wYear, shown.wMonth, 1), day = i - lead + 1, count = DaysIn(shown.wYear, shown.wMonth);
-        SYSTEMTIME pick = shown;
-        if (day < 1) {
-            Move(-1);
-            pick = shown;
-            pick.wDay = WORD(day + DaysIn(pick.wYear, pick.wMonth));
-        } else if (day > count) {
-            Move(1);
-            pick = shown;
-            pick.wDay = WORD(day - count);
-        } else {
-            pick.wDay = WORD(day);
-        }
-        selected = pick;
-        shown.wDay = pick.wDay;
-        ResetPresses();
-        Render();
+        Choose(DateAt(id - kDays));
     }
 }
 

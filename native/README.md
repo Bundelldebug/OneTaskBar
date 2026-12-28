@@ -1,5 +1,10 @@
 # One TaskBar Native (C++ rewrite)
 
+Calendar navigation in A1F1 keeps the selection with the month, clamping to its last day.
+Page Up/Down moves a month and Ctrl+Page Up/Down moves a year. Ctrl+Home/End selects the first or last
+day of the month. Shift+Home/End selects Sunday or Saturday. Home still returns to today.
+Ctrl+Left/Right jumps between dates with reminders loaded when the calendar opened.
+
 The owner asked (2026-11-27) to recreate One TaskBar on Win32 with DirectX and chose a full C++ rewrite. The C# app
 (`../src`) remains the behavioural reference; the native app is now used daily and reads the C# app's
 data files and writes them only while the C# app is not running. Working rules: [AGENTS.md](AGENTS.md).

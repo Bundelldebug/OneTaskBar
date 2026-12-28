@@ -129,6 +129,8 @@ struct OtbDay {
     int32_t year, month, day;
 };
 OtbText otb_day_summary(OtbDay day, OtbDay today, int32_t lang);
+OtbDay otb_day_page(OtbDay day, int32_t months, int32_t edge);
+OtbDay otb_day_week_edge(OtbDay day, int32_t end);
 OtbDay otb_day_walk(OtbDay day, int32_t days);
 OtbText otb_clock_words(const wchar_t* zone, size_t zone_len, const wchar_t* name, size_t name_len, int32_t lang);
 

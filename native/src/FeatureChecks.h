@@ -13,7 +13,7 @@ private:
     static void Picks(auto& check, auto& capture);
     static void Plans(auto& check, auto& capture);
     static void Clipboard(auto& check, auto& capture);
-    static void Calendar(auto& capture);
+    static void Calendar(auto& check, auto& capture);
     // The words of a panel over a white window (`ground` is what lies under it).
     static void Readable(auto& check, auto& capture, auto& ground);
     static void Stash(auto& check, auto& capture);
