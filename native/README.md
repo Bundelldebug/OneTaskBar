@@ -1,5 +1,9 @@
 # One TaskBar Native (C++ rewrite)
 
+### Taskbar folders in 10.0.1 A1A1
+
+Drop an app on another app to create a folder, or on a folder to move it there. Drop between icons to reorder. To keep the original pins, right-click an app and choose **Add to app folder**. Create a folder or select one with room for another shortcut (24 maximum). Open it to pick a single app. Click the title to rename it or use **Edit app folder** to remove shortcuts. Removing the last one unpins the folder. The folder preview uses the same renderer as Start and the app drawer.
+
 Search can suggest a dated reminder for “Dentist tomorrow 3 pm”, “치과 내일 오후 3시 반” or
 “다음 주 일요일 정오 산책”. The due date is a day. The time remains in the title and does not set an alarm.
 

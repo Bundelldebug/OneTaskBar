@@ -379,7 +379,8 @@ void LauncherPanel::BeginBudRing() {
     auto local = [&](float x, float y) { return inside((x - panelScreen.left) / scale, (y - panelScreen.top) / scale); };
     ringStart = inside(width / 2, height - 11);
     if (bud.sheet) {
-        if (PtInRect(&morphFrom, pressedAt)) ringStart = local(float(pressedAt.x), float(pressedAt.y));
+        if (FolderOrigin()) ringStart = local((bud.source.left + bud.source.right) / 2.f, (bud.source.top + bud.source.bottom) / 2.f);
+        else if (PtInRect(&morphFrom, pressedAt)) ringStart = local(float(pressedAt.x), float(pressedAt.y));
     } else if (!IsRectEmpty(&bud.source)) {
         ringStart = local((bud.source.left + bud.source.right) / 2.f, (bud.source.top + bud.source.bottom) / 2.f);
     }
@@ -438,7 +439,10 @@ void LauncherPanel::ClearOwnMotion() {
 void LauncherPanel::BeginUnfold() {
     bud = Bud{};
     // Under the top bar the drop comes out of the bar where it was pressed; the dock below gives nothing up.
-    if (activitySource) {
+    if (const auto* icon = FolderOrigin(); icon && !IsRectEmpty(icon)) {
+        bud.source = *icon;
+        bud.sheet = true;
+    } else if (activitySource) {
         bud = activityBud;
         bud.release = nullptr;  // the source lease also covers disabled motion and destruction
     } else if (!style::FluidMotion()) {
@@ -496,7 +500,7 @@ void LauncherPanel::ShowUnfoldFrame() {
     // Only on the way back is the content cut by the shrinking sheet; on the way in the ring makes it in its place.
     if (activitySource && !style::Fluid()) {
         PoseActivityContent();
-    } else if (closing || activitySource || sheetMorphOnly) {
+    } else if (closing || activitySource || sheetMorphOnly || FolderOrigin()) {
         if (auto cut = unfold->Cut()) surface.SetContentClip(cut.Get());
     } else {
         surface.SetContentClip(nullptr);
@@ -504,7 +508,13 @@ void LauncherPanel::ShowUnfoldFrame() {
     if (!(activitySource && !style::Fluid())) {
         // The new content comes in while the old one still goes: no empty glass between.
         float contentFade = sheetMorphOnly ? float(Smooth(.05, .25, bloom)) : float(Smooth(.14, .3, bloom));
-        Motion(contentFade, 1, .5f, .5f, 0);
+        if (const auto* icon = FolderOrigin()) {
+            const float x = std::clamp(((icon->left + icon->right) * .5f - panelScreen.left) / std::max(1L, panelScreen.right - panelScreen.left), 0.f, 1.f);
+            const float y = std::clamp(((icon->top + icon->bottom) * .5f - panelScreen.top) / std::max(1L, panelScreen.bottom - panelScreen.top), 0.f, 1.f);
+            Motion(contentFade, .72f + .28f * float(Smooth(.04, .38, bloom)), x, y, 0);
+        } else {
+            Motion(contentFade, 1, .5f, .5f, 0);
+        }
     }
     if (!closing && arriving < 0 && arriving != -2 && bloom >= .22) arriving = 0;
 }
@@ -857,7 +867,8 @@ void LauncherPanel::Open() {
     sourcePending = false;
     statusButtonNext={};
     const bool elastic=CompanionAnchorWidth()>0 && !activitySource;
-    bool unfolds = !statusActive && !elastic && (style::FluidMotion() || !IsRectEmpty(&morphFrom) || (activitySource && style::Glass95())) && style::Animations();
+    const auto* icon = FolderOrigin();
+    bool unfolds = !statusActive && !elastic && ((icon && !IsRectEmpty(icon)) || style::FluidMotion() || !IsRectEmpty(&morphFrom) || (activitySource && style::Glass95())) && style::Animations();
     if (reopening && budded) {
         // Turned around on the way back: it goes on from where it stands.
         if (bloom < 0) bloom = 0;
@@ -885,7 +896,7 @@ void LauncherPanel::FoldToSource() {
     folding = 0;
     FrameClock::Instance().Stop(unfold.get());
     // Closing goes back into the dock, whatever the panel opened out of.
-    if (bud.sheet && !activitySource) {
+    if (bud.sheet && !activitySource && !FolderOrigin()) {
         Bud part{};
         if (topSide) bud.source = TopPart();
         else if (budPlan && budPlan(this, part)) bud.source = part.source;

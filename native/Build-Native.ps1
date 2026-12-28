@@ -2,8 +2,8 @@
 param(
     [switch]$Clean,
     [ValidateSet('Release','Debug')][string]$Configuration = 'Release',
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '10.0.0',
-    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1F5',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '10.0.1',
+    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A1',
     [switch]$Beta,
     [string]$BuildDirectory = '',
     [string]$OutputDirectory = ''

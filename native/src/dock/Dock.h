@@ -335,13 +335,17 @@ private:
     std::vector<groups::App> OpenApps() const;
     RECT ButtonOf(const std::wstring& key) const;
     void NewGroup();
-    void KeepGroup(const std::wstring& id);
+    bool MergeApps(const std::wstring& source, const std::wstring& target);
+    bool KeepGroup(const std::wstring& id);
+    void AddToAppFolder(const std::wstring& id, const Pin& pin);
+    void DrawFolderIcon(ID2D1DeviceContext* context, const Item& item, const D2D1_RECT_F& box, float fade) const;
     void DropGroup(const std::wstring& id);
     void ShowGroup(const std::wstring& id, bool naming);
     std::vector<HWND> GroupWindows(const std::wstring& program) const;
     void CloseGroup(const std::wstring& id);
     void GroupMenu(const Item& item);
     void DrawGroupIcon(ID2D1DeviceContext* context, const Item& item, const D2D1_RECT_F& box, float fade) const;
+    static void CheckFolderDrop(auto& check, auto& pump, auto& dock);
     static void CheckGroups(auto& check, auto& pump, auto& dock);
     void OpenPlace(const Item& item);
     void PlaceMenu(const Item& item);
@@ -391,6 +395,7 @@ private:
     struct DockDrop {
         bool inside = false, after = false, pinned = true;
         std::wstring target;  // empty: the group itself
+        bool folder = false;
     };
     bool DragStart(int x, int y);
     void DragMove();
@@ -650,7 +655,7 @@ private:
     void ReserveDexBand(const MONITORINFO& info, int& height);
     void PlaceDexMonitor(const MONITORINFO& info, float& scale, int& height);
     void DrawDexSearch(ID2D1DeviceContext*& context, auto& brush);
-    void CommitPinDrop(bool& commit, std::wstring& key, auto& drop, auto& order);
+    void CommitPinDrop(bool commit, const std::wstring& key, const DockDrop& drop, const std::vector<std::pair<std::wstring, bool>>& order);
     static void CheckPowerClock(auto& fixture, auto& record, auto& dock, auto& broadcast, auto& capture,
         auto& colourful);
     static bool SamplePowerPixel(auto& dock);

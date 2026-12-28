@@ -135,6 +135,61 @@ void Dock::CheckLabels(auto& check, auto& pump, auto& dock) {
 
 // Folders among the apps, on a folder of the check's own.
 // A group of the first pinned apps: kept, shown, renamed and taken apart. None of its apps is started and no window moved.
+void Dock::CheckFolderDrop(auto& check, auto& pump, auto& dock) {
+    std::vector<Item> pins;
+    for (const auto& item : dock.items)
+        if (item.pinned && !item.further && PlaceOf(item.pin) == Place::None) pins.push_back(item);
+    check(L"Drag fixture has three apps", pins.size() >= 3);
+    if (pins.size() < 3) return;
+    auto centre = [&](const Item& item) {
+        auto r = dock.IconOnScreen(item);
+        return POINT{(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+    };
+    auto key = pins[1].pin.key;
+    dock.dragKey = key;
+    const auto point = centre(pins[0]);
+    auto edge = point;
+    edge.x += LONG(16 * dock.apps.Scale());
+    check(L"Edge keeps reordering", !dock.DropAt(edge).folder && dock.DropAt(edge).inside);
+    check(L"Self drop cannot create folder", !dock.DropAt(centre(pins[1])).folder);
+    auto drop = dock.DropAt(point);
+    check(L"Drop on app centre creates folder", drop.folder && drop.target == pins[0].pin.key);
+    if (!drop.folder) {
+        dock.dragKey.clear();
+        return;
+    }
+    dock.PreviewDrop(drop);
+    pump(180);
+    SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\folder-target.png");
+    dock.CommitPinDrop(false, key, drop, dock.Arranged(drop));
+    auto folder = [&] {
+        return std::find_if(dock.items.begin(), dock.items.end(), [](const Item& i) {
+            return PlaceOf(i.pin) == Place::Group && groups::IsFolder(i.pin.target);
+        });
+    };
+    check(L"Cancel preserves pins", folder() == dock.items.end());
+    dock.dragKey = key;
+    dock.CommitPinDrop(true, key, drop, dock.Arranged(drop));
+    pump(550);
+    groups::Forget();
+    const auto entry = folder();
+    check(L"Folder replaces target after reload", entry != dock.items.end() && entry == dock.items.begin());
+    if (entry == dock.items.end()) return;
+    const auto id = entry->pin.target;
+    check(L"Folder shares launcher preview", groups::Of(id).preview.children.size() == 2);
+    key = pins[2].pin.key;
+    dock.dragKey = key;
+    drop = dock.DropAt(centre(*entry));
+    dock.CommitPinDrop(drop.folder, key, drop, dock.Arranged(drop));
+    pump(650);
+    groups::Forget();
+    check(L"Drag adds to existing folder", drop.folder && groups::Of(id).apps.size() == 3);
+    check(L"Moved apps no longer individually pinned", std::none_of(dock.all.begin(), dock.all.end(), [&](const Item& item) {
+        return item.pinned && (item.pin.key == pins[0].pin.key || item.pin.key == pins[1].pin.key || item.pin.key == key);
+    }));
+    SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\folder-merged.png");
+}
+
 void Dock::CheckGroups(auto& check, auto& pump, auto& dock) {
     std::vector<groups::App> some;
     for (const auto& item : dock.all)
@@ -162,6 +217,40 @@ void Dock::CheckGroups(auto& check, auto& pump, auto& dock) {
     dock.group->HideNow();
     while (!groups::Of(id).apps.empty()) dock.group->takeOut(id, 0);
     check(L"The last one goes with the group", pinned() == dock.all.end() && groups::Of(id).name.empty());
+    if (some.size() >= 2) {
+        const auto folder = groups::AddShortcut(L"", some[0].pin);
+        const bool kept = !folder.empty() && groups::AddShortcut(folder, some[1].pin) == folder &&
+            groups::AddShortcut(folder, some[0].pin) == folder && dock.KeepGroup(folder);
+        groups::Forget();
+        check(L"App folder keeps two distinct shortcuts across reload", kept && groups::Of(folder).apps.size() == 2);
+        if (kept) {
+            Item entry{};
+            entry.pin = groups::PinOf(folder);
+            dock.OpenPlace(entry);
+            pump(1200);
+            auto& panel = *dock.group;
+            check(L"App folder opens a grid without launching a workspace", panel.Visible() && panel.folderMode && !panel.editing);
+            check(L"App folder grid captured", SaveProbeWindow(panel.Handle(), DataFolder() + L"\\app-folder.png"));
+            SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\dock-app-folder.png");
+            std::wstring launched;
+            panel.launch = [&](const Pin& pin) { launched = pin.Identity(); };
+            panel.Pressed(GroupPanel::kLaunch + 1);
+            check(L"Only the chosen app launches", !launched.empty() && launched == some[1].pin.Identity());
+            panel.HideNow();
+            dock.ShowGroup(folder, false);
+            pump(900);
+            panel.Pressed(GroupPanel::kDone);
+            pump(350);
+            check(L"Editing exposes individual removals", panel.editing && SaveProbeWindow(panel.Handle(), DataFolder() + L"\\app-folder-edit.png"));
+            panel.Pressed(GroupPanel::kTakeOut);
+            check(L"One shortcut remains", groups::Of(folder).apps.size() == 1);
+            panel.Pressed(GroupPanel::kTakeOut);
+            panel.HideNow();
+            check(L"Last removal unpins an empty app folder", groups::Of(folder).apps.empty() && pinned() == dock.all.end());
+        }
+    } else {
+        check(L"Fixture supplies two launchers", false);
+    }
     LauncherPanel::KeepOnDeactivate(false);
     dock.group.reset();
 }
@@ -293,7 +382,9 @@ void Dock::CheckPlaces(auto& check, auto& pump, auto& dock) {
         LauncherPanel::KeepOnDeactivate(true);
         const Item item = dock.all[0];
         dock.OpenPlace(item);
-        pump(1500);
+        pump(155);
+        SaveProbeWindow(dock.folder->Handle(), DataFolder() + L"\\folder-opening.png");
+        pump(1345);
         auto& panel = *dock.folder;
         check(L"The folder opens over its button with folders first", panel.Visible() && panel.entries.size() == 27 && panel.entries[0].folder && panel.entries[2].name == L"문서 2.txt");
         SaveProbeWindow(panel.Handle(), DataFolder() + L"\\folder-panel.png");
@@ -552,6 +643,7 @@ void Dock::CheckAppPositions(auto& dock) {
 void Dock::RestoreRowSettings(auto& original) {
     data::Load(L"settings.json", original);
     auto settings = original;
+    settings.Set("DockFolderNewest", Json::Of(false));
     settings.Set("DexDesktop", Json::Of(false));
     settings.Set("DockEdge", Json::Of(3.0));
     settings.Set("DockAlignLeft", Json::Of(false));
@@ -658,6 +750,7 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
         check(L"and offered once it no longer runs", dock.Closed().size() == 1);
         dock.closedApps.clear();
     }
+    CheckFolderDrop(check, pump, dock);
     CheckStops(check, pump, dock);
 
     CreateRowWindows(check, pump, rect, dock, newPlane, planeButton);

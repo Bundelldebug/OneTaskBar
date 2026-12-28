@@ -52,6 +52,13 @@ const Group& Of(const std::wstring& id) {
         if (i == 0) group.name = texts[0];
         else group.apps.push_back(AppFrom(texts[i]));
     }
+    if (IsFolder(id)) {
+        for (const auto& app : group.apps) {
+            const auto& p = app.pin;
+            group.preview.children.push_back({p.key, p.name, p.appId, p.target, p.executable, {}});
+            if (group.preview.children.size() == 4) break;
+        }
+    }
     return kept[id] = std::move(group);
 }
 
@@ -63,6 +70,15 @@ std::wstring Save(const std::wstring& id, const std::vector<App>& apps) {
     const std::wstring made = rust::Take(otb_group_save(file.data(), file.size(), id.data(), id.size(), all.data(), all.size(), rust::Lang()));
     kept.clear();
     Log("groups", made.empty() ? "not kept" : "kept " + std::to_string(apps.size()) + " apps");
+    return made;
+}
+
+std::wstring AddShortcut(const std::wstring& id, const Pin& pin) {
+    if (PlaceOf(pin) != Place::None) return {};
+    const std::wstring row = pin.name + kField + pin.appId + kField + pin.target + kField + pin.executable + kField;
+    const auto file = File();
+    auto made = rust::Take(otb_folder_add_app(file.data(), file.size(), id.data(), id.size(), row.data(), row.size(), rust::Lang()));
+    if (!made.empty()) kept.erase(made);
     return made;
 }
 

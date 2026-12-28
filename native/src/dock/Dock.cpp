@@ -965,6 +965,8 @@ static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
 
 void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brush, auto& item, float& fade,
     D2D1_RECT_F& box) {
+    if (PlaceOf(item.pin) == Place::Folder || (PlaceOf(item.pin) == Place::Group && groups::IsFolder(item.pin.target)))
+        return DrawFolderIcon(context, item, box, fade);
     if (PlaceOf(item.pin) == Place::Group) return DrawGroupIcon(context, item, box, fade);
     // a window of it asks for attention — a red glow behind it, slowly rising and falling.
     bool attention = std::any_of(item.windows.begin(), item.windows.end(), [this](HWND window) { return flashing.count(window) > 0; });
@@ -1161,8 +1163,12 @@ void Dock::DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scal
         float icon = iconSize * cell * (motion ? motion->Scale() : 1.f);
         float middle = baseline + ((dex ? 21.f : 20.f) + (motion ? motion->lift : 0) - baseline) * cell;
         D2D1_RECT_F box = AppRect(D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2));
-        if (dropOver == int(i)) {
-            // Files held over it: the place they go to.
+        const bool merging = preview.folder && item.pin.key == preview.target && !item.further;
+        if (merging || dropOver == int(i)) {
+            if (merging) {
+                brush->SetColor(Ink(.75f));
+                context->DrawRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(centre - 20, baseline - 19, centre + 20, baseline + 19)), 12, 12), brush.Get(), 2);
+            }
             brush->SetColor(Ink(.18f));
             context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(centre - 21, baseline - 19, centre + 21, baseline + 19)), 13, 13), brush.Get());
             brush->SetColor(Ink());
@@ -1937,12 +1943,31 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
     if (canElevate) entries.push_back({7, L"관리자 권한으로 실행", "shield"});
     AddWindowActions(item, program, entries);
     AddCloseAction(item, entries);
+    constexpr int kNewFolder = 74000;
+    std::vector<std::wstring> folderIds;
+    if (data::Writable() && (!ref.appId.empty() || !ref.target.empty() || !ref.executable.empty())) {
+        GlassMenuItem folders{kNewFolder - 1, loc::Say(L"앱 폴더에 추가", L"Add to app folder", L"アプリフォルダーに追加", L"添加到应用文件夹"), "folder"};
+        folders.children.push_back({kNewFolder, loc::Say(L"새 앱 폴더", L"New app folder", L"新しいアプリフォルダー", L"新建应用文件夹"), "folder"});
+        for (const auto& pin : pins) {
+            if (PlaceOf(pin) != Place::Group || !groups::IsFolder(pin.target) || pin.hidden) continue;
+            const auto& folder = groups::Of(pin.target);
+            if (folder.apps.empty()) continue;
+            folderIds.push_back(pin.target);
+            folders.children.push_back({kNewFolder + int(folderIds.size()), folder.name, "folder", folder.apps.size() < 24});
+        }
+        entries.push_back(std::move(folders));
+    }
     if (item.pinned && data::Writable()) entries.push_back({8, loc::Say(L"오른쪽에 구분선 넣기", L"Add a divider after it", L"右に区切り線を追加", L"在右侧添加分隔线"), "apps"});
     POINT at;
     input::PointerPosition(&at);
     menuOpen = true;
     int choice = glass_menu::Run(entries, at);
     menuOpen = false;
+    if (choice >= kNewFolder && size_t(choice - kNewFolder) <= folderIds.size()) {
+        const auto id = choice == kNewFolder ? std::wstring{} : folderIds[choice - kNewFolder - 1];
+        AddToAppFolder(id, Pin{ref.key, ref.name, ref.appId, ref.target, ref.executable});
+        return;
+    }
     if (RunWindowAction(choice, item, program, jump)) return;
     if (choice >= 1000 && size_t(choice - 1000) < places.size()) {
         ShellExecuteW(nullptr, L"open", places[size_t(choice - 1000)].c_str(), nullptr, nullptr, SW_SHOWNORMAL);

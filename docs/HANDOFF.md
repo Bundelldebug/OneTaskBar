@@ -1,5 +1,8 @@
 # Shared handoff
 
+## 10.0.1 A1A1 requested on e311555, 2026-12-28
+One stable release requested for PC and GitHub. A1F5 automation stays stopped. Changed native dock, launcher, shell groups, Rust group storage, build defaults, CI and READMEs. Folder opening, distinct file folder, shared Start/app drawer preview, app menu and centre-drop grouping implemented. Isolated runs under .qa-data/release-1001-a1a1. Initial 8940D1772AA8CC1C39FFE8B90B9BD6301BAEEBEB95C2A1C639788F865F4B861D missed six filename-order checks per UI with newest-first inherited. Fixture now sets name order. Next verify both drop paths, run full suite, profile twice, package, apply and publish.
+
 ## STOPPED at A1F5 by owner request, 2026-12-28 14:19 KST
 No further releases or scheduled work. The heartbeat was deleted after verified installation. Do not restart without a new owner request. No push or publication.
 - A1F5 code 282b228, installation from 175045d, SHA256 8F33D95BB40E7F042E09CDE1626CFD418EE1669878BDFFD660E54AA3116C0C30. A1F4 backup .qa-data/loop-a1f5/applied/previous.exe verified. App and guard 34192 and 42832 responded. Rust 153 passed, 4 ignored. Targeted checks 6/6 passed including features and pinned-tray in UI 95 and 100. Inspected shot-styles.png and shot-styles-rotated.png in both. Synthetic input only. Full suite and repeat profiles were on A1F4.

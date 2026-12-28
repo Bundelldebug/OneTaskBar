@@ -63,7 +63,10 @@ void Dock::NarrowDividers() {
 void Dock::OpenPlace(const Item& item) {
     if (PlaceOf(item.pin) == Place::Divider) return;
     if (PlaceOf(item.pin) == Place::Group) {
-        groups::Open(item.pin.target);
+        if (groups::IsFolder(item.pin.target))
+            ShowGroup(item.pin.target, false);
+        else
+            groups::Open(item.pin.target);
         return;
     }
     if (PlaceOf(item.pin) == Place::File) {
@@ -74,10 +77,7 @@ void Dock::OpenPlace(const Item& item) {
     if (!folder) folder.reset(new FolderPanel());
     previews.Close();
     HideTip();
-    RECT button = MoreKey();
-    for (size_t i = 0; i < items.size(); ++i)
-        if (items[i].pin.key == item.pin.key) button = AppColumn(ItemX(i), ItemWidth(i));
-    folder->Toggle(item.pin.target, button);
+    folder->Toggle(item.pin.target, IconOnScreen(item));
 }
 
 void Dock::PlaceMenu(const Item& item) {

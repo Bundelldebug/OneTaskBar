@@ -13,6 +13,7 @@
 #include "core/RustFeatures.h"
 #include "gfx/FrameClock.h"
 #include "shell/AppWindows.h"
+#include "shell/AppGroups.h"
 #include "shell/DataStore.h"
 #include "shell/Icons.h"
 #include "ui/Style.h"
@@ -56,6 +57,8 @@ bool Dock::DragStart(int x, int y) {
                     if (line) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(20.5f, 9, 21.5f, 33), .5f, .5f), line.Get());
                     return;
                 }
+                if (PlaceOf(item.pin) == Place::Folder || (PlaceOf(item.pin) == Place::Group && groups::IsFolder(item.pin.target)))
+                    return DrawFolderIcon(context, item, D2D1::RectF(6, 6, 36, 36), .94f);
                 if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(30 * scale * 1.08f + .5f), DockIconIdentity(item.pin)))
                     context->DrawBitmap(bitmap, D2D1::RectF(6, 6, 36, 36), .94f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             });
@@ -131,6 +134,19 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
         drop.target.clear();
         drop.pinned = true;
     }
+    if (!drop.target.empty() && !SameKey(dragKey, drop.target) && std::abs(y - 20) <= 13) {
+        for (size_t i = 0; i < items.size(); ++i) {
+            const auto& pin = items[i].pin;
+            if (pin.key != drop.target || std::abs(x - ItemX(i) - pitch / 2) > 12) continue;
+            const auto kind = PlaceOf(pin);
+            if (kind == Place::None || (kind == Place::Group && groups::IsFolder(pin.target) && groups::Of(pin.target).apps.size() < 24)) {
+                drop.folder = std::any_of(items.begin(), items.end(), [&](const Item& item) {
+                    return item.pin.key == dragKey && PlaceOf(item.pin) == Place::None;
+                });
+            }
+            break;
+        }
+    }
     return drop;
 }
 
@@ -138,7 +154,7 @@ std::vector<std::pair<std::wstring, bool>> Dock::Arranged(const DockDrop& drop) 
     std::vector<std::pair<std::wstring, bool>> order;
     for (const auto& item : items)
         if (!item.further) order.emplace_back(item.pin.key, item.pinned);
-    if (!drop.inside) return order;
+    if (!drop.inside || drop.folder) return order;
     auto find = [&](const std::wstring& key) {
         return std::find_if(order.begin(), order.end(), [&](const auto& entry) { return SameKey(entry.first, key); });
     };
@@ -159,8 +175,16 @@ std::vector<std::pair<std::wstring, bool>> Dock::Arranged(const DockDrop& drop) 
 }
 
 void Dock::PreviewDrop(const DockDrop& drop) {
-    auto order = Arranged(drop);
+    if (preview.inside == drop.inside && preview.target == drop.target && preview.pinned == drop.pinned &&
+        preview.folder == drop.folder && (drop.folder || preview.after == drop.after)) return;
     preview = drop;
+    if (drop.folder) {
+        FrameClock::Instance().Stop(&slides);
+        slides.clear();
+        DrawApps();
+        return;
+    }
+    auto order = Arranged(drop);
     const size_t pins=std::count_if(order.begin(),order.end(),[](const auto& item){return item.second;});
     const float gap=style::DexLowerBar()?(pins>0&&pins<order.size()?dex::GroupGap:0):groupGap;
     float along = appFirst;
@@ -207,12 +231,12 @@ void Dock::ProbeDrag(int from, int to) {
     PreviewDrop(drop);
 }
 
-void Dock::CommitPinDrop(bool& commit, std::wstring& key, auto& drop, auto& order) {
+void Dock::CommitPinDrop(bool commit, const std::wstring& key, const DockDrop& drop, const std::vector<std::pair<std::wstring, bool>>& order) {
     // The drag is over before the capture goes: releasing it reports WM_CAPTURECHANGED at once.
     dragKey.clear();
     UnregisterHotKey(apps.Handle(), kEscapeHotkey);
     if (GetCapture() == apps.Handle()) ReleaseCapture();
-    ghost->Hide();
+    if (ghost) ghost->Hide();
     if (dropPreview) dropPreview->Hide();
     FrameClock::Instance().Stop(&slides);
     if (commit && !drop.inside && windowDrop && dropPlan.Valid()) PlaceApp(key, dropPlan, dropPartner);
@@ -224,7 +248,9 @@ void Dock::CommitPinDrop(bool& commit, std::wstring& key, auto& drop, auto& orde
     for (const auto& item : items)
         if (SameKey(item.pin.key, key)) moving = &item;
     bool changed = false;
-    if (drop.inside && moving) {
+    if (commit && drop.folder && moving) {
+        changed = MergeApps(key, drop.target);
+    } else if (commit && drop.inside && moving) {
         bool pinned = moving->pinned;
         for (const auto& entry : order)
             if (SameKey(entry.first, key)) pinned = entry.second;

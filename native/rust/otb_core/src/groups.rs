@@ -77,6 +77,58 @@ fn save(path: &Path, id: &str, apps: Vec<App>, places: &[Place], lang: i32) -> O
     write(path, all).then_some(id)
 }
 
+// Folder shortcuts are independent of a workspace's window layout.
+// Never replace a group, a malformed file or an existing folder's entries.
+fn add_shortcut(path: &Path, id: &str, app: App, lang: i32) -> Option<String> {
+    let mut all: Map<String, Value> = match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).ok()?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Map::new(),
+        _ => return None,
+    };
+    let key = if id.is_empty() {
+        let key = (1..).map(|n: u32| format!("folder-{n}")).find(|k| !all.contains_key(k))?;
+        let word = say(lang, ["앱 폴더", "App folder", "アプリフォルダー", "应用文件夹"]);
+        let name = (1..).map(|n: u32| format!("{word} {n}")).find(|s| !all.values().any(|v| v["name"] == s.as_str()))?;
+        all.insert(key.clone(), json!({"name":name, "apps":[], "windows":[]}));
+        key
+    } else {
+        if !id.starts_with("folder-") {
+            return None;
+        }
+        id.to_owned()
+    };
+    let folder = all.get_mut(&key)?;
+    let previous = apps_of(folder);
+    let same = |a: &App| {
+        if !app[1].is_empty() && !a[1].is_empty() {
+            return a[1].eq_ignore_ascii_case(&app[1]);
+        }
+        let target = |a: &App| if a[2].is_empty() { 3 } else { 2 };
+        a[target(a)].eq_ignore_ascii_case(&app[target(&app)])
+    };
+    if previous.iter().any(same) {
+        return Some(key);
+    }
+    let list = folder.get_mut("apps")?.as_array_mut()?;
+    if list.len() >= MOST_APPS {
+        return None;
+    }
+    list.push(json!({"name":app[0],"appId":app[1],"target":app[2],"executable":app[3],"program":app[4]}));
+    write(path, all).then_some(key)
+}
+
+/// # Safety
+/// All three strings are valid UTF-16 buffers of the supplied lengths.
+#[no_mangle]
+pub unsafe extern "C" fn otb_folder_add_app(path: *const u16, path_len: usize, id: *const u16, id_len: usize, row: *const u16, row_len: usize, lang: i32) -> OtbText {
+    let text = string(row, row_len);
+    if text.matches(FIELD).count() != 4 || text.contains('\0') {
+        return OtbText::EMPTY;
+    }
+    let Some(app) = apps_from(&text).pop() else { return OtbText::EMPTY };
+    add_shortcut(Path::new(&string(path, path_len)), &string(id, id_len), app, lang).unwrap_or_default().into()
+}
+
 /// A window that moved itself after it was put (many do once they have started) is put once more.
 struct Put {
     window: HWND,
@@ -244,6 +296,29 @@ mod tests {
         assert_eq!(load(&path)[&id]["name"], "업무");
         assert!(change(&path, &id, 1, 1, "") && from_json(&load(&path)[&id]).is_empty() && !change(&path, &id, 1, 5, ""));
         assert!(change(&path, &id, 1, 0, "") && !load(&path).contains_key(&id));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn independent_folders_keep_names_and_order() {
+        let path = std::env::temp_dir().join(format!("otb-app-folders-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let app = |name: &str| apps_from(&row(name, name)).pop().unwrap();
+        let id = add_shortcut(&path, "", app("a.exe"), 0).unwrap();
+        assert!(change(&path, &id, 0, 0, "공부"));
+        assert!(add_shortcut(&path, &id, app("A.exe"), 0).is_some());
+        assert!(add_shortcut(&path, &id, app("b.exe"), 0).is_some());
+        assert!(add_shortcut(&path, "g1", app("c.exe"), 0).is_none());
+        let all = load(&path);
+        assert_eq!(all[&id]["name"], "공부");
+        assert_eq!(apps_of(&all[&id]), [app("a.exe"), app("b.exe")]);
+        assert!(change(&path, &id, 1, 0, ""));
+        assert_eq!(apps_of(&load(&path)[&id]), [app("b.exe")]);
+        assert!(change(&path, &id, 1, 0, ""));
+        assert!(load(&path).is_empty());
+        std::fs::write(&path, b"invalid").unwrap();
+        assert!(add_shortcut(&path, "", app("a.exe"), 0).is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), b"invalid");
         let _ = std::fs::remove_file(&path);
     }
 

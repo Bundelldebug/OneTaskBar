@@ -29,6 +29,9 @@ C++ · Rust · Win32 · DirectX
 ### Dock
 
 - Place it at the bottom, top, left or right, change its size, or hide it automatically.
+- Drop a taskbar app on the centre of another app to group them, or onto an app folder to move it inside. Drop between icons to reorder.
+- App folders use the same miniature icons as Start and the app drawer. Open one to launch an app or click its title to rename it. To keep individual pins, right-click an app and choose **Add to app folder**, then pick a new or existing folder.
+- File folders have a yellow tab. With animations enabled, the contents unfold from the folder icon.
 - Pin apps and drag to reorder them. Running apps get a dot for each window, and hovering shows window previews.
 - Middle-click or Shift+click opens a new window, and the wheel over an app moves through its windows. With Ctrl held, the wheel changes only that app's volume. Drop a file on an icon to open it with that app.
 - Right-click an app for its recent items, app mute, side-by-side windows and end task. File Explorer also lists your recent downloads.

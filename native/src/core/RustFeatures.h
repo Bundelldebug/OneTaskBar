@@ -289,6 +289,7 @@ void otb_access_tell(HWND window, int32_t id);
 void otb_access_end(HWND window);
 // App groups (shell/AppGroups): kept with the places of their windows, read, changed, opened. The fields of an app (name,
 // app id, target, executable, program) are parted by 0x1f, apps by a zero.
+OtbText otb_folder_add_app(const wchar_t* path, size_t path_len, const wchar_t* id, size_t id_len, const wchar_t* row, size_t row_len, int32_t lang);
 OtbText otb_group_save(const wchar_t* path, size_t path_len, const wchar_t* id, size_t id_len, const wchar_t* apps, size_t apps_len, int32_t lang);
 OtbText otb_group_read(const wchar_t* path, size_t path_len, const wchar_t* id, size_t id_len);
 bool otb_group_change(const wchar_t* path, size_t path_len, const wchar_t* id, size_t id_len, int32_t what, size_t index, const wchar_t* text, size_t text_len);

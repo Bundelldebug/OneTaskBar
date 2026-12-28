@@ -16,6 +16,7 @@ namespace otb {
 
 namespace {
 constexpr float kWide = 316, kPad = 14, kHeader = 56, kRow = 44, kFoot = 96;
+constexpr float kTile = 88, kFolderFoot = 54;
 constexpr float kMostRows = 6.5f;  // the cut row says that there is more
 }
 
@@ -33,6 +34,8 @@ void GroupPanel::Show(const std::wstring& id, const RECT& button, bool naming) {
     if (Visible() && group == id && !naming) return Close();
     if (surface.Visible()) HideNow();
     group = id;
+    folderMode = groups::IsFolder(id);
+    editing = folderMode && naming;
     anchor = button;
     scroll = 0;
     name.Show(id, groups::Of(id).name);
@@ -44,6 +47,11 @@ void GroupPanel::Show(const std::wstring& id, const RECT& button, bool naming) {
 }
 
 D2D1_SIZE_F GroupPanel::Preferred() {
+    if (folderMode) {
+        const int count = int(groups::Of(group).apps.size());
+        const float tall = editing ? kRow * std::clamp(count, 1, 6) : kTile * std::clamp((count + 2) / 3, 1, 3);
+        return D2D1::SizeF(kWide, kHeader + tall + kFolderFoot);
+    }
     return D2D1::SizeF(kWide, kHeader + kRow * std::clamp(float(groups::Of(group).apps.size()), 1.f, kMostRows) + kFoot);
 }
 
@@ -80,12 +88,56 @@ void GroupPanel::Pill(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& bo
     }, (box.bottom - box.top) / 2);
 }
 
+void GroupPanel::DrawFolder(ID2D1DeviceContext* context) {
+    const auto& apps = groups::Of(group).apps;
+    const float bottom = height - kFolderFoot;
+    const float tall = editing ? kRow * apps.size() : kTile * ((apps.size() + 2) / 3);
+    const float limit = std::max(0.f, tall - (bottom - kHeader));
+    scroll = std::clamp(scroll, 0.f, limit);
+    const auto before = SpotCount();
+    const auto list = D2D1::RectF(0, kHeader, width, bottom);
+    context->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    for (size_t i = 0; i < apps.size(); ++i) {
+        const float top = kHeader + (editing ? i * kRow : (i / 3) * kTile) - scroll;
+        if (top >= bottom || top + (editing ? kRow : kTile) <= kHeader) continue;
+        if (editing) {
+            DrawApp(context, i, top);
+            continue;
+        }
+        const auto& pin = apps[i].pin;
+        const float cell = (width - 2 * kPad) / 3;
+        const float left = kPad + cell * (i % 3), cx = left + cell / 2;
+        const auto box = D2D1::RectF(left, top, left + cell, top + kTile);
+        Press(context, kLaunch + int(i), box, [&] {
+            if (auto* icon = Icons::Get(context, DockIconSource(pin), int(44 * surface.Scale() + .5f), DockIconIdentity(pin), true, surface.Handle())) {
+                context->DrawBitmap(icon, D2D1::RectF(cx - 22, top + 8, cx + 22, top + 52), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            } else {
+                glyphs::Draw(context, "apps", material::Muted(), D2D1::Point2F(cx, top + 30), 32);
+            }
+            draw::VerbatimLabel(context, pin.name, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                D2D1::RectF(left + 3, top + 54, left + cell - 3, top + 78), material::Text());
+        }, 16);
+    }
+    context->PopAxisAlignedClip();
+    ClipSpots(before, list);
+    if (limit > 0) {
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(material::Muted(), brush.Put());
+        const float visible = bottom - kHeader, thumb = visible * visible / tall;
+        const float y = kHeader + (visible - thumb) * scroll / limit;
+        if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(width - 8, y, width - 5, y + thumb), 1.5f, 1.5f), brush.Get());
+    }
+    Pill(context, kDone, D2D1::RectF(kPad, bottom + 6, width - kPad, bottom + 40),
+        editing ? loc::Say(L"완료", L"Done", L"完了", L"完成") : loc::Say(L"앱 폴더 편집", L"Edit app folder", L"アプリフォルダーを編集", L"编辑应用文件夹"));
+}
+
 void GroupPanel::Content(ID2D1DeviceContext* context) {
     const auto& apps = groups::Of(group).apps;
     const D2D1_RECT_F title = D2D1::RectF(kPad, 14, width - kPad - 34, 42);
     name.Draw(context, title);
-    Spot(kName, title);
+    Spot(kName, D2D1::RectF(kPad, 10, width - kPad, 46));
     glyphs::Draw(context, "edit", material::Muted(), D2D1::Point2F(width - kPad - 16, 28), 15);
+    if (folderMode) return DrawFolder(context);
     const float bottom = height - kFoot, tall = kRow * float(apps.size());
     scroll = std::clamp(scroll, 0.f, std::max(0.f, tall - (bottom - kHeader)));
     const size_t before = SpotCount();
@@ -105,6 +157,9 @@ void GroupPanel::Content(ID2D1DeviceContext* context) {
 }
 
 std::wstring GroupPanel::SpotName(int id) const {
+    if (folderMode && id == kName) return groups::Of(group).name;
+    if (folderMode && id == kDone) return editing ? loc::Say(L"완료", L"Done", L"完了", L"完成") : loc::Say(L"앱 폴더 편집", L"Edit app folder", L"アプリフォルダーを編集", L"编辑应用文件夹");
+    if (folderMode && id >= kLaunch && size_t(id - kLaunch) < groups::Of(group).apps.size()) return groups::Of(group).apps[id - kLaunch].pin.name;
     if (id == kName) return loc::Say(L"묶음 이름 ", L"Group name ", L"グループ名 ", L"组名称 ") + groups::Of(group).name;
     const auto& apps = groups::Of(group).apps;
     if (id >= kTakeOut && size_t(id - kTakeOut) < apps.size()) return apps[size_t(id - kTakeOut)].pin.name + loc::Say(L" 빼기", L", take out", L"を外す", L"，移出");
@@ -118,6 +173,20 @@ void GroupPanel::Pressed(int id) {
         return Render();
     }
     name.Commit(surface.Handle());
+    if (folderMode && id == kDone) {
+        editing = !editing;
+        scroll = 0;
+        ResetPresses();
+        Replace();
+        return;
+    }
+    if (folderMode && !editing && id >= kLaunch && size_t(id - kLaunch) < groups::Of(mine).apps.size()) {
+        const auto pin = groups::Of(mine).apps[id - kLaunch].pin;
+        Close();
+        if (launch) launch(pin);
+        return;
+    }
+    if (folderMode && (!editing || id < kTakeOut || id >= kLaunch)) return;
     if (id == kOpen) {
         Close();
         if (open) open(mine);
@@ -138,7 +207,7 @@ void GroupPanel::Pressed(int id) {
 void GroupPanel::Leaving() { name.Commit(surface.Handle()); }
 
 void GroupPanel::Wheel(int delta) {
-    scroll -= float(delta) / 120 * kRow;
+    scroll -= float(delta) / 120 * (folderMode && !editing ? kTile : kRow);
     Render();
 }
 

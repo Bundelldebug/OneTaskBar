@@ -6,9 +6,9 @@
 #include <algorithm>
 
 namespace otb {
-void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon, float pixelScale, HWND notify) {
+void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon, float pixelScale, HWND notify, float opacity) {
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(material::Wash(0x32 / 255.f), brush.Put());
+    if (FAILED(context->CreateSolidColorBrush(material::Wash(opacity * 0x32 / 255.f), brush.Put()))) return;
     iconshape::FillSquircle(context, icon, brush.Get());
     float size = icon.right - icon.left;
     bool category = tile.key.rfind(L"folder:auto:", 0) == 0;
@@ -21,7 +21,7 @@ void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2
         float cx = left + (index % columns) * cell + cell / 2, cy = top + (index / columns) * cell + cell / 2;
         const auto& child = tile.children[index];
         if (auto* bitmap = Icons::Tile(context, child, int(small * pixelScale + .5f), notify))
-            context->DrawBitmap(bitmap, D2D1::RectF(cx - small / 2, cy - small / 2, cx + small / 2, cy + small / 2), 1,
+            context->DrawBitmap(bitmap, D2D1::RectF(cx - small / 2, cy - small / 2, cx + small / 2, cy + small / 2), opacity,
                                 D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
 }

@@ -21,6 +21,7 @@ public:
 
 private:
     friend class Dock;
+    const RECT* FolderOrigin() const override { return &anchor; }
     enum Hot : int { kUp = 1, kOrder, kExplorer, kItems = 100 };
     static constexpr UINT kRead = WM_APP + 233;
     struct Entry {
