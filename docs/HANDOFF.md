@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1F1 applied, A1F2 validation started on 2f8049b
+2026-12-28 10:08 KST. Verified A1F1 (code 25b08de) installed SHA256 72AC76FB02FC287DA2EDF0DDA6F0AFBF46A40011DF260B00D2AE4EB0B94C0775. Responding app and guard 3956 and 8128. Backup .qa-data/loop-a1f1/applied/previous.exe matched A1E9. After measurements passed and restored. Idle/music CPU 0.0774/0.0553%, cycles 0.7947/1.1972% of one core, final private 168.46/184.71 MiB, 0/37.75 fps. Idle scans of pinned tray rose from 2 to 18. Idle CPU missed 0.05%. No overall performance claim. Navigation tested synthetically only.
+- A1F2 e64d2a6 started immediately. clip_image.rs reads 1/4/8-bit BI_RGB images and packs limited palettes when smaller. FeatureChecks.cpp adds a synthetic image. Updated README and four build identifiers. Rust 149 passed, 4 ignored. Session 52075 building and checking loc, rows and features in .qa-data/loop-a1f2. Check summaries and inspect checks/matrix/features-{95,100}/clipboard-palette.png before backup and installation. Start A1F3 directly, next maintenance A1F4. No push or publication.
+
+
 ## A1F1 maintenance verification in progress, base 7eb513b
 2026-12-28 09:40 KST. Code 25b08de. Rust dates.rs and RustFeatures.h handle month clamping, years and week/month ends. CalendarPanel.cpp/h keeps selection with the page, jumps to adjacent reminder dates and avoids a second paint for spillover cells. Holiday cache limited to three years. FeatureChecks.cpp/h adds synthetic navigation, cache checks and pictures. Updated native README, Build-Native, CMakeLists, Build-Package and windows-build workflow.
 - A1E9 before-idle and before-music passed and restored in .qa-data/loop-a1f1. CPU 0.0363/0.0753%, one-core cycles 0.6866/1.1645%, final private 170.86/199.03 MiB and 0/38.72 fps. Assistants led the idle profile. Calendar cache limits address browsing growth only. Idle memory remains open.
