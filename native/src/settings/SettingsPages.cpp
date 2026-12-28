@@ -779,7 +779,7 @@ Section Island(const Writer& w) {
                         L"Dex 스타일로 화면 위쪽에 시계·달력(왼쪽), 미디어·캡처·입력 언어·알림·빠른 설정(오른쪽)을 배치합니다. 다이나믹 아일랜드와 같은 두께의 위쪽 공간을 씁니다",
                         "TopStatusBar", false));
     rows.push_back(Pref(w, L"하단 독 + 보조 상단바", L"하단은 앱 전환에, 상단은 현재 앱·라이브 활동·위젯에 사용합니다", "CompanionTopBar", false));
-    rows.push_back(Pref(w, L"전체화면 활동 보드", L"전체화면 플레이어 옆에서 진행 중인 활동과 전원 상태를 봅니다", "FullscreenActivityHub", true));
+    rows.push_back(Pref(w, L"전체화면 활동 카드", L"전체화면 플레이어 뒤에 진행 중인 활동을 카드로 겹쳐 두고, 밀어서 넘겨 봅니다", "FullscreenActivityHub", true));
     rows.push_back(Pref(w, L"전체화면 검은 띠",
                         L"브라우저·동영상 플레이어가 전체화면일 때 위쪽 안전 영역을 검게 채우고, 포인터를 올리면 상태 표시줄을 보여 줍니다. 게임에는 적용하지 않습니다",
                         "FullscreenBand", true));

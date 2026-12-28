@@ -1225,16 +1225,26 @@ bool FullscreenMedia::CheckActivityHub(std::string& report){
     bool ok=true;auto expect=[&](bool value,const char* label){report+=(value?"PASS ":"FAIL ")+std::string(label)+"\n";ok=value&&ok;};
     FullscreenMedia f;f.surface=std::make_unique<Surface>(L"One TaskBar · 활동 보드 검증",false);
     f.surface->Place(100,85,920,520);f.hubEnabled=true;f.Probe(false);f.ProbeViewport(920,520);f.surface->Show();f.Paint();Settle(100);
-    expect(f.hubPageSize>=3&&f.hubRows.size()==5,"wide viewport shows a multi-row shelf of real activity types");
+    expect(std::abs((f.pillBounds.left + f.pillBounds.right) / 2 - 460) < 1, "open player stays in the middle without a side board");
     expect(SaveProbeWindow(f.surface->Handle(),DataFolder()+L"\\companion-fullscreen-wide.png"),"capture the wide full-player layout");
-    f.HubPress(820);expect(!f.hubSelected.empty(),"a row opens its local read-only detail without invoking a source");
-    f.HubPress(820);expect(f.hubSelected.empty(),"second press returns to all activities");f.HubPress(810);expect(f.hubOffset>0,"overflow accesses additional activities");
-    f.hubOffset=0;f.ProbeViewport(540,420);f.Paint();Settle(100);
-    expect(f.hubPageSize>=1&&f.hubPageSize<=2,"compact viewport switches to a bottom activity strip");
-    expect(SaveProbeWindow(f.surface->Handle(),DataFolder()+L"\\companion-fullscreen-compact.png"),"capture compact player and bottom strip");
     f.surface->OnMessage([&](UINT m, WPARAM w, LPARAM l, LRESULT& result) {
         return m == WM_TIMER && w == 92 && f.Message(m, w, l, result);
     });
+    {
+        // The open player is a card of the same stack: a swipe on its cover shows the timer in its place.
+        const float cx = 460, cy = f.pillBounds.top + 60;
+        f.PillInput(WM_LBUTTONDOWN, cx, cy);
+        f.PillInput(WM_MOUSEMOVE, cx - 120, cy);
+        Settle(40);
+        SaveProbeWindow(f.surface->Handle(), DataFolder() + L"\\stack-open-drag.png");
+        f.PillInput(WM_LBUTTONUP, cx - 120, cy);
+        Settle(380);
+        expect(f.pillKey == L"fixture:timer" && f.target == 1 && f.open > .99, "swipe on the open player shows the timer there");
+        expect(SaveProbeWindow(f.surface->Handle(), DataFolder() + L"\\stack-open-timer.png"), "capture the timer in the player's place");
+        f.TurnPill(-1);
+        Settle(380);
+        expect(f.pillKey.empty() && f.target == 1, "swiping back returns to the open player");
+    }
     f.Probe(true);
     f.ProbeViewport(800, 510);
     Settle(120);
@@ -1256,7 +1266,7 @@ bool FullscreenMedia::CheckActivityHub(std::string& report){
     Settle(350);
     expect(f.pillKey.empty() && !f.pillOpen, "reverse returns to media");
     f.Probe(false);
-    f.hubEnabled=false;f.Paint();expect(std::none_of(f.spots.begin(),f.spots.end(),[](const auto& s){return s.id>=810&&s.id<=825;}),"legacy fullscreen removes board controls");
+    f.hubEnabled=false;f.Paint();expect(f.pillBounds.right==0,"the setting turned off leaves the player alone");
     f.Close();return ok;
 }
 } // namespace otb

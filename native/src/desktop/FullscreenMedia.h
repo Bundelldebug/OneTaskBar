@@ -60,13 +60,8 @@ private:
     void Paint();
     void PrepareBackdrop(ID2D1DeviceContext* context);
     void RefreshHub();
-    void HubMotion();
-    void DrawHub(ID2D1DeviceContext* context,const D2D1_RECT_F& bounds,bool wide,float alpha);
-    bool HubPress(int id);
     std::vector<companion::Row> hubRows;
     bool hubEnabled = true, hubWatching = false;
-    size_t hubOffset = 0, hubPageSize = 1;
-    std::wstring hubSelected;
     std::vector<activity::Item> liveItems;
     std::wstring pillKey;
     D2D1_RECT_F pillBounds{};
@@ -75,11 +70,15 @@ private:
     ULONGLONG pillTime = 0;
     void TurnPill(int direction);
     bool PillInput(UINT message, float x, float y);
-    bool DrawStack(ID2D1DeviceContext* context, D2D1_RECT_F& pill, float progress);
+    // The cards behind the front one, and the front one itself when it is an activity. `big` is the open player's
+    // place; false leaves the front to the player, `pill` and `big` moved with the finger.
+    bool DrawStack(ID2D1DeviceContext* context, D2D1_RECT_F& pill, D2D1_RECT_F& big, float progress);
+    void DrawBackCards(ID2D1DeviceContext* context, const D2D1_RECT_F& front, float radius, float offset, float scale);
+    void DrawActivityFace(ID2D1DeviceContext* context, const companion::Row& row, const D2D1_RECT_F& box, float scale, float e, float alpha);
     void AnimatePill(bool expand, float shift);
     void StepPill();
     void PillPress(int id);
-    ULONGLONG hubSince = 0, hubRefreshed = 0;
+    ULONGLONG hubRefreshed = 0;
     void Aim(bool folded);
     // The player's wave and marquee run only while it is open.
     void Pace();
@@ -140,8 +139,6 @@ private:
         float& tall, float& zoom, D2D1_RECT_F& big, D2D1_RECT_F& pill);
     void FillBackdrop(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, D2D1_RECT_F& all);
     bool DrawSheetOutline(ID2D1DeviceContext*& context, auto& sheet, auto& outline);
-    void DrawSideArea(float& openProgress, ID2D1DeviceContext*& context, auto& ride, const bool& hub, const bool& side,
-        const float& rail);
     void DrawFoldedDate(float& openProgress, ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& ride, auto& time,
         std::wstring& date, bool& reference, float& foldedTop, float& size, float& line);
     void HandleOutputDevice();
@@ -150,8 +147,6 @@ private:
     bool HandleSeekRelease();
     bool HandleVisibleMessage(UINT& message, WPARAM& wParam);
     void PrepareMediaSurface();
-    void DrawHubTile(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, bool& side, float& a, float& t, auto& brush,
-        auto& ink, auto& label, const float& avail, const size_t& n);
     void PaintMediaScene(float& openProgress, bool& fluid, bool& arriving, ID2D1DeviceContext*& context, D2D1_COLOR_F& ink,
         auto& words);
     std::optional<bool> DispatchTileActions(UINT& message, WPARAM& wParam, float& x, float& y, float& px, float& py);

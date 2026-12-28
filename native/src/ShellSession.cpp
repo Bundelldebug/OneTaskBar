@@ -490,6 +490,7 @@ struct ShellSession {
             NowBar* bar = nowBar.get();
             owner->statusMoved = [bar] { bar->Follow(); };
             owner->mediaLeadPressed = [bar] { bar->Open(); };
+            nowBar->statusWide = [owner] { return owner->StatusWide(); };
             nowBar->freeSpan = [owner](float& left, float& right) {
                 if (!owner->AppsLeft() || owner->AppsRight() < 0 || owner->StatusLeft() < 0) return false;
                 left = owner->AppsRight();

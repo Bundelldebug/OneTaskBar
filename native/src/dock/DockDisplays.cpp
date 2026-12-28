@@ -162,6 +162,7 @@ void DockDisplays::ConnectDisplayBar(auto& entry, auto& dock, auto& bar) {
     bar->insideChanged = [dock](float width) { dock->SetMediaInside(width); };
     dock->statusMoved = [bar] { bar->Follow(); };
     dock->mediaLeadPressed = [bar] { bar->Open(); };
+    bar->statusWide = [dock] { return dock->StatusWide(); };
     bar->freeSpan = [dock](float& left, float& right) {
         if (!dock->AppsLeft() || dock->AppsRight() < 0 || dock->StatusLeft() < 0) return false;
         left = dock->AppsRight();

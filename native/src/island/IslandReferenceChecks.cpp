@@ -281,6 +281,15 @@ void Island::CheckCompactHost(auto& check, auto& fixture, auto& notifications, a
     PumpReference(120);
     SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-opening-200.png");
     PumpReference(500);
+    view.SetExpanded(false);
+    PumpReference(80);
+    check(L"Folding shape is still between card and pill", view.current.bottom > view.to.bottom + 5);
+    SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-folding-080.png");
+    PumpReference(100);
+    SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-folding-180.png");
+    PumpReference(700);
+    view.SetExpanded(true);
+    PumpReference(800);
     auto tap = [&](int id) {
         if (CheckItemBounds(view, id)) return true;
         return false;

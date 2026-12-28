@@ -261,7 +261,9 @@ private:
     float mediaDragWidth = 0;   // the media capsule's width when its drag began
     bool mediaDragOpen = true;  // it was open (not round) then — it keeps that shape until let go
     bool mediaDragging = false;
-    bool alwaysRound = false, headlineStyle = false;
+    bool alwaysRound = false, headlineStyle = false, cardRim = false;
+    // Where the answering light's track begins: beside the headline tile, not under it.
+    float LoadingLead() const { return headlineStyle ? 48.f : 16.f; }
     int openPrefer = 0;  // NowBarOpen: the one kept open among rounds — 0 the leftmost, 1 the screen's middle, 2 the rightmost
     bool mediaRound = false;
     bool mediaWas = false;  // the media capsule was in the row at the last layout

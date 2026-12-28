@@ -50,6 +50,7 @@ public:
     void Raise();
     // with the apps at the left, the free span between them and the status capsule (monitor DIPs); false otherwise.
     std::function<bool(float&, float&)> freeSpan;
+    std::function<float()> statusWide;  // the status capsule's width at the dock's size
     // the media gives its place to another item; a drag or the wheel asks
     // for the next (1) or previous (-1); the dots under the bar (how many, which).
     std::function<bool()> yielded;
@@ -242,6 +243,8 @@ private:
     bool reorderDrag = false;    // the held capsule is being moved to another place
     bool outlined = true;        // NowBarOutline
     float mediaWidth = 164;      // NowBarMediaWidth
+    bool widthChosen = false;    // it is in the settings
+    float HeadlineWidth() const;
     // the capsule leaving (it draws in and closes before the window goes).
     bool leavingMedia = false, leaveDone = false;
     double leaveTime = 0;

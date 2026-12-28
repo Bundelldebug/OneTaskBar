@@ -168,6 +168,7 @@ public:
     // 0 for none); StatusLeft is the status capsule's left edge in monitor DIPs, statusMoved fires when it moves.
     void SetMediaInside(float width);
     float StatusLeft() const { return statusDip; }
+    float StatusWide() const { return statusWidth; }
     // with the apps at the left, the media capsule sits in the free span between the
     // apps and the status capsule (monitor DIPs).
     bool AppsLeft() const { return appsLeft; }

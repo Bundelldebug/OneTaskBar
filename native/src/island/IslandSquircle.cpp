@@ -39,7 +39,7 @@ D2D1_COLOR_F Blend(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float k) {
 
 // The phone's outlines are soft: a corner that reaches half the height is a plain round end, as the Dynamic Island's
 // pill, and larger shapes turn on a gentle superellipse.
-constexpr double kSoft = 2.6, kTile = 2.65;
+constexpr double kSoft = headline::kCurve, kTile = headline::kCurve;
 
 Com<ID2D1Geometry> Outline(const D2D1_RECT_F& box, float radius) {
     float half = std::min(box.right - box.left, box.bottom - box.top) / 2;
@@ -148,17 +148,20 @@ void Island::ReadTone() {
     accent = palette.progress;
 }
 
+D2D1_COLOR_F Island::RimColour(Source source) const {
+    const auto* item = Activity(source);
+    return source == Source::Media ? rim : Rgb(item ? TileColour(item->kind) : 0x698AFF);
+}
+
 void Island::DrawCurrentSource(ID2D1DeviceContext*& context, auto& now, float& words, float& leaving, float& radius,
     D2D1_COLOR_F& face, auto& draw) {
     // The rim in the cover's colour and the slivers come after the words.
     float dress = now.kind == Kind::Compact ? Smooth((contentAge - .26) / .15) : 0;
     Fill(context, current, radius, face);
     if (auto edge = Outline(current, radius)) SoftEdge(context, edge.Get(), surface.Scale());
-    if (dress > 0 && !pressed) {
-        const auto* item = Activity(now.source);
-        const auto colour = now.source == Source::Media ? rim : Rgb(item ? TileColour(item->kind) : 0x698AFF);
-        headline::Rim(context, current, colour, dress);
-    }
+    // Coming back from a larger shape the rim is there from the start; only out of the bare pill does it wait.
+    const float lit = now.kind != Kind::Compact ? 0.f : before.kind == Kind::Idle ? dress : Smooth(contentAge / .08);
+    if (!pressed) headline::Rim(context, current, radius, RimColour(now.source), lit);
     if (dress > 0) {
         for (int side : {-1, 1}) {
             D2D1_RECT_F box;
@@ -231,6 +234,8 @@ void Island::RenderWholeSquircle(ID2D1DeviceContext*& context, auto& now, float&
     }
     Fill(context, old, radius, Rgb(0x000000));
     Fill(context, fresh, radius, Rgb(0x000000));
+    headline::Rim(context, old, std::min(radius, (old.right - old.left) / 2), RimColour(before.source), 1 - k);
+    headline::Rim(context, fresh, std::min(radius, (fresh.right - fresh.left) / 2), RimColour(now.source), std::min(1.f, k * 3));
     draw(before, from, leaving, old, radius);
     draw(now, to, Smooth((contentAge - .24) / .16), contentAge > .3 ? current : fresh, radius);
     spots.clear();
@@ -304,10 +309,16 @@ void Island::CompactWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, co
 }
 
 void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    const float middle = (box.top + box.bottom) / 2, high = box.bottom - box.top;
+    constexpr float kInset = 3;  // the tile from the rim
+    const float high = box.bottom - box.top;
     const auto wings = CompactWings(box);
     if (content.source == Source::Media) {
-        Art(context, Cover(context), D2D1::RectF(box.left + 3, box.top + 3, box.left + 45, box.bottom - 3), (high - 6) / 2);
+        const auto art = D2D1::RectF(box.left + kInset, box.top + kInset, box.left + 45, box.bottom - kInset);
+        if (auto shape = headline::Inner(art, kInset, high / 2)) {
+            context->PushLayer(D2D1::LayerParameters1(art, shape.Get()), nullptr);
+            Art(context, Cover(context), art, 0);
+            context->PopLayer();
+        }
         CompactWing(context, wings[1], [&] {
             Scroll(context, pillTitle, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, wings[1], White(), true);
         });
@@ -315,10 +326,9 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
     }
     const activity::Item* item = Activity(content.source);
     if (!item) return;
-    const float iconMiddle = box.left + high / 2;
-    D2D1_RECT_F tile = D2D1::RectF(iconMiddle - (high - 4) / 2, middle - (high - 4) / 2, iconMiddle + (high - 4) / 2, middle + (high - 4) / 2);
-    if (!item->notice) Tile(context, tile, (high - 4) / 2, Rgb(item->kind == activity::Kind::Timer ? 0x625DE0 : TileColour(item->kind)));
-    live_view::Icon(context, *item, tile);
+    const D2D1_RECT_F tile = D2D1::RectF(box.left + kInset, box.top + kInset, box.left + high - kInset, box.bottom - kInset);
+    const bool clock = item->kind == activity::Kind::Timer || item->kind == activity::Kind::Stopwatch;
+    headline::Icon(context, *item, tile, kInset, high / 2, Rgb(clock ? 0x625DE0 : item->notice ? item->accent : TileColour(item->kind)));
     draw::Label(context, activity::Text(*item), 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
                 D2D1::RectF(tile.right + 6, box.top, box.right - 9, box.bottom), item->running ? White() : White(.6f), false);
 }

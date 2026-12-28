@@ -1372,20 +1372,13 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
     const auto face=live_view::CompactPalette(item,pill_look::On(),ground);
     const bool clock=face.clock,pill=face.pill,copied=face.copied;
     if (headlineStyle) {
-        auto shape = Squircle(box, radius, 2.65);
+        auto shape = Squircle(box, radius, headline::kCurve);
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(D2D1::ColorF(0u), brush.Put());
         if (shape && brush) context->FillGeometry(shape.Get(), brush.Get());
-        headline::Rim(context, box, face.accent, 1);
+        if (!cardRim) headline::Rim(context, box, radius, face.accent, 1);
         const auto tile = D2D1::RectF(box.left + 4, box.top + 4, box.left + 40, box.top + 40);
-        auto icon = Squircle(tile, 18, 2.65);
-        if (icon && brush) {
-            brush->SetColor(face.accent);
-            context->FillGeometry(icon.Get(), brush.Get());
-            context->PushLayer(D2D1::LayerParameters1(tile, icon.Get()), nullptr);
-            live_view::Icon(context, item, tile);
-            context->PopLayer();
-        }
+        headline::Icon(context, item, tile, 4, radius, clock ? Rgb(0x625DE0) : face.accent);
         if (box.right - box.left > 62)
             draw::Label(context, live_view::CompactText(item), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
                         D2D1::RectF(box.left + 44, box.top, box.right - 8, box.bottom), D2D1::ColorF(1,1,1,1), false);
@@ -1547,7 +1540,14 @@ void ActivityChips::PaintExpandedChip(auto& local, auto& ground, auto& light, au
     D2D1_RECT_F box = local(now);
     join(box);
     DrawCardBackground(ground, context, item, expansion, box);
+    cardRim = headlineStyle;  // the rim is the card's until it is a chip again
     DrawChipTransition(local, drawChip, item, from, expansion);
+    cardRim = false;
+    if (headlineStyle && item.kind != activity::Kind::PrismOverride) {
+        const float high = std::min(box.bottom - box.top, box.right - box.left) / 2;
+        const float lit = folding ? std::clamp((1 - expansion) * 10, 0.f, 1.f) : 1 - std::clamp(expansion * 2.5f, 0.f, 1.f);
+        headline::Rim(context, box, std::min(high, 34.f), live_view::CompactPalette(item, pill_look::On(), ground).accent, lit);
+    }
     float alpha = std::clamp((expansion - (folding ? .4f : .35f)) / .5f, 0.f, 1.f);
     if (!folding) spots.push_back(Spot{box, kCard});
     // Fluid (not the media player, after its movement): a small orb comes out of the chip's symbol
@@ -1599,9 +1599,10 @@ void ActivityChips::MakeLifts() {
             lift->picture.Draw(0, {0, 0, std::max(size, wide), std::max(size, high)}, [&](ID2D1DeviceContext* context) { DrawDisc(context, at, items[i], scale, 0); });
             lift->picture.Window({x, y, x + std::max(size, wide), y + std::max(size, high)});
         } else {
-            const float track = std::max(1.f, box.w - 32), light = track * .34f;
+            const float lead = LoadingLead();
+            const float track = std::max(1.f, box.w - lead - 16), light = track * .34f;
             const auto accent = live_view::CompactPalette(items[i], pill_look::On(), Rgb(0x000000, .94f)).accent;
-            const D2D1_RECT_F bar = D2D1::RectF(left + 16 * scale, top + (box.h - 4) * scale, left + (16 + track) * scale, top + (box.h - 1.5f) * scale);
+            const D2D1_RECT_F bar = D2D1::RectF(left + lead * scale, top + (box.h - 4) * scale, left + (lead + track) * scale, top + (box.h - 1.5f) * scale);
             const RECT window{LONG(std::floor(bar.left)), LONG(std::floor(bar.top)), LONG(std::ceil(bar.right)), LONG(std::ceil(bar.bottom))};
             const int width = int(std::ceil(light * scale)) + 1, height = int(window.bottom - window.top);
             if (!lift->picture.Make(*surface, width, height)) continue;
@@ -1630,8 +1631,8 @@ bool ActivityChips::MoveLifts() {
             const float top = (box.y - host.y) * scale;
             lift->second->picture.Turn(0, DiscTurn(), left - std::floor(left) + box.w * scale / 2, top - std::floor(top) + box.h * scale / 2);
         } else {
-            const float start = left + 16 * scale;
-            lift->second->picture.Move(0, start - std::floor(start) + LoadingLight(std::max(1.f, box.w - 32)) * scale, 0);
+            const float start = left + LoadingLead() * scale;
+            lift->second->picture.Move(0, start - std::floor(start) + LoadingLight(std::max(1.f, box.w - LoadingLead() - 16)) * scale, 0);
         }
         lift->second->picture.Show(true);
     }

@@ -228,6 +228,7 @@ private:
     void Step_(int side);  // the activity before or after takes the pill
     void ReadTone();
     void RenderSquircle(ID2D1DeviceContext* context);
+    D2D1_COLOR_F RimColour(Source source) const;
     void RenderDeck(ID2D1DeviceContext* context);
     D2D1_RECT_F MainCardBox(const D2D1_RECT_F& shape) const;
     float CardHeight(Source source) const;

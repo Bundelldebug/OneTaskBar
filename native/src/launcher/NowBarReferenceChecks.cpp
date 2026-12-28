@@ -383,8 +383,20 @@ void NowBar::CheckHeadline(auto& check, auto& bar, const auto& cover, auto& capt
     PumpReference(1000);
     check(L"Headline opens the full player", bar.expanded && bar.current.h > 44 && capture(L"headline-expanded"));
     bar.SetExpanded(false);
-    PumpReference(1000);
+    PumpReference(80);
+    check(L"Headline rim is there while folding", bar.moving && bar.current.w > bar.Fit(false).w + 5 && capture(L"headline-folding-080"));
+    PumpReference(60);
+    capture(L"headline-folding-140");
+    PumpReference(900);
     check(L"Headline folds back", !bar.expanded && std::abs(bar.current.h - 44) < 1);
+    const float chosen = bar.Fit(false).w;
+    bar.widthChosen = false;
+    bar.statusWide = [] { return 297.f; };
+    check(L"Headline is as long as the status capsule", chosen == 164 && std::abs(bar.Fit(false).w - 297) < 1);
+    bar.Replace();
+    PumpReference(900);
+    capture(L"headline-long");
+    bar.statusWide = nullptr;
 }
 
 bool NowBar::CheckReference() {

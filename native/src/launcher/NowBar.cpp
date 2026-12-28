@@ -122,6 +122,12 @@ void NowBar::Replace() {
     if (shown && !expanded && !reorderDrag && !leavingMedia) Retarget(Fit(false), true);
 }
 
+// As long as the status capsule at the other end, or the width chosen in the settings when that is less.
+float NowBar::HeadlineWidth() const {
+    const float most = std::max(164.f, statusWide ? statusWide() : kStatusWidth);
+    return widthChosen ? std::min(mediaWidth, most) : most;
+}
+
 NowBar::Box NowBar::FitPopupCover(bool& open, MONITORINFO& info, float& scale, float& screenWidth, float& zoom) const {
     // inside the status capsule, 76 % high, 8 in from its left; the player opens above it.
     float insideAt = inside && insideLeft ? insideLeft() : -1;
@@ -139,7 +145,7 @@ NowBar::Box NowBar::FitPopupCover(bool& open, MONITORINFO& info, float& scale, f
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
     float gap = style::DockBottomLeft() ? live_layout::CentreRoom(screenWidth) : std::max(1.f, startX - 24);
     float taken = reserve ? reserve(gap, true) : 0.f;
-    float limit = std::max(1.f, std::min(mediaWidth, gap - taken));
+    float limit = std::max(1.f, std::min(headlineStyle ? HeadlineWidth() : mediaWidth, gap - taken));
     // Both styles keep the width chosen in the settings (NowBarMediaWidth): a short title no longer shrinks the capsule,
     // and a long one scrolls inside it. Only a lack of room makes it smaller.
     float compact = referenceStyle ? limit : limit < 84 ? std::min(kCompact, limit) : limit;
@@ -356,6 +362,7 @@ void NowBar::Refresh() {
     outlined = settings["NowBarOutline"].Bool(true);
     hoverOpen = settings["NowBarHoverOpen"].Bool(true);
     mediaWidth = float(std::clamp(settings["NowBarMediaWidth"].Number(164), 160.0, 360.0));
+    widthChosen = settings.Has("NowBarMediaWidth");
     RefreshSampleMedia(settings);
     bool wanted = enabled && media.active && !concealed && !(yielded && yielded());
     ResolveMediaBesideTray(settings, wanted);
@@ -917,15 +924,14 @@ void NowBar::DrawPageDots(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, ID2D1De
 void NowBar::DrawSideShape(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& miniKeys, ID2D1DeviceContext*& context) {
     if (headlineStyle && !inside) {
         const float h = std::min(44.f, shape.bottom - shape.top);
-        auto face = Squircle(shape, h / 2, 2.65);
+        auto face = Squircle(shape, h / 2, headline::kCurve);
         Com<ID2D1SolidColorBrush> black;
         context->CreateSolidColorBrush(D2D1::ColorF(0u), black.Put());
         if (face && black) context->FillGeometry(face.Get(), black.Get());
-        headline::Rim(context, shape, player.Tone(), 1);
         const float right = shape.left + std::min(h * 1.43f, (shape.right - shape.left) * .44f);
         const auto box = D2D1::RectF(shape.left + 4, shape.top + 4, right, shape.top + h - 4);
         if (right > box.left && h > 8) {
-            auto mask = Squircle(box, (h - 8) / 2, 2.65);
+            auto mask = headline::Inner(box, 4, h / 2);
             context->PushLayer(D2D1::LayerParameters1(box, mask.Get()), nullptr);
             if (player.Cover()) draw::Cover(context, player.Cover(), box, 0);
             else glyphs::Draw(context, "music", light, D2D1::Point2F((box.left + right) / 2, shape.top + h / 2), 18);
@@ -971,7 +977,7 @@ void NowBar::ApplyShapeClip(const float& swapEase, const float& compactBlur, con
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, corner, corner), bodyClip.Put());
         clipBounds = shape;
     }
-    auto outline = headlineStyle && !inside && playerFade < 1 ? Squircle(shape, corner, 2.65) : Com<ID2D1PathGeometry>{};
+    auto outline = headlineStyle && !inside && playerFade < 1 ? Squircle(shape, corner, headline::kCurve) : Com<ID2D1PathGeometry>{};
     ID2D1Geometry* mask = bodyClip.Get();
     if (outline) mask = outline.Get();
     context->PushLayer(D2D1::LayerParameters1(shape, mask), nullptr);
@@ -1002,6 +1008,11 @@ void NowBar::ApplyShapeClip(const float& swapEase, const float& compactBlur, con
         player.SetRippleOrigin(D2D1::Point2F(-1, -1));  // the card's wave from its left middle
         blur_in::Draw(context, card, playerBlur, [&](ID2D1DeviceContext* context) { player.Draw(context, card, kRadius, media, device, scale, hooks); });
         context->PopLayer();
+    }
+    if (headlineStyle && !inside) {
+        // Folding, the rim runs with the shape from its first frame instead of coming with the words.
+        const float back = expanded ? 0.f : float(Smooth((FrameClock::Paced() - fadeAt) * style::Pace() / .07));
+        headline::Rim(context, shape, corner, player.Tone(), std::max(compactFade, back));
     }
     context->PopLayer();
 }

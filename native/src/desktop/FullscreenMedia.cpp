@@ -183,7 +183,6 @@ void FullscreenMedia::Close() {
     depart = -1;
     since = kArrive;
     KillTimer(surface->Handle(), kClockTimer);
-    KillTimer(surface->Handle(), 91);
     if(hubWatching){activity::Unwatch(surface->Handle());hubWatching=false;}
     KillTimer(surface->Handle(), 92);
     pillKey.clear();
@@ -191,7 +190,7 @@ void FullscreenMedia::Close() {
     pillBounds = {};
     pillOpen = pillHeld = false;
     pillFrom = pillExpand = pillShift = 0;
-    hubRows.clear();hubOffset=0;hubSelected.clear();
+    hubRows.clear();
     if (GetCapture() == surface->Handle()) ReleaseCapture();
     player.Stop(surface->Handle());
     seeking = false;
@@ -233,7 +232,7 @@ void FullscreenMedia::ProbeViewport(float wide, float tall) {
 }
 
 void FullscreenMedia::Pace() {
-    if (surface) player.Update(surface->Handle(), target > .5, media);
+    if (surface) player.Update(surface->Handle(), target > .5 && pillKey.empty(), media);
 }
 
 void FullscreenMedia::ProbeEditing() { tiles.ProbeEdit(); }
@@ -540,16 +539,6 @@ bool FullscreenMedia::DrawSheetOutline(ID2D1DeviceContext*& context, auto& sheet
     return false;
 }
 
-void FullscreenMedia::DrawSideArea(float& openProgress, ID2D1DeviceContext*& context, auto& ride, const bool& hub, const bool& side,
-    const float& rail) {
-    if(hub && openProgress>.70f) ride(.3,[&]{
-        const float a=Smooth(.70,1,openProgress);
-        const auto area=side ? D2D1::RectF(width-rail, std::max(90.f,(height-310.f)*.50f), width-22, std::min(height-24,std::max(90.f,(height-310.f)*.50f)+310.f))
-                             : D2D1::RectF(16,height-96,width-16,height-10);
-        DrawHub(context,area,side,a);
-    });
-}
-
 void FullscreenMedia::DrawFoldedDate(float& openProgress, ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& ride, auto& time,
     std::wstring& date, bool& reference, float& foldedTop, float& size, float& line) {
     float day = foldedTop + (18 + 32 * clockScale * 1.15f + 6 - foldedTop) * openProgress;
@@ -584,23 +573,21 @@ void FullscreenMedia::PaintMediaScene(float& openProgress, bool& fluid, bool& ar
     float top = reference ? line + size * 1.3f + height * .08f : std::max(82.f, 18 + 32 * clockScale * 1.15f + 32);
     bool poster = media.cover.Get() != nullptr;
     float tall = poster ? kPlayerCover + kPlayerExtra : kPlayerPlain;
-    const bool hub=hubEnabled && width>=280 && height>=345;
-    const bool side=hub && width>=860 && height>=460;
-    const float rail=side?std::clamp(width*.27f,240.f,336.f):0.f, footer=hub&&!side?92.f:0.f;
-    const float playerWidth=width-rail, bottomSpace=height-24-float(footer*openProgress);
-    float zoom = std::max(.30f, std::min({kPlayerZoom, (playerWidth - 48) / kPlayerWidth, (bottomSpace - top) / tall}));
+    if (hubEnabled && !hubRows.empty()) top += 24;  // the edges of the cards behind the player
+    const float bottomSpace = height - 24;
+    float zoom = std::max(.30f, std::min({kPlayerZoom, (width - 48) / kPlayerWidth, (bottomSpace - top) / tall}));
     float bigTop = top + std::max(0.f, (bottomSpace - top - tall * zoom) / 2);
-    D2D1_RECT_F big = D2D1::RectF((playerWidth - kPlayerWidth * zoom) / 2, bigTop, (playerWidth + kPlayerWidth * zoom) / 2, bigTop + tall * zoom);
-    playerAt = D2D1::Point2F(big.left, big.top);
+    D2D1_RECT_F big = D2D1::RectF((width - kPlayerWidth * zoom) / 2, bigTop, (width + kPlayerWidth * zoom) / 2, bigTop + tall * zoom);
     playerZoom = zoom;
     float pillWide = std::min(kPillWidth, width - 48);
     D2D1_RECT_F pill = D2D1::RectF((width - pillWide) / 2, height - kPillHeight - 24, (width + pillWide) / 2, height - 24);
     float clockBottom = foldedTop + 28 + 64 * clockScale * 1.3f;
     tiles.Draw(context, width, clockBottom + 6, pill.top - clockBottom - 20, 1 - openProgress,
                TileScheme::Tinted(wallpaper.average), now, media);
-    if (!DrawStack(context, pill, openProgress))
+    const bool activityFront = DrawStack(context, pill, big, openProgress);
+    playerAt = D2D1::Point2F(big.left, big.top);
+    if (!activityFront)
         DrawZoomPill(openProgress, fluid, context, words, ride, poster, tall, zoom, big, pill);
-    DrawSideArea(openProgress, context, ride, hub, side, rail);
 }
 
 void FullscreenMedia::Paint() {
@@ -637,7 +624,6 @@ int FullscreenMedia::Hit(float x, float y) const {
 
 void FullscreenMedia::Press(int id) {
     if (id >= 920 && id < 960) return PillPress(id);
-    if(HubPress(id)) return;
     switch (id) {
     case kClose:
         Leave();
@@ -717,7 +703,6 @@ bool FullscreenMedia::HandleVisibleMessage(UINT& message, WPARAM& wParam) {
     if(message==activity::kChangedMessage || (message==WM_POWERBROADCAST && wParam==PBT_APMPOWERSTATUSCHANGE)){
         if(Visible() && hubEnabled && !probe){RefreshHub();Paint();} return true;
     }
-    if(message==WM_TIMER && wParam==91){if(!Visible() || GetTickCount64()-hubSince>=180)KillTimer(surface->Handle(),91);if(Visible())Paint();return true;}
     if (depart >= 0 && ((message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || message == WM_KEYDOWN)) return true;
     if (message == WM_KEYDOWN && wParam == VK_ESCAPE) {
         if (pillOpen) AnimatePill(false, 0);
@@ -751,7 +736,7 @@ std::optional<bool> FullscreenMedia::DispatchTileActions(UINT& message, WPARAM& 
         if (Visible()) Paint();
         return true;
     case WM_LBUTTONDOWN:
-        if (open > .9 && media.active && player.Down(px, py, media)) {
+        if (open > .9 && media.active && pillKey.empty() && player.Down(px, py, media)) {
             return HandleSeekRelease();
         }
         down = Hit(x, y);
@@ -806,7 +791,7 @@ std::optional<bool> FullscreenMedia::DispatchMediaKeys(UINT& message, WPARAM& wP
         return true;
     case WM_TIMER:
         if (wParam == player.Timer()) {
-            if (player.Tick(surface->Handle(), Visible() && target > .5, media) && !FrameClock::Instance().Running(this) &&
+            if (player.Tick(surface->Handle(), Visible() && target > .5 && pillKey.empty(), media) && !FrameClock::Instance().Running(this) &&
                 !FrameClock::Instance().Running(&since))
                 Paint();
             return true;

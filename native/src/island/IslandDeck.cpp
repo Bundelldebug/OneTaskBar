@@ -1,4 +1,5 @@
 #include "ui/NowPlayerLayout.h"
+#include "ui/Headline.h"
 #include "island/Island.h"
 
 #include <algorithm>
@@ -192,6 +193,9 @@ void Island::RenderDeck(ID2D1DeviceContext* context) {
         SquircleCompact(context, pill);
         context->PopLayer();
         content = kept;
+        // The rim stays on the shape's edge all the way down (and leaves early on the way up).
+        const float lit = opening ? 1 - Fade(progress, .02f, .4f) : Fade(float(contentAge), 0, .07f);
+        headline::Rim(context, front, std::min(24.f, (front.bottom - front.top) / 2), RimColour(opening ? before.source : content.source), lit);
     }
 }
 }  // namespace otb
