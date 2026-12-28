@@ -2,7 +2,11 @@
 
 ## Native 10.0.1 A1A2 development, 2026-12-28
 
-Code 9470dfe (built just before the commit), SHA256 F8ACA7750CCA2C710F2E66E79286F8A6F0443B54D9F40499F9EFFA926CF249E4. Private reports in `.qa-data/a1a2/`.
+Corrections, code 8f91c72, SHA256 9CB866AD2B52C115DC5DB17A4CD000BB1005D239F37BBBCC2FC0CC9EE8E747A1:
+- `final2`: 19 areas, 34 runs on A65B0F7E, 33 passed. `nowbar-reference-100` failed on its new line about folding: it asked for a height the faster Fluid motion had already passed. Only that check was changed; on 9CB866AD `nowbar-reference` and `island-reference` pass in 95 and 100 (`h2-*`).
+- `h2-companion`: the open player's swipe there and back passed; the one known failing line is as described below. `h2-chips` looked at: it places the chips without the real dock and shows them over the longer capsule. On the installed app the two stand beside each other and the capsule is as long as the status capsule (screen picture).
+
+First build, code 9470dfe (built just before the commit), SHA256 F8ACA7750CCA2C710F2E66E79286F8A6F0443B54D9F40499F9EFFA926CF249E4. Private reports in `.qa-data/a1a2/`.
 - Rust 154 passed, 4 ignored. `final`: 25 areas, 45 runs, 0 failed (UI 95 and 100 for those with windows). Not run: the other areas, the three sessions, CPU and memory.
 - `companion3` (1A153CF5, before the last headline and timer changes): fullscreen stack swipe, growth and return passed; one line failed, "real owned full-monitor client and frame are recognized". It fails the same way on the installed A1A1 4D84CD0E (`companion-a1a1`): the check uses a window of its own process, which the app ignores.
 - Codex's first build 74F0CE50 passed 16 runs, but its `headline-bottom.png` showed no bar: the check had hidden it. It now shows the bar and reads its black face.

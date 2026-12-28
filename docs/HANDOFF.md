@@ -1,5 +1,13 @@
 # Shared handoff
 
+## 10.0.1 A1A2, owner's corrections installed, 2026-12-28 (local only)
+Code 8f91c72, SHA256 9CB866AD2B52C115DC5DB17A4CD000BB1005D239F37BBBCC2FC0CC9EE8E747A1, installed (`.qa-data/a1a2/applied2`). Not pushed or published. No task pending. It replaces the build in the next section; what that section leaves unchecked still is.
+- Headline rim: there from the first frame of folding, in the island, the bottom bar and the chips.
+- Headline tiles: the corners of icons and covers run parallel to the rim (`headline::Inner`), also for clocks and app pictures, which had corners of their own.
+- Fullscreen: the side board of live activities is gone (owner: the capsule he means includes the open player). The open player is a card of the stack now, and a swipe on it shows the next activity in its place. With activities running it stands on a card in the cover's tone.
+- Headline bottom bar: as long as the status capsule at the right, or `NowBarMediaWidth` when that is set and less. Shorter only for lack of room.
+- Checks in [VALIDATION.md](../VALIDATION.md). Not tried for real: a swipe on the fullscreen screen with a mouse or finger, a real activity's card in the player's place (the check has made-up rows).
+
 ## 10.0.1 A1A2 finished and installed, 2026-12-28 (local only)
 Claude Code took over after Codex stopped at its limit. Code 9470dfe on f0a9085, SHA256 F8ACA7750CCA2C710F2E66E79286F8A6F0443B54D9F40499F9EFFA926CF249E4, installed (`.qa-data/a1a2/applied`, A1A1 kept as previous.exe). Not pushed or published. No task pending, no loop.
 - Owner's request: Samsung Headline redesign, fullscreen activity stack and widget placement, dragging from Start and Apps to the dock, a picture at the pointer while dragging a file. All four are in. Where to look: last row of [DEBUGGING.md](DEBUGGING.md).
