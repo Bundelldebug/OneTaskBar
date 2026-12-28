@@ -78,6 +78,7 @@ void FeatureChecks::Answers(auto& check, auto& capture) {
     const std::pair<const wchar_t*, const wchar_t*> asked[] = {
         {L"", L"search-empty"}, {L"30평", L"search-unit"}, {L"도쿄 시간", L"search-city"}, {L"100일 후", L"search-date"}, {L"#1F7558", L"search-colour"},
         {L"qr https://example.com", L"search-qr"}, {L"비밀번호 20", L"search-password"}, {L"잠금", L"search-pc"}, {L"할 일 내일 우유 사기", L"search-reminder"},
+        {L"치과 내일 오후 3시 반", L"search-mid-date"}, {L"다음 주 일요일 정오 산책", L"search-next-week"},
         {L"30분 뒤 종료", L"search-power"}, {L"유튜브 고양이", L"search-web"}, {L"뽑기 치킨, 피자, 족발", L"search-chance"}, {L"창 배치 복원", L"search-layout-none"},
         {L"100달러", L"search-money"}, {L"글자 추출", L"search-pick"}};
     for (const auto& [text, name] : asked) {

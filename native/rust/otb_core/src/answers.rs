@@ -441,14 +441,51 @@ fn reminder(query: &str, today: Day) -> Option<Answer> {
 }
 
 /// A time of day somewhere in the text: "오후 3시", "15:30", "3pm", "午後3時".
-fn has_time(text: &str) -> bool {
-    text.split_whitespace().any(|word| {
-        let digits = word.trim_start_matches(|c: char| !c.is_ascii_digit());
-        let number: String = digits.chars().take_while(char::is_ascii_digit).collect();
-        let (hour, rest) = (number.parse::<u32>().unwrap_or(99), &digits[number.len()..]);
-        let clock = rest.strip_prefix(':').is_some_and(|m| m.len() >= 2 && m.as_bytes()[..2].iter().all(u8::is_ascii_digit) && !m[2..].starts_with(|c: char| c.is_ascii_digit()));
-        hour <= 24 && !number.is_empty() && (clock || ["시", "時", "点", "am", "pm"].iter().any(|unit| rest.starts_with(unit)) && !rest.starts_with("시간") && !rest.starts_with("時間"))
-    })
+fn clock_word(word: &str, before: &str, after: &str) -> bool {
+    let word = word.strip_suffix(['에', 'に']).unwrap_or(word);
+    if matches!(word, "정오" | "자정" | "noon" | "midnight" | "正午" | "午夜") {
+        return true;
+    }
+    let markers = ["오전", "오후", "午前", "午後", "上午", "下午"];
+    let body = markers.iter().find_map(|m| word.strip_prefix(m)).unwrap_or(word);
+    let split = body.bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=2).contains(&split) {
+        return false;
+    }
+    let hour = body[..split].parse::<u32>().unwrap_or(99);
+    let tail = &body[split..];
+    let am_pm = |s: &str| matches!(s, "am" | "pm" | "a.m." | "p.m.");
+    let minutes = |s: &str| {
+        (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().is_ok_and(|n| n < 60)
+    };
+    let suffix = if let Some(rest) = tail.strip_prefix(':') {
+        if !rest.get(..2).is_some_and(minutes) {
+            return false;
+        }
+        &rest[2..]
+    } else if let Some(rest) = tail.strip_prefix(['시', '時', '点', '點']) {
+        if !matches!(rest, "" | "반" | "半") && !rest.strip_suffix(['분', '分']).is_some_and(minutes) {
+            return false;
+        }
+        if let Some(m) = after.strip_suffix(['분', '分']) {
+            if m.starts_with(|c: char| c.is_ascii_digit()) && !minutes(m) {
+                return false;
+            }
+        }
+        ""
+    } else if am_pm(tail) || (tail.is_empty() && am_pm(after)) {
+        tail
+    } else {
+        return false;
+    };
+    if !suffix.is_empty() && !am_pm(suffix) {
+        return false;
+    }
+    if am_pm(suffix) || am_pm(after) || body != word || markers.contains(&before) {
+        (1..=12).contains(&hour)
+    } else {
+        hour < 24
+    }
 }
 
 /// "내일 오후 3시 치과", "금요일 10시 회의", "12월 28일 7시 저녁 약속", "tomorrow 3pm dentist": a day, a time and something to
@@ -462,12 +499,25 @@ fn noted(query: &str, today: Day) -> Option<Answer> {
         ["금요일", "friday", "金曜日", "星期五"], ["토요일", "saturday", "土曜日", "星期六"],
     ];
     let words: Vec<&str> = tidy(query).split_whitespace().collect();
-    // The day first or last, in one word or in two ("12월 28일").
-    let named = |part: &[&str]| -> Option<Day> {
-        let text = lower(&part.join(" "));
+    if words.len() < 3 {
+        return None;
+    }
+    let folded: Vec<_> = words.iter().map(|w| lower(w)).collect();
+    let clock = folded.iter().enumerate().position(|(i, word)| {
+        let before = if i == 0 { "" } else { folded[i - 1].as_str() };
+        clock_word(word, before, folded.get(i + 1).map_or("", String::as_str))
+    })?;
+    // Longest date first, including dates within the title.
+    let named = |part: &[String]| -> Option<Day> {
+        let text = part.join(" ");
         let text = text.strip_prefix("on ").unwrap_or(&text);
         if let Some((_, after)) = DAYS.iter().find(|(word, _)| *word == text) {
             return Some(today.after(*after));
+        }
+        if let Some(name) = text.strip_prefix("다음 주 ").or_else(|| text.strip_prefix("다음주 ")) {
+            let at = WEEK.iter().position(|names| names.contains(&name))?;
+            let monday = (today.weekday() + 6) % 7;
+            return Some(today.after(7 - monday as i64 + ((at + 6) % 7) as i64));
         }
         if let Some(at) = WEEK.iter().position(|names| names.contains(&text)) {
             // Today's own name means the one a week from now.
@@ -476,15 +526,32 @@ fn noted(query: &str, today: Day) -> Option<Answer> {
         }
         dates::date_named(text, today).filter(|day| day.number() >= today.number())
     };
-    let (day, rest) = [2usize, 1].iter().filter(|n| words.len() > **n + 1).find_map(|n| {
-        named(&words[..*n]).map(|day| (day, &words[*n..])).or_else(|| named(&words[words.len() - n..]).map(|day| (day, &words[..words.len() - n])))
+    let (start, end, day) = (1..=3.min(words.len() - 1)).rev().find_map(|len| {
+        (0..=words.len() - len).find_map(|start| {
+            let end = start + len;
+            if (start..end).contains(&clock) {
+                return None;
+            }
+            named(&folded[start..end]).map(|day| (start, end, day))
+        })
     })?;
-    let title = rest.join(" ");
-    // A time alone is no plan.
-    let left = rest.iter().filter(|word| !has_time(word) && !["오전", "오후", "am", "pm", "at", "반", "午前", "午後", "上午", "下午"].contains(&lower(word).as_str()) && !word.ends_with('분')).count();
-    if !has_time(&lower(&title)) || left == 0 {
+    let mut rest = Vec::new();
+    let mut subject = false;
+    for (i, &word) in words.iter().enumerate() {
+        if (start..end).contains(&i) {
+            continue;
+        }
+        rest.push(word);
+        let lower = folded[i].as_str();
+        let minute = lower.strip_suffix(['분', '分']).is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
+        if i != clock && !minute && !matches!(lower, "오전" | "오후" | "am" | "pm" | "a.m." | "p.m." | "at" | "반" | "午前" | "午後" | "上午" | "下午") {
+            subject = true;
+        }
+    }
+    if !subject {
         return None;
     }
+    let title = rest.join(" ");
     let due = day.iso();
     Some(Answer { kind: Kind::Reminder, words: format!("{title} · {}", &due[5..]), copy: title, due, ..Default::default() })
 }
@@ -884,13 +951,21 @@ mod tests {
             ("월요일 10시 Team 회의", "10시 Team 회의", "2026-12-28"),
             ("금요일 10시 회의", "10시 회의", "2027-01-01"),
             ("12월 28일 7시 저녁 약속", "7시 저녁 약속", "2026-12-28"),
+            ("Dentist tomorrow 3 pm", "Dentist 3 pm", "2026-12-26"),
+            ("치과 내일 오후 3시 반", "치과 오후 3시 반", "2026-12-26"),
+            ("다음 주 일요일 정오 산책", "정오 산책", "2027-01-03"),
+            ("내일 3시에 전화", "3시에 전화", "2026-12-26"),
+            ("내일 자정 백업", "자정 백업", "2026-12-26"),
+            ("회의 2027년 1월 2일 오후3시20분", "회의 오후3시20분", "2027-01-02"),
+            ("Lunch on Monday at noon", "Lunch at noon", "2026-12-28"),
             ("Dentist 3pm tomorrow", "Dentist 3pm", "2026-12-26"),
             ("tomorrow 15:30 call Kim", "15:30 call Kim", "2026-12-26"),
         ] {
             let made = ask(asked);
             assert_eq!((made.kind, made.copy.as_str(), made.due.as_str()), (Kind::Reminder, title, due), "{asked}");
         }
-        for other in ["내일 치과", "내일 오후 3시", "오늘 날씨", "3시 회의", "내일 3시간 공부", "tomorrow 3pm", "today", "내일 11:234 a"] {
+        for other in ["내일 치과", "내일 오후 3시", "오늘 날씨", "3시 회의", "내일 3시간 공부", "tomorrow 3pm", "today", "내일 11:234 a",
+            "내일 오후 13시 회의", "내일 10시 77분 회의", "tomorrow 3 pm", "tomorrow 3:65 meeting", "today 15pm lunch", "내일 정오", "다음 주 일요일 정오"] {
             assert_ne!(ask(other).kind, Kind::Reminder, "{other}");
         }
     }

@@ -1,5 +1,8 @@
 # One TaskBar Native (C++ rewrite)
 
+Search can suggest a dated reminder for “Dentist tomorrow 3 pm”, “치과 내일 오후 3시 반” or
+“다음 주 일요일 정오 산책”. The due date is a day. The time remains in the title and does not set an alarm.
+
 Calendar navigation in A1F1 keeps the selection with the month, clamping to its last day.
 Page Up/Down moves a month and Ctrl+Page Up/Down moves a year. Ctrl+Home/End selects the first or last
 day of the month. Shift+Home/End selects Sunday or Saturday. Home still returns to today.
