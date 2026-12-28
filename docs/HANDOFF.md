@@ -1,5 +1,11 @@
 # Shared handoff
 
+## STOPPED at A1F5 by owner request, 2026-12-28 14:19 KST
+No further releases or scheduled work. The heartbeat was deleted after verified installation. Do not restart without a new owner request. No push or publication.
+- A1F5 code 282b228, installation from 175045d, SHA256 8F33D95BB40E7F042E09CDE1626CFD418EE1669878BDFFD660E54AA3116C0C30. A1F4 backup .qa-data/loop-a1f5/applied/previous.exe verified. App and guard 34192 and 42832 responded. Rust 153 passed, 4 ignored. Targeted checks 6/6 passed including features and pinned-tray in UI 95 and 100. Inspected shot-styles.png and shot-styles-rotated.png in both. Synthetic input only. Full suite and repeat profiles were on A1F4.
+- Delivered Korean offline gallery .qa-data/version-report/OneTaskBar-A1D5-A1F5.html and companion ZIP with Markdown and 30 original PNGs across 19 versions. Every selected probe passed and matched its version's installed SHA256. Reports remain local. Historical results and limitations below.
+
+
 ## A1F4 applied, final A1F5 verification on 94120fe, STOP after A1F5
 2026-12-28 14:13 KST. A1F4 dc4cda1 applied SHA256 BB18D96C147B5283B8073B4D2392EBE56E6AAEA7C47FF79C8A1BBF9F4D7DE26E. Backup under .qa-data/loop-a1f4/applied matched A1F3. App and guard 3404 and 34732 responding. 111/111 isolated checks and Recovery, Panels, Runtime passed and restored.
 - A1F4 after-idle/music CPU 0.2447/0.1218%, 4.4652/1.8922% one-core cycles, private 172.52/194.71 MiB, 2.33/37.74 fps. The first idle run had unexpected animation and increased CPU, cause unknown. Paired idle rechecks A1F3 and A1F4 yielded 0.0752/0.0552%, cycles 1.2834/1.1934%, 169.5/168.9 MiB, 0 fps for both. All restored. Tray reads 13/16. No sustained CPU improvement established.
