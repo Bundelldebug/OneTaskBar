@@ -73,9 +73,13 @@ std::wstring Save(const std::wstring& id, const std::vector<App>& apps) {
     return made;
 }
 
-std::wstring AddShortcut(const std::wstring& id, const Pin& pin) {
-    if (PlaceOf(pin) != Place::None) return {};
-    const std::wstring row = pin.name + kField + pin.appId + kField + pin.target + kField + pin.executable + kField;
+std::wstring AddShortcut(const std::wstring& id, const Pin& pin, const Pin* second) {
+    const auto encode = [](const Pin& p) {
+        return p.name + kField + p.appId + kField + p.target + kField + p.executable + kField;
+    };
+    if (PlaceOf(pin) != Place::None || (second && PlaceOf(*second) != Place::None)) return {};
+    auto row = encode(pin);
+    if (second) row += L'\0' + encode(*second);
     const auto file = File();
     auto made = rust::Take(otb_folder_add_app(file.data(), file.size(), id.data(), id.size(), row.data(), row.size(), rust::Lang()));
     if (!made.empty()) kept.erase(made);

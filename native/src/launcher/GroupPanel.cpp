@@ -63,7 +63,7 @@ D2D1_POINT_2F GroupPanel::Position(float w, float h, float, float, const D2D1_RE
     const float left = std::clamp(x - w / 2, work.left, std::max(work.left, work.right - w)), top = std::clamp(y - h / 2, work.top, std::max(work.top, work.bottom - h));
     if (style::dockEdge == 0) return D2D1::Point2F(work.left, top);
     if (style::dockEdge == 2) return D2D1::Point2F(work.right - w, top);
-    return D2D1::Point2F(left, work.bottom - h);
+    return D2D1::Point2F(left, style::dockEdge == 1 ? work.top : work.bottom - h);
 }
 
 void GroupPanel::DrawApp(ID2D1DeviceContext* context, size_t index, float top) {

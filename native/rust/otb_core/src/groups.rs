@@ -79,7 +79,7 @@ fn save(path: &Path, id: &str, apps: Vec<App>, places: &[Place], lang: i32) -> O
 
 // Folder shortcuts are independent of a workspace's window layout.
 // Never replace a group, a malformed file or an existing folder's entries.
-fn add_shortcut(path: &Path, id: &str, app: App, lang: i32) -> Option<String> {
+fn add_shortcuts(path: &Path, id: &str, apps: &[App], lang: i32) -> Option<String> {
     let mut all: Map<String, Value> = match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes).ok()?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Map::new(),
@@ -98,22 +98,27 @@ fn add_shortcut(path: &Path, id: &str, app: App, lang: i32) -> Option<String> {
         id.to_owned()
     };
     let folder = all.get_mut(&key)?;
-    let previous = apps_of(folder);
-    let same = |a: &App| {
-        if !app[1].is_empty() && !a[1].is_empty() {
-            return a[1].eq_ignore_ascii_case(&app[1]);
-        }
-        let target = |a: &App| if a[2].is_empty() { 3 } else { 2 };
-        a[target(a)].eq_ignore_ascii_case(&app[target(&app)])
-    };
-    if previous.iter().any(same) {
-        return Some(key);
-    }
-    let list = folder.get_mut("apps")?.as_array_mut()?;
-    if list.len() >= MOST_APPS {
+    // Validate both sides of a drop before writing the folder once.
+    if apps.is_empty() || apps.len() > 2 || (!id.is_empty() && apps.len() > 1) {
         return None;
     }
-    list.push(json!({"name":app[0],"appId":app[1],"target":app[2],"executable":app[3],"program":app[4]}));
+    for app in apps {
+        let same = |a: &App| {
+            if !app[1].is_empty() && !a[1].is_empty() {
+                return a[1].eq_ignore_ascii_case(&app[1]);
+            }
+            let target = |a: &App| if a[2].is_empty() { 3 } else { 2 };
+            a[target(a)].eq_ignore_ascii_case(&app[target(app)])
+        };
+        if apps_of(folder).iter().any(same) {
+            return None;
+        }
+        let list = folder.get_mut("apps")?.as_array_mut()?;
+        if list.len() >= MOST_APPS {
+            return None;
+        }
+        list.push(json!({"name":app[0],"appId":app[1],"target":app[2],"executable":app[3],"program":app[4]}));
+    }
     write(path, all).then_some(key)
 }
 
@@ -122,11 +127,11 @@ fn add_shortcut(path: &Path, id: &str, app: App, lang: i32) -> Option<String> {
 #[no_mangle]
 pub unsafe extern "C" fn otb_folder_add_app(path: *const u16, path_len: usize, id: *const u16, id_len: usize, row: *const u16, row_len: usize, lang: i32) -> OtbText {
     let text = string(row, row_len);
-    if text.matches(FIELD).count() != 4 || text.contains('\0') {
+    let apps = apps_from(&text);
+    if text.split('\0').count() != apps.len() || text.split('\0').any(|row| row.matches(FIELD).count() != 4) {
         return OtbText::EMPTY;
     }
-    let Some(app) = apps_from(&text).pop() else { return OtbText::EMPTY };
-    add_shortcut(Path::new(&string(path, path_len)), &string(id, id_len), app, lang).unwrap_or_default().into()
+    add_shortcuts(Path::new(&string(path, path_len)), &string(id, id_len), &apps, lang).unwrap_or_default().into()
 }
 
 /// A window that moved itself after it was put (many do once they have started) is put once more.
@@ -304,9 +309,12 @@ mod tests {
         let path = std::env::temp_dir().join(format!("otb-app-folders-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let app = |name: &str| apps_from(&row(name, name)).pop().unwrap();
+        let add_shortcut = |p: &Path, id: &str, a: App, lang| add_shortcuts(p, id, &[a], lang);
+        assert!(add_shortcuts(&path, "", &[app("a.exe"), app("A.exe")], 0).is_none());
+        assert!(!path.exists());
         let id = add_shortcut(&path, "", app("a.exe"), 0).unwrap();
         assert!(change(&path, &id, 0, 0, "공부"));
-        assert!(add_shortcut(&path, &id, app("A.exe"), 0).is_some());
+        assert!(add_shortcut(&path, &id, app("A.exe"), 0).is_none());
         assert!(add_shortcut(&path, &id, app("b.exe"), 0).is_some());
         assert!(add_shortcut(&path, "g1", app("c.exe"), 0).is_none());
         let all = load(&path);
@@ -316,6 +324,12 @@ mod tests {
         assert_eq!(apps_of(&load(&path)[&id]), [app("b.exe")]);
         assert!(change(&path, &id, 1, 0, ""));
         assert!(load(&path).is_empty());
+        let pair = add_shortcuts(&path, "", &[app("a.exe"), app("b.exe")], 0).unwrap();
+        for i in 2..MOST_APPS {
+            assert!(add_shortcut(&path, &pair, app(&format!("{i}.exe")), 0).is_some());
+        }
+        assert!(add_shortcut(&path, &pair, app("extra.exe"), 0).is_none());
+        assert_eq!(apps_of(&load(&path)[&pair]).len(), MOST_APPS);
         std::fs::write(&path, b"invalid").unwrap();
         assert!(add_shortcut(&path, "", app("a.exe"), 0).is_none());
         assert_eq!(std::fs::read(&path).unwrap(), b"invalid");

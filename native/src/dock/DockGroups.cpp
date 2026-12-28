@@ -83,13 +83,8 @@ bool Dock::MergeApps(const std::wstring& source, const std::wstring& target) {
         return p;
     };
     const auto moving = shortcut(*from);
-    const auto id = create ? groups::AddShortcut(L"", shortcut(*to)) : to->pin.target;
+    const auto id = create ? groups::AddShortcut(L"", shortcut(*to), &moving) : groups::AddShortcut(to->pin.target, moving);
     if (id.empty()) return false;
-    const auto count = groups::Of(id).apps.size();
-    if (groups::AddShortcut(id, moving).empty() || groups::Of(id).apps.size() <= count) {
-        if (create) groups::Remove(id);
-        return false;
-    }
     if (create) {
         const auto folder = groups::PinOf(id);
         if (!data::SetDockPinned({folder.key, folder.name, L"", folder.target, L""}, true)) {

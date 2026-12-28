@@ -110,8 +110,12 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
     // The C# margins around the apps canvas.
     if (x < -12 || x > appsWidth + 12 || y < -12 || y > 44 + 18) return drop;
     if(style::DexLowerBar() && (x<appFirst-10 || x>dexRow.right+8))return drop;
-    size_t pinnedCount = 0;
-    for (const auto& item : items) pinnedCount += item.pinned ? 1 : 0;
+    bool hasPins = false, appSource = false;
+    for (const auto& item : items) {
+        hasPins = hasPins || item.pinned;
+        if (item.pin.key == dragKey) appSource = PlaceOf(item.pin) == Place::None;
+    }
+    size_t firstSlot = 0, lastSlot = 0;
     drop.inside = true;
     // Slot centres as they stand (not the sliding neighbours): the nearest one, and which half of it.
     float best = 1e9f;
@@ -123,6 +127,8 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
         const float distance = std::max(0.f, std::abs(x - centre) - (right - left) / 2);
         if (distance < best) {
             best = distance;
+            firstSlot = i;
+            lastSlot = last;
             drop.target = items[i].pin.key;
             drop.after = x >= centre;
             drop.pinned = items[i].pinned;
@@ -130,19 +136,17 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
         i = last;
     }
     // Past the last pin with nothing running after it, or into an empty group: the group itself.
-    if (pinnedCount == 0 && x < ItemX(0)) {
+    if (!hasPins && x < ItemX(0)) {
         drop.target.clear();
         drop.pinned = true;
     }
-    if (!drop.target.empty() && !SameKey(dragKey, drop.target) && std::abs(y - 20) <= 13) {
-        for (size_t i = 0; i < items.size(); ++i) {
+    if (appSource && !drop.target.empty() && !SameKey(dragKey, drop.target) && std::abs(y - 20) <= 13) {
+        for (size_t i = firstSlot; i <= lastSlot; ++i) {
             const auto& pin = items[i].pin;
             if (pin.key != drop.target || std::abs(x - ItemX(i) - pitch / 2) > 12) continue;
             const auto kind = PlaceOf(pin);
             if (kind == Place::None || (kind == Place::Group && groups::IsFolder(pin.target) && groups::Of(pin.target).apps.size() < 24)) {
-                drop.folder = std::any_of(items.begin(), items.end(), [&](const Item& item) {
-                    return item.pin.key == dragKey && PlaceOf(item.pin) == Place::None;
-                });
+                drop.folder = true;
             }
             break;
         }

@@ -220,13 +220,14 @@ void Dock::CheckGroups(auto& check, auto& pump, auto& dock) {
     if (some.size() >= 2) {
         const auto folder = groups::AddShortcut(L"", some[0].pin);
         const bool kept = !folder.empty() && groups::AddShortcut(folder, some[1].pin) == folder &&
-            groups::AddShortcut(folder, some[0].pin) == folder && dock.KeepGroup(folder);
+            groups::AddShortcut(folder, some[0].pin).empty() && dock.KeepGroup(folder);
         groups::Forget();
         check(L"App folder keeps two distinct shortcuts across reload", kept && groups::Of(folder).apps.size() == 2);
         if (kept) {
             Item entry{};
             entry.pin = groups::PinOf(folder);
             dock.OpenPlace(entry);
+            check(L"App folder begins unfolding", dock.group->Arrived() < 100);
             pump(1200);
             auto& panel = *dock.group;
             check(L"App folder opens a grid without launching a workspace", panel.Visible() && panel.folderMode && !panel.editing);
@@ -382,6 +383,7 @@ void Dock::CheckPlaces(auto& check, auto& pump, auto& dock) {
         LauncherPanel::KeepOnDeactivate(true);
         const Item item = dock.all[0];
         dock.OpenPlace(item);
+        check(L"File folder begins unfolding", dock.folder->Arrived() < 100);
         pump(155);
         SaveProbeWindow(dock.folder->Handle(), DataFolder() + L"\\folder-opening.png");
         pump(1345);
