@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1E7 applied, A1E8 started on 43358f1
+2026-12-28 09:22 KST. Code 16a7fb7 installed SHA256 41B9E61FE211F23EE2DFF8D0189AFB06D82A9520A837393DBB496CB1C3B1E354. A1E6 backup verified in .qa-data/loop-a1e7/applied. App and guard 32836 and 39460 responding.
+- Full 111/111 plus Recovery, Panels, Runtime passed and restored. Inspected shot-right and shot-mirror in both UI versions, shot-restored and shot-fit hashes identical in each. Synthetic only. After-idle/music passed and restored. CPU 0.0390% / 0.0390%, cycles 0.6375 / 0.9823% of one core, private 167.89 / 185.39 MiB, music 37.73 fps. Idle slightly higher, music memory still above target. Single samples do not isolate peak clipboard allocations.
+- A1E8 starts immediately with focused pin annotation tools in Rust. Next maintenance A1F1. No push or publication.
+
 ## A1E7 native verification in progress, base 6956a24, code 16a7fb7
 A1E6 installed as below. Before-idle/music in .qa-data/loop-a1e7 passed and restored both processes. CPU time 0.0362% / 0.0697%, cycles 0.5732 / 1.2448% of one core, private 166.90 / 204.71 MiB, music 38.70 fps.
 - pin_transform.rs, pin.rs, lib.rs, ink.rs implement right/left/half turns, horizontal/vertical reflection of pictures and marks including redo. Quarter turns use one scratch bit per pixel. clip_image.rs counts runs before allocation, skips thumbnails for oversized entries and reuses small originals. FeatureChecks.cpp, README and four build identifiers updated. Rust 143 passed, 4 ignored.
