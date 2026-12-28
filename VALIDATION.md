@@ -1,5 +1,12 @@
 # Validation
 
+## Native 10.0.1 A1A1, 2026-12-28
+
+Source da6ab20 from e311555, executable SHA256 4D84CD0E754E7852C7069373B052F438BE1922578166D83976C93E0D08199967. Private reports in .qa-data/release-1001-a1a1/. Rust release tests 154 passed and 4 ignored. Initial 8940D1772AA8CC1C39FFE8B90B9BD6301BAEEBEB95C2A1C639788F865F4B861D failed six checks per UI with copied newest-first sort. Made filename sorting deterministic in the fixture. Candidate 94f144a (7841A510503A8E1BADB767E4C70A446790F3FB228150E758C1AAC6AE8A36A0A1) passed target2 4/4. Optimized paired saves and hit testing, fixed top placement and added unfold assertions.
+- Final full matrix 109/111 on first run. Both Buds popup edge and bitmap retention checks failed, consistent with early dismissal, cause unconfirmed. Both passed under recheck/ with the identical hash. Recovery, Panels and Runtime passed and restored the installed app. Inspected both looks. Owned windows and copied data only. No physical pointer drag, external app activation, physical Buds pairing, second monitor or fresh Windows installation tested.
+- Measure-Work idle/music samples show overall CPU %, single-core cycles %, private MiB and frames/s. A1F5 baseline-idle 0.0859/1.452/167.62/0 and before-music 0.1136/2.0331/221.27/37.69. Exclude before-idle and candidate-idle from idle comparisons since animations ran at 37.89 and 17.09 fps. Candidate music 0.0976/1.9732/194.09/37.72. Final after-idle 0.0693/0.816/165.23/0 and after-music 0.0914/1.1472/182.79/37.71. Each restored the installed app. Single runs on a shared desktop, no causal performance claim.
+- Package verification compared 16 files. Unsigned setup SHA256 DA8FA190E4CCEF288F120F851DD7717F5E9C58D1388CF4BB9C92D0AAE6E1C908 and portable ZIP 8E747AC3CD8B84DD64F73AF3DA168EBEE21234DA44678FA912E806CF75FC1DB8. PC app and guard both responsive. A1F5 backup matched the previous executable.
+
 ## Native 10.0.0 A1C8 to A1D4 development, 2026-12-27
 
 Each version ran the 111 probe runs and the Recovery, Panels and Runtime sessions on its own frozen program; hashes, results, measurements and what was not tried are with each version in `docs/HANDOFF.md`, private reports in `.qa-data/loop-a1c8` to `loop-a1d4`. The one failure is A1D1's `features-95` line about words over a white window, which asked for a glass the owner had turned down.

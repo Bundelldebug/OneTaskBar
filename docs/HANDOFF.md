@@ -1,5 +1,8 @@
 # Shared handoff
 
+## 10.0.1 A1A1 installed and packaged, 2026-12-28
+Code da6ab20, SHA256 4D84CD0E754E7852C7069373B052F438BE1922578166D83976C93E0D08199967. See VALIDATION.md for measurements, checks and unresolved initial Buds popup failure. Installation matched the tested program, previous A1F5 saved under .qa-data/release-1001-a1a1/applied/. Local illustrated guide OneTaskBar-10.0.1-A1A1.html in that report root. Next publish the requested stable tag and verify all three digests. No scheduled loop.
+
 ## 10.0.1 A1A1 requested on e311555, 2026-12-28
 One stable release requested for PC and GitHub. A1F5 automation stays stopped. Changed native dock, launcher, shell groups, Rust group storage, build defaults, CI and READMEs. Folder opening, distinct file folder, shared Start/app drawer preview, app menu and centre-drop grouping implemented. Isolated runs under .qa-data/release-1001-a1a1. Initial 8940D1772AA8CC1C39FFE8B90B9BD6301BAEEBEB95C2A1C639788F865F4B861D missed six filename-order checks per UI with newest-first inherited. Fixture now sets name order. Next verify both drop paths, run full suite, profile twice, package, apply and publish.
 
