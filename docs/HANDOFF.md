@@ -1,5 +1,9 @@
 # Shared handoff
 
+## A1E9 applied, A1F1 maintenance started on 23d2dc6
+2026-12-28 09:33 KST. Code 9197361 installed SHA256 475781031A3540404FED72836D37058B7EADF215924C80E2D5384450E17D0504. Verified A1E8 backup under .qa-data/loop-a1e9/applied and responding app/guard 9164 and 39796 before measurements. 4/4 checks passed. Inspected both checks/matrix/features-{95,100}/shot-keyboard.png. Synthetic keys only, physical input untested.
+- Started A1F1 immediately. Session 35967 measures before-idle and before-music in .qa-data/loop-a1f1. Check summaries and restoration before any other build/test. Next review profiles and docs/COMPETITION.md, optimize, implement four improvements, run full Test-All, remeasure, verify and apply with backup. Continue directly with A1F2. No push or publication.
+
 ## A1E9 verification running, base dafd7a0, code 9197361
 A1E8 installed. A1E9 adds arrow nudging, Shift steps, centering, zoom and opacity by keyboard in pin_keys.rs, lib.rs, pin.rs, FeatureChecks.cpp, README and four build identifiers. Rust release 146 passed and 4 ignored.
 - Session 16976 builds then runs loc, rows, features in .qa-data/loop-a1e9. Check build.log, checks.log, checks/matrix/*/summary.json and inspect features-{95,100}/shot-keyboard.png before verified application. Start A1F1 maintenance immediately on installation with before-idle and before-music. No push or publication.
