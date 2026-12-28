@@ -283,7 +283,10 @@ std::array<D2D1_RECT_F, 2> Island::CompactWings(const D2D1_RECT_F& box) const {
             D2D1::RectF(middle + kCameraWidth / 2 + 4, box.top + 2, box.right - 4, box.bottom - 2)};
 }
 
-void Island::CompactWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const std::function<void()>& body) {
+// Letters run into the black of the pill where the title goes on; an end that is all there stays whole.
+void Island::FeatherWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float before, float after) {
+    constexpr float kFeather = 12, kLetters = 8;  // no higher than the letters: the corners of the rim are beside them
+    const float middle = (box.top + box.bottom) / 2;
     Com<ID2D1Device> device;
     context->GetDevice(device.Put());
     const auto owner = device.As<IUnknown>();
@@ -293,19 +296,19 @@ void Island::CompactWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, co
     }
     auto& mask = compactMask;
     if (!mask) {
-        // Feather moving letters into the empty camera space; the square cover keeps its own complete silhouette.
-        const D2D1_GRADIENT_STOP colors[] = {{0, White(0)}, {.12f, White(.65f)}, {.22f, White()}, {.84f, White()}, {1, White(0)}};
+        const D2D1_GRADIENT_STOP colors[] = {{0, D2D1::ColorF(0, 1.f)}, {.55f, D2D1::ColorF(0, .35f)}, {1, D2D1::ColorF(0, 0.f)}};
         Com<ID2D1GradientStopCollection> stops;
-        context->CreateGradientStopCollection(colors, 5, stops.Put());
-        if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, 0), D2D1::Point2F(box.right, 0)), stops.Get(), mask.Put());
+        context->CreateGradientStopCollection(colors, 3, stops.Put());
+        if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(), D2D1::Point2F(1, 0)), stops.Get(), mask.Put());
     }
-    if (mask) {
-        mask->SetStartPoint(D2D1::Point2F(box.left, 0));
-        mask->SetEndPoint(D2D1::Point2F(box.right, 0));
-    }
-    context->PushLayer(D2D1::LayerParameters1(box, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1, mask.Get()), nullptr);
-    body();
-    context->PopLayer();
+    if (!mask) return;
+    auto fade = [&](float from, float to) {
+        mask->SetStartPoint(D2D1::Point2F(from, 0));
+        mask->SetEndPoint(D2D1::Point2F(to, 0));
+        context->FillRectangle(D2D1::RectF(std::min(from, to), middle - kLetters, std::max(from, to), middle + kLetters), mask.Get());
+    };
+    if (before > .1f) fade(box.left, box.left + std::min(kFeather, before));
+    if (after > .1f) fade(box.right, box.right - std::min(kFeather, after));
 }
 
 void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
@@ -319,9 +322,8 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
             Art(context, Cover(context), art, 0);
             context->PopLayer();
         }
-        CompactWing(context, wings[1], [&] {
-            Scroll(context, pillTitle, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, wings[1], White(), true);
-        });
+        Scroll(context, pillTitle, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, wings[1], White(), true);
+        FeatherWing(context, wings[1], pillTitle.Before(), pillTitle.After());
         return;
     }
     const activity::Item* item = Activity(content.source);

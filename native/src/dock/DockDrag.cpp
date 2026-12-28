@@ -75,6 +75,7 @@ bool Dock::DragStart(int x, int y) {
 }
 
 void Dock::DragMove() {
+    if (!ghost) return;  // no drag was started
     POINT at;
     input::PointerPosition(&at);
     int size = ghost->PixelWidth();

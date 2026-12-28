@@ -19,6 +19,9 @@ public:
     void Draw(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& box, D2D1_COLOR_F color, bool centred = true, float centreAt = -1);
     // The last drawing did not fit and has not finished its pass.
     bool Moving() const { return moving; }
+    // How much of the title the last drawing left out before and after its place.
+    float Before() const { return before; }
+    float After() const { return after; }
     // The scrolling title of the last drawing as a picture that is only moved; it stands over the content of `host` from
     // then on and drawings leave it out. False when it does not scroll now.
     bool Step(Surface& host);
@@ -37,7 +40,7 @@ public:
 
 private:
     std::wstring shown;
-    float room = 0;
+    float room = 0, before = 0, after = 0;
     ULONGLONG start = 0;
     bool moving = false;
     float height = 0, fontSize = 0, natural = 0;

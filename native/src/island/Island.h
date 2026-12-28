@@ -236,7 +236,7 @@ private:
     bool DeckMotion() const;
     void SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
     std::array<D2D1_RECT_F, 2> CompactWings(const D2D1_RECT_F& box) const;
-    void CompactWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const std::function<void()>& body);
+    void FeatherWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float before, float after);
     Com<IUnknown> compactDevice;
     Com<ID2D1LinearGradientBrush> compactMask;
     void SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);

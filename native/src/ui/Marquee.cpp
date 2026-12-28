@@ -63,6 +63,8 @@ void Marquee::DrawScrollingText(ID2D1DeviceContext*& context, const D2D1_RECT_F&
     const double& distance, double& offset) {
     moving = false;
     if (distance > .5) offset = Along(distance);
+    before = distance > .5 ? float(offset) : 0;
+    after = distance > .5 ? float(distance - offset) : 0;
     if (std::memcmp(&place, &box, sizeof(place)) || std::memcmp(&ink, &color, sizeof(ink))) {
         // It stands elsewhere or in another colour: drawn here until the picture is made again.
         Lower();

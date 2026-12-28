@@ -174,7 +174,15 @@ void Island::CheckClockHold(auto& check, auto& view, auto& opened, auto& timer, 
     const auto rightMask = view.compactMask.Get();
     view.Render();
     check(L"Feather mask reuses its device resource", rightMask && rightMask == view.compactMask.Get());
+    view.pillTitle.Rest();
+    view.Render();
+    check(L"A resting long title starts whole and fades only where it goes on", view.pillTitle.Before() == 0 && view.pillTitle.After() > 0);
+    PumpReference(60);
     SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-reference-media-pill.png");
+    PumpReference(1700);
+    view.Render();
+    check(L"and fades at its start once it has moved", view.pillTitle.Before() > 0);
+    SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-reference-media-moved.png");
     view.media.title = L"Music";
 }
 

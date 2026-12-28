@@ -147,6 +147,8 @@ void Dock::CheckFolderDrop(auto& check, auto& pump, auto& dock) {
     };
     auto key = pins[1].pin.key;
     dock.dragKey = key;
+    SendMessageW(dock.apps.Handle(), WM_MOUSEMOVE, 0, MAKELPARAM(20, 20));
+    check(L"A pointer passing by without a started drag is ignored", !dock.ghost || !dock.ghost->Visible());
     const auto point = centre(pins[0]);
     auto edge = point;
     edge.x += LONG(16 * dock.apps.Scale());
@@ -365,11 +367,13 @@ void Dock::CheckStops(auto& check, auto& pump, auto& dock) {
     dock.DrawStops();
     pump(200);
     SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\dock-keyboard.png");
-    const auto heard = access::Listen(dock.apps.Handle(), L"", pump);
-    check(L"A screen reader finds the same apps", heard.parts.size() == shown);
-    check(L"and hears where the keyboard is", heard.focus);
+    auto heard = access::Listen(dock.apps.Handle(), L"", pump);
     RECT row{};
     GetWindowRect(dock.apps.Handle(), &row);
+    // A pointer resting on the dock brings up an app's tip, a window of its own above the row.
+    std::erase_if(heard.parts, [&](const auto& part) { return (part.second.top + part.second.bottom) / 2 < row.top; });
+    check(L"A screen reader finds the same apps", heard.parts.size() == shown);
+    check(L"and hears where the keyboard is", heard.focus);
     bool named = !heard.parts.empty(), inside = named;
     for (const auto& [name, at] : heard.parts) {
         named = named && !name.empty();
