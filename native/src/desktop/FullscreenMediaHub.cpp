@@ -10,7 +10,15 @@ namespace {constexpr int kHubNext=810, kHubRow=820;}
 void FullscreenMedia::RefreshHub(){
     hubRefreshed=GetTickCount64();
     const auto previous=hubRows.empty()?std::wstring():hubRows.front().key;
-    const auto count=hubRows.size();hubRows=companion::Current(activity::List());
+    const auto count = hubRows.size();
+    liveItems = activity::List();
+    hubRows = companion::Current(liveItems);
+    if (!pillKey.empty() && std::none_of(hubRows.begin(), hubRows.end(), [&](const auto& row) { return row.key == pillKey; })) {
+        pillKey.clear();
+        pillOpen = false;
+        pillExpand = 0;
+        pillFrom = 0;
+    }
     if(hubOffset>=hubRows.size())hubOffset=0;
     if(!hubSelected.empty() && std::none_of(hubRows.begin(),hubRows.end(),[&](const auto& r){return r.key==hubSelected;}))hubSelected.clear();
     if(count!=hubRows.size()||(!hubRows.empty()&&previous!=hubRows.front().key))HubMotion();

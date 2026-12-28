@@ -99,7 +99,7 @@ fn add_shortcuts(path: &Path, id: &str, apps: &[App], lang: i32) -> Option<Strin
     };
     let folder = all.get_mut(&key)?;
     // Validate both sides of a drop before writing the folder once.
-    if apps.is_empty() || apps.len() > 2 || (!id.is_empty() && apps.len() > 1) {
+    if apps.is_empty() || apps.len() > MOST_APPS || (!id.is_empty() && apps.len() > 1) {
         return None;
     }
     for app in apps {

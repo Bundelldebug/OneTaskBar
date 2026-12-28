@@ -193,7 +193,7 @@ private:
     IWICBitmapSource* paletteOf = nullptr;
     D2D1_COLOR_F tone{};
     bool toneKnown = false;
-    bool referenceStyle = false;
+    bool referenceStyle = false, headlineStyle = false;
     float referenceWidth = 164;
     D2D1_COLOR_F waveTone{};
     Com<IUnknown> referenceDevice;
@@ -316,6 +316,7 @@ private:
     std::optional<bool> HandleMediaMove(UINT& message, WPARAM& wParam, float& x, auto& hit);
     std::optional<bool> HandleMediaRelease(UINT& message, float& x, auto& hit);
     std::optional<bool> HandleMediaTimer(UINT& message, WPARAM& wParam);
+    static void CheckHeadline(auto& check, auto& bar, const auto& cover, auto& capture);
     static void ExerciseRibbonFrames(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar,
         const float& width, auto& wavePixels, auto& capture);
 };

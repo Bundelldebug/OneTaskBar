@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/MediaCard.h"
 #include <optional>
 #include <functional>
 #include <array>
@@ -238,7 +239,8 @@ private:
     Com<IUnknown> compactDevice;
     Com<ID2D1LinearGradientBrush> compactMask;
     void SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
-    bool squircled = false;
+    bool squircled = false, headlinePoster = false;
+    MediaCard headlinePlayer{{kOutput, kShuffle, kBack, kPlay, kForward, kSeek, kHead, kCover, kRepeat}, 731};
     // Titles wider than their place run back and forth; `scrolls` keeps the picture being redrawn while one does.
     Marquee pillTitle, lineTitle, cardTitle, cardArtist;
     bool scrolls = false;
@@ -344,11 +346,6 @@ private:
     void DrawSquircleContent(ID2D1DeviceContext*& context, auto& now, auto& what, const D2D1_RECT_F& box,
         float& opacity, const D2D1_RECT_F& within, float& corner);
     void RenderWholeSquircle(ID2D1DeviceContext*& context, auto& now, float& leaving, float& radius, auto& draw);
-    void DrawOutputCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, float& x, float& width, float& y,
-        float& height);
-    void DrawMediaTransport(ID2D1DeviceContext*& context, float& y, float& x, D2D1_COLOR_F& ink);
-    bool DrawSquircleLayer(ID2D1DeviceContext*& context, float& left, float& base, float& knob, D2D1_COLOR_F& ink,
-        double& time, int& layer);
     std::optional<bool> HandleIslandWindow(UINT& message, WPARAM& wParam, LPARAM& lParam);
     std::optional<bool> HandleIslandUpdate(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result);
     static void CheckCompactHost(auto& check, auto& fixture, auto& notifications, auto& view, auto& opened,

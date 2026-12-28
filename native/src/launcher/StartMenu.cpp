@@ -1,3 +1,4 @@
+#include "dock/Dock.h"
 #include "launcher/StartMenu.h"
 #include "system/WindowsUpdate.h"
 #include "ui/Style.h"
@@ -52,6 +53,11 @@ StartMenu::StartMenu() : AdaptiveLauncher(L"One TaskBar · start menu", kRadius)
         if (search) search(text);
     };
     TileDrag::Host dragging;
+    dragging.pin = [this](const std::wstring& key, POINT point) {
+        for (const auto& tile : Current())
+            if (tile.key == key) return Dock::PinTileAt(tile, point);
+        return false;
+    };
     dragging.render = [this] {
         if (surface.Visible()) Render();
     };

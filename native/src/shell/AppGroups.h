@@ -26,6 +26,7 @@ void Forget();  // the kept ones: the file may be another one now
 std::wstring Save(const std::wstring& id, const std::vector<App>& apps);
 inline bool IsFolder(const std::wstring& id) { return id.starts_with(L"folder-"); }
 std::wstring AddShortcut(const std::wstring& id, const Pin& pin, const Pin* second = nullptr);
+std::wstring ImportFolder(const StartTile& tile);
 bool Rename(const std::wstring& id, const std::wstring& name);
 // The last app goes with its group.
 bool TakeOut(const std::wstring& id, size_t app);

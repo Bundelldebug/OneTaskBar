@@ -86,6 +86,23 @@ std::wstring AddShortcut(const std::wstring& id, const Pin& pin, const Pin* seco
     return made;
 }
 
+std::wstring ImportFolder(const StartTile& tile) {
+    if (tile.children.empty() || tile.children.size() > 24) return {};
+    std::wstring rows;
+    for (const auto& child : tile.children) {
+        if (child.Folder() || child.Identity().empty()) return {};
+        if (!rows.empty()) rows += L'\0';
+        rows += child.name + kField + child.appId + kField + child.target + kField + child.executable + kField;
+    }
+    const auto file = File();
+    auto id = rust::Take(otb_folder_add_app(file.data(), file.size(), L"", 0, rows.data(), rows.size(), rust::Lang()));
+    if (!id.empty()) {
+        kept.erase(id);
+        if (!tile.name.empty()) Rename(id, tile.name);
+    }
+    return id;
+}
+
 bool Rename(const std::wstring& id, const std::wstring& name) { return Change(id, 0, 0, name); }
 bool TakeOut(const std::wstring& id, size_t app) { return Change(id, 1, app, L""); }
 bool Remove(const std::wstring& id) { return Change(id, 2, 0, L""); }

@@ -188,6 +188,28 @@ void Dock::CheckFolderDrop(auto& check, auto& pump, auto& dock) {
         return item.pinned && (item.pin.key == pins[0].pin.key || item.pin.key == pins[1].pin.key || item.pin.key == key);
     }));
     SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\folder-merged.png");
+    StartTile bundle;
+    bundle.name = L"작업";
+    for (size_t i = 0; i < 2; ++i) {
+        const auto& p = pins[i].pin;
+        bundle.children.push_back({p.key, p.name, p.appId, p.target, p.executable, {}});
+    }
+    check(L"Launcher folder dropped on dock", Dock::PinTileAt(bundle, point));
+    pump(400);
+    check(L"Imported folder preserves name and two apps", std::any_of(dock.all.begin(), dock.all.end(), [&](const Item& p) {
+        return groups::IsFolder(p.pin.target) && groups::Of(p.pin.target).name == bundle.name && groups::Of(p.pin.target).apps.size() == 2;
+    }));
+    check(L"Launcher app dropped on dock", Dock::PinTileAt(bundle.children.front(), point));
+    check(L"Launcher pin copy survives reload", std::any_of(dock.all.begin(), dock.all.end(), [&](const Item& p) {
+        return p.pinned && p.pin.key == pins[0].pin.key;
+    }));
+    pump(550);
+    auto front = centre(dock.items.front());
+    front.x -= LONG(8 * dock.apps.Scale());
+    check(L"Launcher app dropped before the first icon", Dock::PinTileAt(bundle.children.back(), front));
+    pump(550);
+    check(L"New pin lands first", !dock.items.empty() && dock.items.front().pin.key == bundle.children.back().key);
+    SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\launcher-pinned.png");
 }
 
 void Dock::CheckGroups(auto& check, auto& pump, auto& dock) {

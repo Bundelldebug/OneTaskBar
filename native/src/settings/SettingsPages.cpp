@@ -1183,9 +1183,9 @@ static void AddBarWidgetRows(auto& writer, auto& rows) {
                               L"China Standard Time", L"AUS Eastern Standard Time"},
                              {L"UTC", L"서울", L"런던", L"파리", L"뉴욕", L"로스앤젤레스", L"도쿄", L"베이징", L"시드니"}));
     rows.push_back(Heading(L"Now Bar 표시 방식"));
-    rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일"},
-                         [writer] { return writer.prefs().Int("NowBarStyle", 1) == 0 ? 1 : 0; },
-                         [writer](int value) { writer.Set("NowBarStyle", value == 0 ? 1 : 0); }));
+    rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일", L"삼성 헤드라인"},
+                         [writer] { const int v = writer.prefs().Int("NowBarStyle", 1); return v == 2 ? 2 : v == 0 ? 1 : 0; },
+                         [writer](int value) { writer.Set("NowBarStyle", value == 2 ? 2 : value == 0 ? 1 : 0); }));
     rows.back().detail = L"새 나우바는 고정 너비, 자동으로 흐르는 제목과 재생 중에만 나타나는 웨이브를 사용합니다";
     rows.push_back(Choice(writer, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
     rows.push_back(Pref(writer, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));

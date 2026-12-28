@@ -213,7 +213,10 @@ void FullscreenTiles::FitTileCells(ID2D1DeviceContext*& context, float& width, f
     if (layer)
         context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                       D2D1::IdentityMatrix(), opacity), layer.Get());
-    for (size_t i = 0; i < cells.size(); ++i) {
+    const bool lifting = dragging && selected >= 0 && size_t(selected) < entries.size();
+    for (size_t pass = 0; pass < cells.size() + size_t(lifting); ++pass) {
+        if (lifting && pass == size_t(selected)) continue;
+        size_t i = pass == cells.size() ? size_t(selected) : pass;
         if (cells[i].column < 0)
             continue;
         float x = left + cells[i].column * kStride * fit, y = top + cells[i].row * kStride * fit;
@@ -223,6 +226,11 @@ void FullscreenTiles::FitTileCells(ID2D1DeviceContext*& context, float& width, f
             draw::Label(context, L"+", 34 * fit, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, scheme.ink, false);
             spots.push_back({box, kAdd});
             continue;
+        }
+        if (lifting && int(i) != selected && !entries[i].action &&
+            pointer.x >= box.left && pointer.x <= box.right && pointer.y >= box.top && pointer.y <= box.bottom) {
+            const float at = pointer.x < (box.left + box.right) / 2 ? box.left - 6 : box.right + 6;
+            Round(context, D2D1::RectF(at-2, box.top+6, at+2, box.bottom-6), 2, D2D1::ColorF(0x64B6FF));
         }
         DrawTileEntry(context, scheme, now, media, i, box);
     }
@@ -387,7 +395,9 @@ void FullscreenTiles::Move(int index, int delta) {
     int from = int(at - shown.begin()), to = from + delta;
     if (to < 0 || to >= int(shown.size()) || from >= int(shown.size()))
         return;
-    std::swap(shown[size_t(from)], shown[size_t(to)]);
+    if (from < to) std::rotate(shown.begin() + from, shown.begin() + from + 1, shown.begin() + to + 1);
+    else if (from > to) std::rotate(shown.begin() + to, shown.begin() + from, shown.begin() + from + 1);
+    else return;
     auto list = savedTiles;
     size_t next = 0;
     for (auto& token : list) {
@@ -404,6 +414,9 @@ void FullscreenTiles::Move(int index, int delta) {
 void FullscreenTiles::Drop(int index, float x, float y) {
     if (index < 0 || index >= int(entries.size()) || entries[size_t(index)].action)
         return;
+    const auto original = entries[index].box;
+    if (x < 0 || y < 0) return;
+    if (x >= original.left && x <= original.right && y >= original.top && y <= original.bottom) return;
     int nearest = -1;
     float distance = 1e20f;
     for (size_t i = 0; i < entries.size(); ++i) {
@@ -416,7 +429,7 @@ void FullscreenTiles::Drop(int index, float x, float y) {
         nearest = int(i);
         distance = dx * dx + dy * dy;
     }
-    if (nearest < 0)
+    if (nearest < 0 || distance > 225.f * 225.f * fit * fit)
         return;
     bool after = x > (entries[size_t(nearest)].box.left + entries[size_t(nearest)].box.right) / 2;
     int to = nearest - (index < nearest ? 1 : 0) + (after ? 1 : 0);
@@ -555,12 +568,10 @@ bool FullscreenTiles::ResolveTileClick(UINT& message, WPARAM& wParam, LPARAM& lP
         Spot clicked = pressSpot;
         bool moved = dragging, longPress = held;
         pointer = D2D1::Point2F(x, y);
-        float cx = (clicked.box.left + clicked.box.right) / 2 + x - pressAt.x;
-        float cy = (clicked.box.top + clicked.box.bottom) / 2 + y - pressAt.y;
         bool click = hot >= 0 && spots[size_t(hot)].role == clicked.role && spots[size_t(hot)].entry == clicked.entry;
         CancelPress();
         if (moved)
-            Drop(clicked.entry, cx, cy);
+            Drop(clicked.entry, x, y);
         else if (click && !longPress)
             Activate(clicked);
         if (redraw)
@@ -644,8 +655,10 @@ bool FullscreenTiles::Message(UINT m, WPARAM w, LPARAM l, float scale) {
         pointer = D2D1::Point2F(x, y);
         if (std::abs(x - pressAt.x) > 8 || std::abs(y - pressAt.y) > 8) {
             KillTimer(host, kHold);
-            if (editing && pressSpot.role == kEntry)
+            if (pressSpot.role == kEntry && !entries[pressSpot.entry].action) {
+                if (!editing) BeginEdit(pressSpot.entry);
                 dragging = true;
+            }
         }
         if (redraw)
             redraw();

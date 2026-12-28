@@ -261,7 +261,7 @@ private:
     float mediaDragWidth = 0;   // the media capsule's width when its drag began
     bool mediaDragOpen = true;  // it was open (not round) then — it keeps that shape until let go
     bool mediaDragging = false;
-    bool alwaysRound = false;
+    bool alwaysRound = false, headlineStyle = false;
     int openPrefer = 0;  // NowBarOpen: the one kept open among rounds — 0 the leftmost, 1 the screen's middle, 2 the rightmost
     bool mediaRound = false;
     bool mediaWas = false;  // the media capsule was in the row at the last layout

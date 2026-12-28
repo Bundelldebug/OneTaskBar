@@ -1,3 +1,4 @@
+#include "ui/NowPlayerLayout.h"
 #include "island/Island.h"
 
 #include <algorithm>
@@ -74,7 +75,10 @@ void Island::DrawDeckCaption(ID2D1DeviceContext* context, size_t depth, Source s
 }
 
 float Island::CardHeight(Source source) const {
-    if (source == Source::Media) return island::kSquircleCardHeight;
+    if (source == Source::Media) {
+        const float room = GetSystemMetrics(SM_CYSCREEN) / surface.Scale() - 100;
+        return now_player::Body(now_player::Poster(headlinePoster, bool(media.cover), island::kSquircleCardWidth, room));
+    }
     if (const auto* item = Activity(source); item && activity::Live(item->kind)) return 144.f;
     return source == Source::External ? 124.f : island::kSquircleActivityHeight;
 }

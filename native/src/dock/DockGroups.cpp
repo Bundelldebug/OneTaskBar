@@ -13,6 +13,7 @@
 #include "ui/DockLook.h"
 #include "ui/GlassMenu.h"
 #include "ui/Loc.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -43,6 +44,50 @@ void Dock::NewGroup() {
 }
 
 // Among the pins, at its place or (new) after them.
+bool Dock::PinTileAt(const StartTile& tile, POINT at) {
+    if (!data::Writable()) return false;
+    for (auto* bar : tileDocks) {
+        RECT bounds{};
+        if (!bar->apps.Visible() || !GetWindowRect(bar->apps.Handle(), &bounds) || !PtInRect(&bounds, at)) continue;
+        std::vector<std::wstring> before, after;
+        size_t gap = 0;
+        for (const auto& item : bar->items) {
+            if (!item.pinned || item.further) continue;
+            const auto box = bar->IconOnScreen(item);
+            if (style::DockVertical() ? at.y > (box.top + box.bottom) / 2 : at.x > (box.left + box.right) / 2) ++gap;
+        }
+        const auto folder = tile.Folder() ? groups::ImportFolder(tile) : std::wstring{};
+        if (tile.Folder() && folder.empty()) {
+            MessageBeep(MB_ICONWARNING);
+            return true;
+        }
+        Pin pin = tile.Folder() ? groups::PinOf(folder) : Pin{tile.key, tile.name, tile.appId, tile.target, tile.executable};
+        for (const auto& item : bar->all) {
+            if (!item.pinned || item.further) continue;
+            before.push_back(item.pin.key);
+            if (_wcsicmp(item.pin.key.c_str(), pin.key.c_str())) after.push_back(item.pin.key);
+            else if (before.size() <= gap) --gap;
+        }
+        const bool added = before.size() == after.size();
+        if (added) {
+            if (!data::SetDockPinned({pin.key, pin.name, pin.appId, pin.target, pin.executable}, true)) {
+                if (!folder.empty()) groups::Remove(folder);
+                return true;
+            }
+            before.push_back(pin.key);
+            std::rotate(before.begin(), before.end() - 1, before.end());
+        }
+        after.insert(after.begin() + std::min(gap, after.size()), pin.key);
+        // A new pin at the very front still has to be written.
+        if (added && before == after) std::rotate(before.begin(), before.begin() + 1, before.end());
+        data::SetDockOrder(before, after);
+        ReloadDockOrder();
+        bar->ReloadPins();
+        return true;
+    }
+    return false;
+}
+
 bool Dock::KeepGroup(const std::wstring& id) {
     const Pin pin = groups::PinOf(id);
     std::vector<std::wstring> order;

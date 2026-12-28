@@ -1,6 +1,7 @@
 #include "custom/Look.h"
 #include "launcher/NowBar.h"
 #include "ui/NowPlayerLayout.h"
+#include "ui/Headline.h"
 #include "ui/PillLook.h"
 #include "ui/FileDrop.h"
 #include "activity/OrielActivities.h"
@@ -343,7 +344,8 @@ void NowBar::Refresh() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // The Dex bar has no room beside it; the media is in the top bar's chip.
     enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle && !style::companionBar && displayAllowed;
-    referenceStyle = settings["NowBarStyle"].Number(1) != 0 && style::Glass95() && !style::DockVertical();
+    headlineStyle = settings["NowBarStyle"].Number(1) == 2 && !style::DockVertical();
+    referenceStyle = settings["NowBarStyle"].Number(1) == 1 && style::Glass95() && !style::DockVertical();
     largeCover = settings["NowBarLargeCover"].Bool(false);
     sideCapsule = style::DockVertical() && style::Glass95() && settings["NowBarSideCapsule"].Bool(false);
     surface->SetZoom(style::DockZoom());
@@ -913,7 +915,26 @@ void NowBar::DrawPageDots(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, ID2D1De
 }
 
 void NowBar::DrawSideShape(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& miniKeys, ID2D1DeviceContext*& context) {
-    if (referenceStyle && !inside) {
+    if (headlineStyle && !inside) {
+        const float h = std::min(44.f, shape.bottom - shape.top);
+        auto face = Squircle(shape, h / 2, 2.65);
+        Com<ID2D1SolidColorBrush> black;
+        context->CreateSolidColorBrush(D2D1::ColorF(0u), black.Put());
+        if (face && black) context->FillGeometry(face.Get(), black.Get());
+        headline::Rim(context, shape, player.Tone(), 1);
+        const float right = shape.left + std::min(h * 1.43f, (shape.right - shape.left) * .44f);
+        const auto box = D2D1::RectF(shape.left + 4, shape.top + 4, right, shape.top + h - 4);
+        if (right > box.left && h > 8) {
+            auto mask = Squircle(box, (h - 8) / 2, 2.65);
+            context->PushLayer(D2D1::LayerParameters1(box, mask.Get()), nullptr);
+            if (player.Cover()) draw::Cover(context, player.Cover(), box, 0);
+            else glyphs::Draw(context, "music", light, D2D1::Point2F((box.left + right) / 2, shape.top + h / 2), 18);
+            context->PopLayer();
+        }
+        if (!expanded && shape.right > right + 24)
+            capsuleTitle.Draw(context, media.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(right + 12, shape.top, shape.right - 12, shape.bottom), light, true);
+        if (!expanded) spots.push_back({shape, kCapsule});
+    } else if (referenceStyle && !inside) {
         DrawReference(context, ReferenceShape(shape), light);
     } else {
     Box folded = Fit(false);
@@ -950,7 +971,10 @@ void NowBar::ApplyShapeClip(const float& swapEase, const float& compactBlur, con
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, corner, corner), bodyClip.Put());
         clipBounds = shape;
     }
-    context->PushLayer(D2D1::LayerParameters1(shape, bodyClip.Get()), nullptr);
+    auto outline = headlineStyle && !inside && playerFade < 1 ? Squircle(shape, corner, 2.65) : Com<ID2D1PathGeometry>{};
+    ID2D1Geometry* mask = bodyClip.Get();
+    if (outline) mask = outline.Get();
+    context->PushLayer(D2D1::LayerParameters1(shape, mask), nullptr);
     std::vector<Spot> miniKeys;
     if (playerFade < 1) {
         // The capsule: its glow (the player surface at .2), the cover (28, radius 8; a card with the volume glyph

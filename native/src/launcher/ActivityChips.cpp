@@ -1,3 +1,4 @@
+#include "ui/Headline.h"
 #include "ui/CompactActivityFace.h"
 #include "launcher/ActivityChips.h"
 #include "core/RustFeatures.h"
@@ -463,6 +464,7 @@ void ActivityChips::ReadChipOrder() {
         Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
         stack = settings["NowBarStack"].Number(0) == 1;
         outlined = settings["NowBarOutline"].Bool(true);
+        headlineStyle = settings["NowBarStyle"].Number(1) == 2 && !style::DockVertical();
         alwaysRound = settings["NowBarRound"].Number(0) == 1;
         openPrefer = std::clamp(int(settings["NowBarOpen"].Number(0)), 0, 2);
     }
@@ -1369,6 +1371,27 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
     }
     const auto face=live_view::CompactPalette(item,pill_look::On(),ground);
     const bool clock=face.clock,pill=face.pill,copied=face.copied;
+    if (headlineStyle) {
+        auto shape = Squircle(box, radius, 2.65);
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(D2D1::ColorF(0u), brush.Put());
+        if (shape && brush) context->FillGeometry(shape.Get(), brush.Get());
+        headline::Rim(context, box, face.accent, 1);
+        const auto tile = D2D1::RectF(box.left + 4, box.top + 4, box.left + 40, box.top + 40);
+        auto icon = Squircle(tile, 18, 2.65);
+        if (icon && brush) {
+            brush->SetColor(face.accent);
+            context->FillGeometry(icon.Get(), brush.Get());
+            context->PushLayer(D2D1::LayerParameters1(tile, icon.Get()), nullptr);
+            live_view::Icon(context, item, tile);
+            context->PopLayer();
+        }
+        if (box.right - box.left > 62)
+            draw::Label(context, live_view::CompactText(item), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                        D2D1::RectF(box.left + 44, box.top, box.right - 8, box.bottom), D2D1::ColorF(1,1,1,1), false);
+        context->PopLayer();
+        return;
+    }
     Fill(context,box,radius,face.background);
     if(clock&&!pill)live_view::ClockSurface(context,box,radius);
     const auto accent=face.accent;

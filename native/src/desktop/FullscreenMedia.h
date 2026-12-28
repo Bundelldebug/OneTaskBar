@@ -67,6 +67,18 @@ private:
     bool hubEnabled = true, hubWatching = false;
     size_t hubOffset = 0, hubPageSize = 1;
     std::wstring hubSelected;
+    std::vector<activity::Item> liveItems;
+    std::wstring pillKey;
+    D2D1_RECT_F pillBounds{};
+    float pillStartX = 0, pillStartY = 0, pillShift = 0, pillExpand = 0, pillFrom = 0;
+    bool pillHeld = false, pillOpen = false;
+    ULONGLONG pillTime = 0;
+    void TurnPill(int direction);
+    bool PillInput(UINT message, float x, float y);
+    bool DrawStack(ID2D1DeviceContext* context, D2D1_RECT_F& pill, float progress);
+    void AnimatePill(bool expand, float shift);
+    void StepPill();
+    void PillPress(int id);
     ULONGLONG hubSince = 0, hubRefreshed = 0;
     void Aim(bool folded);
     // The player's wave and marquee run only while it is open.

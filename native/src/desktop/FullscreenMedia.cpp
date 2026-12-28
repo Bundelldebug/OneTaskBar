@@ -84,6 +84,7 @@ void FullscreenMedia::PrepareMediaSurface() {
     player.ringed = true;
     player.Reset(since < kArrive ? .3 : 0);
     Read();
+    if (!media.active && !hubRows.empty()) open = target = 0;
     Pace();
     Paint();
     surface->Show();
@@ -184,6 +185,12 @@ void FullscreenMedia::Close() {
     KillTimer(surface->Handle(), kClockTimer);
     KillTimer(surface->Handle(), 91);
     if(hubWatching){activity::Unwatch(surface->Handle());hubWatching=false;}
+    KillTimer(surface->Handle(), 92);
+    pillKey.clear();
+    liveItems.clear();
+    pillBounds = {};
+    pillOpen = pillHeld = false;
+    pillFrom = pillExpand = pillShift = 0;
     hubRows.clear();hubOffset=0;hubSelected.clear();
     if (GetCapture() == surface->Handle()) ReleaseCapture();
     player.Stop(surface->Handle());
@@ -591,7 +598,8 @@ void FullscreenMedia::PaintMediaScene(float& openProgress, bool& fluid, bool& ar
     float clockBottom = foldedTop + 28 + 64 * clockScale * 1.3f;
     tiles.Draw(context, width, clockBottom + 6, pill.top - clockBottom - 20, 1 - openProgress,
                TileScheme::Tinted(wallpaper.average), now, media);
-    DrawZoomPill(openProgress, fluid, context, words, ride, poster, tall, zoom, big, pill);
+    if (!DrawStack(context, pill, openProgress))
+        DrawZoomPill(openProgress, fluid, context, words, ride, poster, tall, zoom, big, pill);
     DrawSideArea(openProgress, context, ride, hub, side, rail);
 }
 
@@ -628,6 +636,7 @@ int FullscreenMedia::Hit(float x, float y) const {
 }
 
 void FullscreenMedia::Press(int id) {
+    if (id >= 920 && id < 960) return PillPress(id);
     if(HubPress(id)) return;
     switch (id) {
     case kClose:
@@ -711,7 +720,8 @@ bool FullscreenMedia::HandleVisibleMessage(UINT& message, WPARAM& wParam) {
     if(message==WM_TIMER && wParam==91){if(!Visible() || GetTickCount64()-hubSince>=180)KillTimer(surface->Handle(),91);if(Visible())Paint();return true;}
     if (depart >= 0 && ((message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || message == WM_KEYDOWN)) return true;
     if (message == WM_KEYDOWN && wParam == VK_ESCAPE) {
-        if (!corners.Escape() && !tiles.Escape()) Leave();
+        if (pillOpen) AnimatePill(false, 0);
+        else if (!corners.Escape() && !tiles.Escape()) Leave();
         else Paint();
         return true;
     }
@@ -811,7 +821,12 @@ std::optional<bool> FullscreenMedia::DispatchMediaKeys(UINT& message, WPARAM& wP
 
 bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (!surface) return false;
+    if (message == WM_TIMER && w == 92) {
+        StepPill();
+        return true;
+    }
     if (HandleVisibleMessage(message, w)) return true;
+    if (PillInput(message, GET_X_LPARAM(l) / surface->Scale(), GET_Y_LPARAM(l) / surface->Scale())) return true;
     if (corners.Message(message, w, l, surface->Scale()) || tiles.Message(message, w, l, surface->Scale())) return true;
     float scale = surface->Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
     // A point in the player's own units, for its timeline.

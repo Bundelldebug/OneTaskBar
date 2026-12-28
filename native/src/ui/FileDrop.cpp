@@ -65,19 +65,28 @@ public:
         if (!left) delete this;
         return left;
     }
+    HWND owner = nullptr;
+    Com<IDropTargetHelper> helper;
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD, POINTL at, DWORD* effect) override {
         FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
         files = data && data->QueryGetData(&format) == S_OK;
         *effect = Accepts(at) ? DROPEFFECT_LINK : DROPEFFECT_NONE;
         if (files && hovering) hovering(true);
+        POINT point{at.x, at.y};
+        if (files && SUCCEEDED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(helper.Put()))))
+            helper->DragEnter(owner, data, &point, *effect);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL at, DWORD* effect) override {
         *effect = Accepts(at) ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+        POINT point{at.x, at.y};
+        if (helper) helper->DragOver(&point, *effect);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE DragLeave() override {
         if (files && hovering) hovering(false);
+        if (helper) helper->DragLeave();
+        helper.Reset();
         files = false;
         return S_OK;
     }
@@ -87,6 +96,9 @@ public:
         const auto paths = here ? Paths(data) : std::vector<std::wstring>{};
         *effect = paths.empty() ? DROPEFFECT_NONE : DROPEFFECT_LINK;
         files = false;
+        POINT point{at.x, at.y};
+        if (helper) helper->Drop(data, &point, *effect);
+        helper.Reset();
         if (!paths.empty() && dropped) dropped(paths);
         return S_OK;
     }
@@ -136,6 +148,7 @@ void Accept(HWND window, std::function<void(const std::vector<std::wstring>&)> d
             std::function<bool(POINT)> over) {
     if (!window || !OleReady() || registered.count(window)) return;
     auto* target = new Target(std::move(dropped), std::move(hovering), std::move(over));
+    target->owner = window;
     const HRESULT hr = RegisterDragDrop(window, target);
     target->Release();  // the registration holds it
     if (SUCCEEDED(hr)) registered[window] = true;
@@ -166,6 +179,41 @@ bool DragOut(const std::vector<std::wstring>& paths, bool& moved) {
         Com<IDataObject> data;
         if (SUCCEEDED(SHCreateShellItemArrayFromIDLists(UINT(lists.size()), const_cast<PCIDLIST_ABSOLUTE_ARRAY>(lists.data()), items.Put())) && items &&
             SUCCEEDED(items->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(data.Put()))) && data) {
+            Com<IDragSourceHelper> image;
+            if (SUCCEEDED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(image.Put())))) {
+                Com<IShellItemImageFactory> factory;
+                HBITMAP thumbnail = nullptr;
+                if (SUCCEEDED(SHCreateItemFromIDList(lists.front(), IID_PPV_ARGS(factory.Put()))) &&
+                    SUCCEEDED(factory->GetImage(SIZE{88, 88}, SIIGBF_RESIZETOFIT, &thumbnail)) && thumbnail) {
+                    BITMAP dimensions{};
+                    GetObjectW(thumbnail, sizeof(dimensions), &dimensions);
+                    SHDRAGIMAGE preview{{dimensions.bmWidth, dimensions.bmHeight}, {4, 4}, thumbnail, CLR_NONE};
+                    if (FAILED(image->InitializeFromBitmap(&preview, data.Get()))) {
+                        DeleteObject(thumbnail);
+                        thumbnail = nullptr;
+                    }
+                }
+                SHFILEINFOW info{};
+                if (!thumbnail && SHGetFileInfoW(paths.front().c_str(), 0, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON)) {
+                    SHDRAGIMAGE preview{};
+                    preview.sizeDragImage = {40, 40};
+                    preview.ptOffset = {4, 4};
+                    preview.crColorKey = CLR_NONE;
+                    BITMAPINFO bi{};
+                    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), 40, -40, 1, 32, BI_RGB};
+                    void* bits = nullptr;
+                    HDC dc = CreateCompatibleDC(nullptr);
+                    preview.hbmpDragImage = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+                    if (dc && preview.hbmpDragImage) {
+                        auto old = SelectObject(dc, preview.hbmpDragImage);
+                        DrawIconEx(dc, 4, 4, info.hIcon, 32, 32, 0, nullptr, DI_NORMAL);
+                        SelectObject(dc, old);
+                        if (FAILED(image->InitializeFromBitmap(&preview, data.Get()))) DeleteObject(preview.hbmpDragImage);
+                    }
+                    if (dc) DeleteDC(dc);
+                    DestroyIcon(info.hIcon);
+                }
+            }
             auto* source = new Source();
             DWORD effect = DROPEFFECT_NONE;
             const HRESULT hr = DoDragDrop(data.Get(), source, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &effect);

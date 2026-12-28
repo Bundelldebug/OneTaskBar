@@ -237,6 +237,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
       start(L"One TaskBar · start", false, true),
       apps(L"One TaskBar · apps", false, true),
       status(L"One TaskBar · status", false, true) {
+    tileDocks.push_back(this);
     powerReader = std::move(source);
     for (Surface* piece : {&start, &apps, &status}) piece->SetDockGlass();
     pins = LoadDockPins();
@@ -270,6 +271,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
 }
 
 Dock::~Dock() {
+    std::erase(tileDocks, this);
     otb_cover_watch(apps.Handle(), 0, nullptr, 0);
     icon_loader::Forget(apps.Handle());
     if (shellIconWatch) {

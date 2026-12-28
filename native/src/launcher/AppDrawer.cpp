@@ -1,3 +1,4 @@
+#include "dock/Dock.h"
 #include "launcher/AppDrawer.h"
 #include "ui/Loc.h"
 
@@ -38,6 +39,11 @@ AppDrawer::AppDrawer() : AdaptiveLauncher(L"One TaskBar · apps", 32) {
         if (search) search(text);
     };
     TileDrag::Host dragging;
+    dragging.pin = [this](const std::wstring& key, POINT point) {
+        for (const auto& tile : Current())
+            if (tile.key == key) return Dock::PinTileAt(tile, point);
+        return false;
+    };
     dragging.render = [this] {
         if (surface.Visible()) Render();
     };

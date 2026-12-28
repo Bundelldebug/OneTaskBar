@@ -61,6 +61,7 @@ Island::Island() : surface(L"One TaskBar · island", false, true) {
     spring.Reset(1);
     {
         const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+        headlinePoster = settings["NowBarLargeCover"].Bool(false);
         pilled = settings["IslandPill"].Bool(false);
         squircled = !pilled && settings["SquircleIsland"].Bool(false);
     }
@@ -109,6 +110,7 @@ void Island::Band(bool on) {
 }
 
 Island::~Island() {
+    headlinePlayer.Stop(surface.Handle());
     file_drop::Forget(surface.Handle());
     WatchSafeArea(false);
     safeCurtain.reset();
@@ -131,7 +133,7 @@ void Island::PlaceHost() {
     float scale = surface.Scale();
     // The pill's day opens below it, taller than the cards.
     const float wanted = squircled ? std::max({36.f, current.bottom + 2, to.bottom + 2}) : pilled ? std::max(kHostHeight, DashboardHeight() + 24) : kHostHeight;
-    int width = int(kHostWidth * scale + .5f), height = int(std::ceil(wanted * scale));
+    int width = int((squircled ? 416.f : kHostWidth) * scale + .5f), height = int(std::ceil(wanted * scale));
     int x = info.rcMonitor.left + (info.rcMonitor.right - info.rcMonitor.left - width) / 2;
     RECT old{};
     GetWindowRect(surface.Handle(), &old);
@@ -240,6 +242,7 @@ bool Island::ActivityFlightTarget(HMONITOR on, RECT& rect, const std::wstring& k
 
 void Island::Refresh() {
     const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    headlinePoster = settings["NowBarLargeCover"].Bool(false);
     const bool pill = settings["IslandPill"].Bool(false);
     bool wanted = !pill && settings["SquircleIsland"].Bool(false);
     if (wanted != squircled || pill != pilled) {
@@ -488,6 +491,10 @@ std::optional<bool> Island::HandleIslandUpdate(UINT& message, WPARAM& wParam, LP
         result = TRUE;
         return true;
     case WM_TIMER:
+        if (wParam == 731) {
+            if (headlinePlayer.Tick(surface.Handle(), squircled && content.kind == Kind::Card && content.source == Source::Media, media)) Render();
+            return true;
+        }
         if (wParam == kHold && holdArmed) {
             return ReleaseHeldSource();
         }
@@ -981,6 +988,7 @@ void Island::Render() {
             else KillTimer(island.surface.Handle(), kScroll);
         }
     } pace{*this};
+    headlinePlayer.Update(surface.Handle(), squircled && content.kind == Kind::Card && content.source == Source::Media, media);
     return DrawIslandCircle();
 }
 

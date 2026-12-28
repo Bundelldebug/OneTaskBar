@@ -359,6 +359,34 @@ void NowBar::ExerciseRibbonFrames(double& paintCpuUs, double& paintWallUs, auto&
     CheckInterruptedOpen(check, bar, width, capture, commands, click, opened);
 }
 
+// The headline capsule: black with the cover as its inset tile, and the usual player when opened.
+void NowBar::CheckHeadline(auto& check, auto& bar, const auto& cover, auto& capture) {
+    data::SetPreferenceNumber("NowBarStyle", 2);
+    data::SetPreference("Animations", true);
+    style::Reload();
+    bar.media.cover = cover;
+    bar.media.playing = true;
+    bar.Conceal(false);
+    bar.Refresh();
+    PumpReference(900);
+    check(L"Headline selectable and shown", bar.headlineStyle && bar.shown && !bar.expanded && capture(L"headline-bottom"));
+    const float scale = bar.surface->Scale();
+    POINT at{LONG((bar.current.x - bar.host.x + bar.current.w * .5f) * scale), LONG((bar.current.y - bar.host.y + 7) * scale)};
+    ClientToScreen(bar.Handle(), &at);
+    HDC screen = GetDC(nullptr);
+    const COLORREF face = GetPixel(screen, at.x, at.y);
+    ReleaseDC(nullptr, screen);
+    check(L"Headline face is black", face != CLR_INVALID && GetRValue(face) < 24 && GetGValue(face) < 24 && GetBValue(face) < 24);
+    bar.SetExpanded(true);
+    PumpReference(80);
+    capture(L"headline-opening-080");
+    PumpReference(1000);
+    check(L"Headline opens the full player", bar.expanded && bar.current.h > 44 && capture(L"headline-expanded"));
+    bar.SetExpanded(false);
+    PumpReference(1000);
+    check(L"Headline folds back", !bar.expanded && std::abs(bar.current.h - 44) < 1);
+}
+
 bool NowBar::CheckReference() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     bool passed = true;
@@ -395,7 +423,10 @@ bool NowBar::CheckReference() {
         bar.Refresh();
         PumpReference(300);
         check(L"Short title keeps width and has no marquee timer", bar.Fit(false).w == width && !bar.capsuleTitle.Moving() && !bar.titleTimer);
+        const auto cover = bar.media.cover;
         ExerciseRibbonFrames(paintCpuUs, paintWallUs, check, bar, width, wavePixels, capture);
+        CheckHeadline(check, bar, cover, capture);
+        data::SetPreferenceNumber("NowBarStyle", 1);
     }
     return SetReferenceStyle(passed, paintCpuUs, paintWallUs, checks, check, original);
 }

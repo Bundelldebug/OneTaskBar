@@ -225,6 +225,13 @@ void TileDrag::Preview(float x, float y) {
 }
 
 void TileDrag::Drop(float x, float y) {
+    POINT at{};
+    input::PointerPosition(&at);
+    if (host.pin && host.pin(source, at)) {
+        Finish();
+        host.render();
+        return;
+    }
     bool changed = false, closeFolder = false;
     int target = At(x, y);
     if (!folder.empty() && Inside(title, x, y)) {

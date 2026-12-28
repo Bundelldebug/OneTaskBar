@@ -60,8 +60,10 @@ inline std::function<bool(const Pin& pin, const RECT& icon, HWND minimized, std:
 // pill (volume, battery, clock), each a squircle of live blur along the bottom of the primary display.
 // Preview mode floats it just above the C# dock's reserved band so both can run; replace mode reserves the bottom
 // band itself as an appbar.
+struct StartTile;
 class Dock {
 public:
+    static bool PinTileAt(const StartTile& tile, POINT at);
     explicit Dock(bool replace, HMONITOR monitor = nullptr, bool showApps = true, bool showStatus = true,
                   std::function<int(bool&)> powerReader = {});
     // Win+number: app `index` of the row, or one more window of it.
@@ -198,6 +200,7 @@ private:
     friend class PinnedTrayChecks;
     Dock* Origin() const;
     void Select();
+    static inline std::vector<Dock*> tileDocks;
     static inline Dock* selected = nullptr;
     Dock* master = nullptr;
     HMONITOR fixedMonitor = nullptr;

@@ -1232,6 +1232,30 @@ bool FullscreenMedia::CheckActivityHub(std::string& report){
     f.hubOffset=0;f.ProbeViewport(540,420);f.Paint();Settle(100);
     expect(f.hubPageSize>=1&&f.hubPageSize<=2,"compact viewport switches to a bottom activity strip");
     expect(SaveProbeWindow(f.surface->Handle(),DataFolder()+L"\\companion-fullscreen-compact.png"),"capture compact player and bottom strip");
+    f.surface->OnMessage([&](UINT m, WPARAM w, LPARAM l, LRESULT& result) {
+        return m == WM_TIMER && w == 92 && f.Message(m, w, l, result);
+    });
+    f.Probe(true);
+    f.ProbeViewport(800, 510);
+    Settle(120);
+    const float x = 400, y = 444;
+    expect(SaveProbeWindow(f.surface->Handle(), DataFolder()+L"\\stack-media.png"), "stacked media pill");
+    f.PillInput(WM_LBUTTONDOWN, x, y);
+    f.PillInput(WM_MOUSEMOVE, x-78, y);
+    f.PillInput(WM_LBUTTONUP, x-78, y);
+    Settle(370);
+    expect(f.pillKey == L"fixture:timer" && !f.pillHeld, "swipe reveals timer");
+    f.PillInput(WM_LBUTTONDOWN, x, y);
+    f.PillInput(WM_LBUTTONUP, x, y);
+    Settle(90);
+    SaveProbeWindow(f.surface->Handle(), DataFolder()+L"\\stack-expanding.png");
+    Settle(320);
+    expect(f.pillExpand == 1 && f.pillBounds.bottom == 486 && f.pillBounds.top < 350, "activity grows from bottom");
+    SaveProbeWindow(f.surface->Handle(), DataFolder()+L"\\stack-timer.png");
+    f.TurnPill(-1);
+    Settle(350);
+    expect(f.pillKey.empty() && !f.pillOpen, "reverse returns to media");
+    f.Probe(false);
     f.hubEnabled=false;f.Paint();expect(std::none_of(f.spots.begin(),f.spots.end(),[](const auto& s){return s.id>=810&&s.id<=825;}),"legacy fullscreen removes board controls");
     f.Close();return ok;
 }

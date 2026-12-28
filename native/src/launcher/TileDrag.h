@@ -20,6 +20,7 @@ namespace otb {
 class TileDrag {
 public:
     struct Host {
+        std::function<bool(const std::wstring&, POINT)> pin;
         std::function<void()> render;
         std::function<void()> resetPresses;
         // The tile's own drawing at `box`, for the picture under the pointer.
