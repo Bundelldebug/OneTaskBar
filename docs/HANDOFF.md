@@ -1,5 +1,11 @@
 # Shared handoff
 
+## A1F4 applied, final A1F5 verification on 94120fe, STOP after A1F5
+2026-12-28 14:13 KST. A1F4 dc4cda1 applied SHA256 BB18D96C147B5283B8073B4D2392EBE56E6AAEA7C47FF79C8A1BBF9F4D7DE26E. Backup under .qa-data/loop-a1f4/applied matched A1F3. App and guard 3404 and 34732 responding. 111/111 isolated checks and Recovery, Panels, Runtime passed and restored.
+- A1F4 after-idle/music CPU 0.2447/0.1218%, 4.4652/1.8922% one-core cycles, private 172.52/194.71 MiB, 2.33/37.74 fps. The first idle run had unexpected animation and increased CPU, cause unknown. Paired idle rechecks A1F3 and A1F4 yielded 0.0752/0.0552%, cycles 1.2834/1.1934%, 169.5/168.9 MiB, 0 fps for both. All restored. Tray reads 13/16. No sustained CPU improvement established.
+- Final A1F5 code 282b228. ink.rs adds per-mark colours, thickness, highlighter strength, solid rectangles and reset. FeatureChecks.cpp, native README and four build IDs updated. Rust 153 passed, 4 ignored. Session 18171 building and checking loc, rows, features and pinned-tray under .qa-data/loop-a1f5. Inspect both shot-styles and shot-styles-rotated, verify, back up and install. Then run python -X utf8 .qa-data/version-report/make.py --final with prepared 19-version data.json, deliver HTML and ZIP, delete heartbeat. No next version or publication.
+
+
 ## Owner's new limit on 2026-12-28 — finish A1F5 and stop
 This supersedes all open-ended loop instructions. Complete the running A1F4 verification below, remeasure and apply with backup. Then finish only A1F5, verify and install, stop and delete the heartbeat. No A1F6. Supply a Korean version-by-version report with real test screenshots for A1D5 through A1F5, local only.
 - Base 442433d. Reports prepared under ignored .qa-data/version-report with data.json and make.py, 18 entries so far. Add A1F5 screenshots and details before final generation. A1F4 session 81401 still active, no duplicate builds. A1F5 planned for per-mark style controls on image pins.
