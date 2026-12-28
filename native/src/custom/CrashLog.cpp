@@ -13,7 +13,7 @@
 
 namespace otb::custom {
 namespace {
-std::wstring logPath;
+std::wstring& logPath = *new std::wstring;  // never freed: a crash may come while the program ends
 std::string Where(DWORD64 address) {
     char text[96];
     HMODULE module = nullptr;

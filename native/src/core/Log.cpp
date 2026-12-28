@@ -69,9 +69,10 @@ std::wstring DataFolder() {
 
 void Log(const std::string& area, const std::string& message) {
     std::lock_guard<std::mutex> lock(gate);
-    static const std::wstring path = [] {
-        auto made = DataFolder() + L"\\native.log";
-        Trim(made);
+    // Never freed: a worker may still write while the program ends, and a freed name made a file of its own.
+    static const std::wstring& path = *[] {
+        auto made = new std::wstring(DataFolder() + L"\\native.log");
+        Trim(*made);
         return made;
     }();
     FILE* file = _wfopen(path.c_str(), L"ab");
