@@ -32,7 +32,8 @@ from Quick Settings. Select an image to paste it. Right-click to copy it or pin 
 screen for annotation. The pin on the card keeps it in the list when you clear other entries.
 
 Image history starts off. It stores up to 16 MiB of losslessly packed RGB data in memory, plus thumbnails.
-It accepts 16-bit RGB555 and RGB565 and standard 24/32-bit Windows bitmaps without accompanying text.
+It accepts uncompressed 1/4/8-bit palette images, 16-bit RGB555 and RGB565 and standard 24/32-bit Windows bitmaps without accompanying text.
+Images with up to 256 colours can share a palette within each entry when that saves memory.
 Images are opaque. Screenshots up to 8,388,608 pixels (including 3840 × 2160) fit if their packed data fits the budget.
 It skips oversized images and items excluded from history. Turning it off clears saved images,
 including pinned history entries. Images already pinned to the desktop remain separate.

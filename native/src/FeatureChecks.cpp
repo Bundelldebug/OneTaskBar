@@ -496,6 +496,38 @@ void FeatureChecks::Clipboard(auto& check, auto& capture) {
     panel.Extra(WM_KEYDOWN, VK_F2, 0, keyResult);
     history::ClearUnpinned();
     check(history::Snapshot().size() == 1, "clear keeps pinned image");
+    {
+        BITMAPINFOHEADER head{};
+        head.biSize = sizeof(head);
+        head.biWidth = 256;
+        head.biHeight = -128;
+        head.biPlanes = 1;
+        head.biBitCount = 8;
+        head.biClrUsed = 4;
+        std::vector<DWORD> dib(sizeof(head) / 4 + 4 + 256 * 128 / 4);
+        memcpy(dib.data(), &head, sizeof(head));
+        auto colours = dib.data() + sizeof(head) / 4;
+        colours[0] = 0x203565;
+        colours[1] = 0x327fa5;
+        colours[2] = 0x8be1cf;
+        colours[3] = 0xffda81;
+        auto pixels = reinterpret_cast<BYTE*>(colours + 4);
+        for (int y = 0; y < 128; ++y) {
+            for (int x = 0; x < 256; ++x) {
+                const int radius = (x - 128) * (x - 128) + (y - 64) * (y - 64);
+                pixels[y * 256 + x] = radius < 900 ? 3 : (x + y + radius / 800) % 3;
+            }
+        }
+        history::Entry indexed{L"256 × 128", false, now};
+        indexed.image.reset(otb_clip_image(dib.data(), dib.size() * 4, &indexed.preview), otb_clip_release);
+        check(indexed.image && otb_clip_bytes(indexed.image.get()) == 256 * 128 + 16, "indexed image storage");
+        if (indexed.image) {
+            history::RecordImage(indexed);
+            panel.Filter();
+            panel.Render();
+            capture(panel.Handle(), L"clipboard-palette");
+        }
+    }
     history::KeepImages(false);
     check(history::Snapshot().empty(), "turning off clears pinned images");
     // Start the text fixture with the same selection state as a newly opened panel.

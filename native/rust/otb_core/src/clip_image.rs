@@ -6,15 +6,39 @@ use windows::Win32::Foundation::{HWND, POINT};
 #[cfg(test)]
 use crate::ink::Ink;
 
-// Only opaque RGB enters history. Keep either three bytes per pixel or
-// a colour and a repeat count per run, whichever fits in less space.
+// Choose a deterministic representation from opaque pixels so identical
+// artwork copied in different bitmap formats still shares a history entry.
 #[derive(PartialEq)]
 enum Stored {
+    Indexed(Box<[u32]>, Box<[u8]>),
     Runs(Box<[u32]>),
     Rgb(Box<[[u8; 3]]>),
 }
 
 impl Stored {
+    fn indexed(source: &[u32], limit: usize) -> Option<Self> {
+        let space = limit.checked_sub(source.len())?;
+        let mut lookup = std::collections::HashMap::new();
+        let mut palette = Vec::new();
+        let mut indices = Vec::with_capacity(source.len().min(1024));
+        for &colour in source {
+            let index = match lookup.get(&colour) {
+                Some(&index) => index,
+                None => {
+                    if palette.len() == 256 || (palette.len() + 1) * 4 > space {
+                        return None;
+                    }
+                    let index = palette.len() as u8;
+                    palette.push(colour);
+                    lookup.insert(colour, index);
+                    index
+                }
+            };
+            indices.push(index);
+        }
+        Some(Self::Indexed(palette.into_boxed_slice(), indices.into_boxed_slice()))
+    }
+
     fn pack(source: &[u32]) -> Option<Self> {
         const BUDGET: usize = 16 * 1024 * 1024;
         let limit = (source.len() * 3).min(BUDGET);
@@ -33,6 +57,12 @@ impl Stored {
             })
         };
         let count = encoded().take(limit / 4 + 1).count();
+        let best = (count * 4).min(limit);
+        if best > source.len() + 4 {
+            if let Some(indexed) = Self::indexed(source, best - 1) {
+                return Some(indexed);
+            }
+        }
         if count * 4 <= limit {
             let mut runs = Vec::with_capacity(count);
             runs.extend(encoded());
@@ -53,6 +83,9 @@ impl Stored {
 
     fn append(&self, out: &mut Vec<u32>, alpha: u32) {
         match self {
+            Self::Indexed(palette, indices) => {
+                out.extend(indices.iter().map(|&i| palette[i as usize] | alpha));
+            }
             Self::Runs(runs) => {
                 for &value in runs.iter() {
                     out.resize(
@@ -86,6 +119,7 @@ impl Image {
 #[no_mangle]
 pub extern "C" fn otb_clip_bytes(image: &Image) -> usize {
     match &image.pixels {
+        Stored::Indexed(palette, indices) => palette.len() * 4 + indices.len(),
         Stored::Runs(runs) => runs.len() * 4,
         Stored::Rgb(rgb) => rgb.len() * 3,
     }
@@ -144,6 +178,34 @@ pub struct Preview {
     pixels: *const u32,
 }
 
+// BI_RGB tables are RGBQUADs. Rows start on DWORD boundaries and
+// each byte contains its leftmost index in the most significant bits.
+fn palette_pixels(dib: &[u8], header: usize, w: usize, height: i32, bits: usize, used: usize) -> Option<Vec<u32>> {
+    let maximum = 1usize << bits;
+    let count = if used == 0 { maximum } else { used };
+    if count > maximum {
+        return None;
+    }
+    let start = header + count * 4;
+    let table: Vec<u32> = dib.get(header..start)?.chunks_exact(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], 0]))
+        .collect();
+    let stride = (w * bits).div_ceil(32) * 4;
+    let rows = height.unsigned_abs() as usize;
+    let data = dib.get(start..start + rows * stride)?;
+    let mut pixels = Vec::with_capacity(w * rows);
+    for y in 0..rows {
+        let row = if height < 0 { y } else { rows - 1 - y };
+        let bytes = &data[row * stride..][..stride];
+        for x in 0..w {
+            let bit = x * bits;
+            let index = (bytes[bit / 8] as usize >> (8 - bits - bit % 8)) & (maximum - 1);
+            pixels.push(*table.get(index)?);
+        }
+    }
+    Some(pixels)
+}
+
 fn decode(dib: &[u8]) -> Option<(Box<Image>, Preview)> {
     let head = dib.get(..40)?;
     let word = |i: usize| i32::from_le_bytes(head[i..i + 4].try_into().unwrap());
@@ -153,14 +215,21 @@ fn decode(dib: &[u8]) -> Option<(Box<Image>, Preview)> {
         || w <= 0
         || h <= 0
         || i64::from(w) * i64::from(h) > 8 * 1024 * 1024
-        || word(32) != 0
+        || (word(32) != 0 && !matches!(word(12) >> 16, 1 | 4 | 8))
     {
         return None;
     }
     if w > 16384 || h > 16384 {
         return None;
     }
-    let (pixels, width, height) = if word(12) >> 16 == 16 {
+    let bits = word(12) >> 16;
+    let (pixels, width, height) = if matches!(bits, 1 | 4 | 8) {
+        if word(16) != 0 {
+            return None;
+        }
+        let pixels = palette_pixels(dib, word(0) as usize, w as usize, word(8), bits as usize, word(32) as usize)?;
+        (pixels, w, h)
+    } else if bits == 16 {
         (rgb16(dib, word(0) as usize, w, word(8), word(16))?, w, h)
     } else {
         if word(16) == 3 && dib.get(40..52)? != [0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 0] {
@@ -289,6 +358,45 @@ fn history_noisy_rgb_and_budget() {
     assert_eq!(image.original(), source);
     assert_eq!(image.bitmap(), dib);
     assert!(Stored::pack(&(0..6_000_000).collect::<Vec<_>>()).is_none());
+}
+
+#[test]
+fn palette_rows_and_bounds() {
+    for (bits, row) in [(1, 0x5fu32), (4, 0xaaaa0f01), (8, 0xaa000100)] {
+        let mut dib = clip::bitmap_header(3, 2);
+        dib[2] = 2;
+        dib[3] = (bits << 16) | 1;
+        dib[5] = 8;
+        dib[8] = if bits == 1 { 0 } else { 2 };
+        dib.extend([0xff123456, 0xabcdef, 0, row]);
+        let read = |data: &[u32]| decode(clip::bytes_of(data));
+        let a = 0x123456;
+        let b = 0xabcdef;
+        assert_eq!(read(&dib).unwrap().0.original(), [a, b, a, a, a, a]);
+        dib[2] = (-2i32) as u32;
+        assert_eq!(read(&dib).unwrap().0.original(), [a, a, a, a, b, a]);
+        assert!(read(&dib[..13]).is_none());
+        dib[8] = 257;
+        assert!(read(&dib).is_none());
+        dib[8] = 2;
+        dib[4] = 1;
+        assert!(read(&dib).is_none());
+        if bits != 1 {
+            dib[4] = 0;
+            dib[13] = 0xff;
+            assert!(read(&dib).is_none());
+        }
+    }
+}
+
+#[test]
+fn palette_budget_and_restore() {
+    let source: Vec<u32> = (0..65536).map(|i| i % 256).collect();
+    let dib = clip::marked_bitmap(&source, 256, 256, &Ink::default());
+    let (image, _) = decode(clip::bytes_of(&dib)).unwrap();
+    assert_eq!(otb_clip_bytes(&image), 65536 + 1024);
+    assert_eq!(image.original(), source);
+    assert_eq!(image.bitmap(), dib);
 }
 
 #[test]
