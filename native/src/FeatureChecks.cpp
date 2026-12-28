@@ -279,6 +279,28 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
             SendMessageW(whole, WM_KEYDOWN, VK_ADD, 0);
             GetWindowRect(whole, &nudged);
             check(EqualRect(&centered, &nudged), "keypad plus restores size and center");
+            const auto tool = [&](WPARAM key) { SendMessageW(whole, WM_KEYDOWN, key, 0); };
+            tool('7');
+            tool(VK_OEM_6);
+            tool('A');
+            mark(0, 250, 90, 205, 140);
+            tool('5');
+            tool('O');
+            mark(0, 95, 211, 285, 247);
+            tool('6');
+            tool('T');
+            mark(MK_CONTROL, 320, 261, 445, 283);
+            tool('8');
+            tool('B');
+            mark(0, 355, 108, 460, 137);
+            tool('Z');
+            tool('9');
+            tool('Y');
+            Pump(150);
+            check(SaveProbeWindow(whole, DataFolder() + L"\\shot-styles.png"), "per-mark styles survive undo, reset and redo");
+            tool('R');
+            Pump(150);
+            check(SaveProbeWindow(whole, DataFolder() + L"\\shot-styles-rotated.png"), "rotate coloured marks and block");
             SendMessageW(whole, WM_NCRBUTTONUP, 0, 0);
         }
         Pump(300);

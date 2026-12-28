@@ -21,6 +21,10 @@ Use the arrow keys to move the image one pixel, or hold Shift to move ten. C cen
 current work area. Plus and minus zoom the image. Page Up and Page Down change opacity.
 Press 1 for original size, F to fit within the current work area, or 0 to restore full opacity.
 Press A for an arrow, D for a double-ended arrow, S for a straight line or O for an oval.
+Use the top-row keys 3 through 8 to select red (yellow highlight), blue, green, purple, white or charcoal.
+The bracket keys [ and ] adjust stroke width. T cycles highlight strength from 50% to 75%, 25% and back.
+B arms a solid rectangle for one drag. The underlying source is unchanged. Key 9 resets the drawing style.
+These choices affect future marks on this pin. Previous marks keep their style through undo, redo and rotation.
 Drag once to draw. Escape cancels a pending tool. A normal drag then moves the pin again.
 R rotates right, L rotates left, and 2 turns the picture 180 degrees. H mirrors left to right
 and V flips top to bottom. The marks move with the image, including marks restored with Y.
