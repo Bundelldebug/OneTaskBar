@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1F3 applied, A1F4 maintenance started on 611dde3
+2026-12-28 10:19 KST. A1F3 code 2973fd7 installed SHA256 2B25FE07978FF1C838B3F0927B1F106C6D23349C08A48DF4F482F05EE826B165. Backup .qa-data/loop-a1f3/applied/previous.exe matched A1F2. Verified responding app and guard 23680 and 37748 before baseline. 4/4 checks passed. Inspected both UI versions of search-mid-date.png and search-next-week.png. Suggestions only, no live reminders created.
+- Immediately started A1F4 baseline session 35465 in .qa-data/loop-a1f4/before-idle and before-music. Verify both summaries and restoration before other builds or tests. Compare tray pins and assistants profiles with A1F1, address redundant work and make four improvements, run full Test-All and measure again. Back up and install only after verification, then start A1F5. No push or publication.
+
+
 ## A1F2 applied, A1F3 started immediately on 56973f8
 2026-12-28 10:13 KST. A1F2 e64d2a6 installed SHA256 F0C3617F5A01DDACF77AC26EBD69B5DAC0874D7DA011B51BA14CED41356F8446. Backup .qa-data/loop-a1f2/applied/previous.exe matched A1F1. Processes 5272 and 36332 responding. Checks 4/4 passed. Inspected both features-{95,100}/clipboard-palette.png, synthetic data only. Indexed 256x128 fixture used 32784 bytes for pixels and palette. No third-party clipboard test.
 - A1F3 code 2973fd7. answers.rs adds dates in the middle of a phrase, Korean next-week weekdays, three-part dates, split AM/PM, noon and midnight, and range checks. Day only, time stays in the title. Updated FeatureChecks.cpp, native README and four build identifiers. Rust 149 passed, 4 ignored. Session 80700 building and checking loc, rows and features in .qa-data/loop-a1f3. Check summaries and inspect checks/matrix/features-{95,100}/search-mid-date.png and search-next-week.png. Verify, back up and apply, then begin A1F4 immediately with idle/music baseline and full maintenance. No push or publication.
