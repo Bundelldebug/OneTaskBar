@@ -1,5 +1,11 @@
 # Shared handoff
 
+## A1F4 full maintenance verification running, base 4e823af
+2026-12-28 10:27 KST. Code dc4cda1, SHA256 BB18D96C147B5283B8073B4D2392EBE56E6AAEA7C47FF79C8A1BBF9F4D7DE26E. New Rust tray_grid.rs, lib.rs and RustFeatures.h fit popup columns and hit areas to small screens. TrayPanel.cpp/h retains hover and held presses through picture refreshes, cancels stale presses, reuses unchanged artwork and reflows without replaying entrance. PinnedTray.cpp and PinnedTrayRead.cpp/h reuse UIA query descriptions and cache root visibility per scan. Updated PinnedTrayChecks.cpp, README and build identifiers.
+- Baseline A1F3 before-idle and before-music under .qa-data/loop-a1f4 passed and restored. CPU 0.0920/0.0911%, one-core cycles 0.8308/1.2271%, final private 167.68/182.16 MiB, 0/37.78 fps. Idle tray pins 11 scans 210 Mcycles, assistants 140 Mcycles. No speed claim. GNU rustfmt unavailable, used installed MSVC rustfmt. Rust 151 passed, 4 ignored. Targeted pinned-tray 2/2 passed. Inspected target/matrix/pinned-tray-{95,100}/pinned-more.png and pinned-held.png. Owned windows only. No live Explorer actions or physical multi-monitor test.
+- Session 81401 running Test-All under .qa-data/loop-a1f4/full. Do not duplicate. Check test-all.log and summaries for failures and all three restorations. Then remeasure after-idle and after-music, verify hash and apply with backup. Verify app and guard, start A1F5 immediately, no push or publication.
+
+
 ## A1F3 applied, A1F4 maintenance started on 611dde3
 2026-12-28 10:19 KST. A1F3 code 2973fd7 installed SHA256 2B25FE07978FF1C838B3F0927B1F106C6D23349C08A48DF4F482F05EE826B165. Backup .qa-data/loop-a1f3/applied/previous.exe matched A1F2. Verified responding app and guard 23680 and 37748 before baseline. 4/4 checks passed. Inspected both UI versions of search-mid-date.png and search-next-week.png. Suggestions only, no live reminders created.
 - Immediately started A1F4 baseline session 35465 in .qa-data/loop-a1f4/before-idle and before-music. Verify both summaries and restoration before other builds or tests. Compare tray pins and assistants profiles with A1F1, address redundant work and make four improvements, run full Test-All and measure again. Back up and install only after verification, then start A1F5. No push or publication.
