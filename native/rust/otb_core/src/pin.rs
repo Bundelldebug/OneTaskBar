@@ -113,6 +113,46 @@ impl Pin {
         }
     }
 
+    fn adjust(&mut self, window: HWND, action: crate::pin_keys::Action) {
+        use crate::pin_keys::{position, Action};
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
+
+        if let Action::Opacity(step) = action {
+            let next = (self.alpha + step as f32 * 0.1).clamp(0.2, 1.);
+            if next != self.alpha {
+                self.alpha = next;
+                self.redraw(window);
+            }
+            return;
+        }
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(window, &mut rect) }.is_err() {
+            return;
+        }
+        let center = POINT { x: rect.left + (rect.right - rect.left) / 2, y: rect.top + (rect.bottom - rect.top) / 2 };
+        if let Action::Zoom(step) = action {
+            let previous = self.size;
+            self.resized(step);
+            if self.size != previous {
+                let (width, height) = self.shown();
+                self.show(window, POINT { x: center.x - width / 2, y: center.y - height / 2 });
+            }
+            return;
+        }
+        let (_, work) = scale_at(center);
+        if work.right <= work.left || work.bottom <= work.top {
+            return;
+        }
+        let delta = match action {
+            Action::Move(x, y) => Some((x, y)),
+            _ => None,
+        };
+        let (x, y) = position(rect, work, delta);
+        if x != rect.left || y != rect.top {
+            let _ = unsafe { SetWindowPos(window, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+        }
+    }
+
     fn view_key(&mut self, window: HWND, key: usize) {
         if key == 0x30 {
             if self.alpha != 1. {
@@ -244,7 +284,14 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             pin.ink.cancel_tool();
             return DefWindowProcW(window, message, w, l);
         }
-        WM_KEYDOWN if pin.note.is_none() && !pin.ink.drawing() && pin.middle.is_none() && l.0 & (1 << 30) == 0 => {
+        WM_KEYDOWN if pin.note.is_none() && !pin.ink.drawing() && pin.middle.is_none() => {
+            if let Some(action) = crate::pin_keys::action(w.0, GetKeyState(VK_SHIFT.0.into()) < 0) {
+                pin.adjust(window, action);
+                return LRESULT(0);
+            }
+            if l.0 & (1 << 30) != 0 {
+                return LRESULT(0);
+            }
             match w.0 {
                 key if pin.ink.arm(key) => {}
                 _ if w.0 as u16 == VK_ESCAPE.0 && pin.ink.cancel_tool() => {}

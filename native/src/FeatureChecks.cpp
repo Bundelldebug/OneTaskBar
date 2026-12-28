@@ -259,6 +259,25 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
             mark(0, 115, 310, 260, 310);
             Pump(150);
             check(SaveProbeWindow(whole, DataFolder() + L"\\shot-shapes.png"), "four one-shot drawing tools");
+            SendMessageW(whole, WM_KEYDOWN, 'C', 0);
+            RECT centered{}, nudged{};
+            GetWindowRect(whole, &centered);
+            SendMessageW(whole, WM_KEYDOWN, VK_RIGHT, 0);
+            GetWindowRect(whole, &nudged);
+            check(nudged.left > centered.left && nudged.top == centered.top, "arrow nudges the pin");
+            SendMessageW(whole, WM_KEYDOWN, 'C', 0);
+            GetWindowRect(whole, &nudged);
+            check(EqualRect(&centered, &nudged), "center returns the pin to its prior work area position");
+            SendMessageW(whole, WM_KEYDOWN, VK_SUBTRACT, 0);
+            GetWindowRect(whole, &nudged);
+            check(nudged.right - nudged.left < 600, "keypad minus shrinks the pin");
+            SendMessageW(whole, WM_KEYDOWN, VK_NEXT, 0);
+            SendMessageW(whole, WM_KEYDOWN, VK_PRIOR, 0);
+            Pump(150);
+            check(SaveProbeWindow(whole, DataFolder() + L"\\shot-keyboard.png"), "keyboard zoom and opacity");
+            SendMessageW(whole, WM_KEYDOWN, VK_ADD, 0);
+            GetWindowRect(whole, &nudged);
+            check(EqualRect(&centered, &nudged), "keypad plus restores size and center");
             SendMessageW(whole, WM_NCRBUTTONUP, 0, 0);
         }
         Pump(300);

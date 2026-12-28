@@ -9,6 +9,8 @@ data files and writes them only while the C# app is not running. Working rules: 
 Click the screenshot preview to pin it. Drag with Shift to draw, Ctrl to highlight an area,
 or Ctrl+Shift to outline a rectangle. Shift+right-click undoes the last mark.
 Ctrl+Shift+right-click restores it. With the picture focused, press Z to undo or Y to redo.
+Use the arrow keys to move the image one pixel, or hold Shift to move ten. C centers it in the
+current work area. Plus and minus zoom the image. Page Up and Page Down change opacity.
 Press 1 for original size, F to fit within the current work area, or 0 to restore full opacity.
 Press A for an arrow, D for a double-ended arrow, S for a straight line or O for an oval.
 Drag once to draw. Escape cancels a pending tool. A normal drag then moves the pin again.

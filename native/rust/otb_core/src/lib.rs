@@ -58,6 +58,7 @@ mod outbound;
 mod display_options;
 pub mod pin;
 mod pin_transform;
+mod pin_keys;
 pub mod power_plan;
 pub mod qr;
 pub mod quiet;
