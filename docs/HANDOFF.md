@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1F1 maintenance verification in progress, base 7eb513b
+2026-12-28 09:40 KST. Code 25b08de. Rust dates.rs and RustFeatures.h handle month clamping, years and week/month ends. CalendarPanel.cpp/h keeps selection with the page, jumps to adjacent reminder dates and avoids a second paint for spillover cells. Holiday cache limited to three years. FeatureChecks.cpp/h adds synthetic navigation, cache checks and pictures. Updated native README, Build-Native, CMakeLists, Build-Package and windows-build workflow.
+- A1E9 before-idle and before-music passed and restored in .qa-data/loop-a1f1. CPU 0.0363/0.0753%, one-core cycles 0.6866/1.1645%, final private 170.86/199.03 MiB and 0/38.72 fps. Assistants led the idle profile. Calendar cache limits address browsing growth only. Idle memory remains open.
+- Rust 147 passed, 4 ignored. Session 11689 building and running Test-All in .qa-data/loop-a1f1/full. Do not duplicate. Check build.log, test-all.log, matrix and restored sessions, inspect features-{95,100}/calendar-reminder.png and calendar-leap.png, measure after-idle and after-music. Then verify SHA256, back up and apply, check app and guard and start A1F2 immediately. No push or publication.
+
 ## A1E9 applied, A1F1 maintenance started on 23d2dc6
 2026-12-28 09:33 KST. Code 9197361 installed SHA256 475781031A3540404FED72836D37058B7EADF215924C80E2D5384450E17D0504. Verified A1E8 backup under .qa-data/loop-a1e9/applied and responding app/guard 9164 and 39796 before measurements. 4/4 checks passed. Inspected both checks/matrix/features-{95,100}/shot-keyboard.png. Synthetic keys only, physical input untested.
 - Started A1F1 immediately. Session 35967 measures before-idle and before-music in .qa-data/loop-a1f1. Check summaries and restoration before any other build/test. Next review profiles and docs/COMPETITION.md, optimize, implement four improvements, run full Test-All, remeasure, verify and apply with backup. Continue directly with A1F2. No push or publication.
