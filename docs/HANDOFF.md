@@ -1,5 +1,9 @@
 # Shared handoff
 
+## A1E8 verification running, base 88348ab, code 60777f1
+A1E7 installed. A1E8 adds one-shot arrows, double arrows, lines and ovals with cancellation and undo/redo in ink_shape.rs, ink.rs, lib.rs, pin.rs, FeatureChecks.cpp, README and four identifiers. Rust release 145 passed and 4 ignored.
+- Session 16287 builds then runs loc, rows, features in .qa-data/loop-a1e8. Check build.log, checks.log, checks/matrix/*/summary.json and inspect features-{95,100}/shot-shapes.png before verified application. Start A1E9 immediately on installation. Next maintenance A1F1. No push or publication.
+
 ## A1E7 applied, A1E8 started on 43358f1
 2026-12-28 09:22 KST. Code 16a7fb7 installed SHA256 41B9E61FE211F23EE2DFF8D0189AFB06D82A9520A837393DBB496CB1C3B1E354. A1E6 backup verified in .qa-data/loop-a1e7/applied. App and guard 32836 and 39460 responding.
 - Full 111/111 plus Recovery, Panels, Runtime passed and restored. Inspected shot-right and shot-mirror in both UI versions, shot-restored and shot-fit hashes identical in each. Synthetic only. After-idle/music passed and restored. CPU 0.0390% / 0.0390%, cycles 0.6375 / 0.9823% of one core, private 167.89 / 185.39 MiB, music 37.73 fps. Idle slightly higher, music memory still above target. Single samples do not isolate peak clipboard allocations.
