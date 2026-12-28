@@ -1,4 +1,5 @@
 //! Marks stay in image coordinates, independent of window zoom and opacity.
+use crate::ink_shape::Shape;
 use crate::pick::mix;
 
 type Point = (i32, i32);
@@ -6,6 +7,7 @@ const RED: u32 = 0xff394d;
 
 enum Mark {
     Pen(Vec<Point>),
+    Shape(Shape, Point, Point),
     Highlight(Point, Point),
     Frame(Point, Point),
 }
@@ -15,19 +17,37 @@ pub struct Ink {
     done: Vec<Mark>,
     undone: Vec<Mark>,
     current: Option<Mark>,
+    tool: Option<Shape>,
 }
 
 impl Ink {
+    pub fn arm(&mut self, key: usize) -> bool {
+        let Some(tool) = Shape::key(key) else {
+            return false;
+        };
+        self.tool = Some(tool);
+        true
+    }
+
+    pub fn armed(&self) -> bool {
+        self.tool.is_some()
+    }
+
+    pub fn cancel_tool(&mut self) -> bool {
+        self.tool.take().is_some()
+    }
+
     pub fn drawing(&self) -> bool {
         self.current.is_some()
     }
 
     pub fn begin(&mut self, keys: usize, p: Point) -> bool {
+        let tool = self.tool.take();
         self.current = match keys & 12 {
             4 => Some(Mark::Pen(vec![p])),
             8 => Some(Mark::Highlight(p, p)),
             12 => Some(Mark::Frame(p, p)),
-            _ => None,
+            _ => tool.map(|kind| Mark::Shape(kind, p, p)),
         };
         self.drawing()
     }
@@ -39,7 +59,9 @@ impl Ink {
                     points.push(p);
                 }
             }
-            Some(Mark::Highlight(_, end) | Mark::Frame(_, end)) => *end = p,
+            Some(Mark::Highlight(_, end) | Mark::Frame(_, end) | Mark::Shape(_, _, end)) => {
+                *end = p
+            }
             None => {}
         }
     }
@@ -55,7 +77,9 @@ impl Ink {
         if self.current.take().is_some() {
             return true;
         }
-        let Some(mark) = self.done.pop() else { return false };
+        let Some(mark) = self.done.pop() else {
+            return false;
+        };
         self.undone.push(mark);
         true
     }
@@ -64,17 +88,29 @@ impl Ink {
         if self.drawing() {
             return false;
         }
-        let Some(mark) = self.undone.pop() else { return false };
+        let Some(mark) = self.undone.pop() else {
+            return false;
+        };
         self.done.push(mark);
         true
     }
 
-    pub(crate) fn transform(&mut self, op: crate::pin_transform::Transform, width: i32, height: i32) {
+    pub(crate) fn transform(
+        &mut self,
+        op: crate::pin_transform::Transform,
+        width: i32,
+        height: i32,
+    ) {
         let map = |p: &mut Point| *p = op.point(*p, width, height);
-        for mark in self.done.iter_mut().chain(&mut self.undone).chain(&mut self.current) {
+        for mark in self
+            .done
+            .iter_mut()
+            .chain(&mut self.undone)
+            .chain(&mut self.current)
+        {
             match mark {
                 Mark::Pen(path) => path.iter_mut().for_each(map),
-                Mark::Highlight(a, b) | Mark::Frame(a, b) => {
+                Mark::Highlight(a, b) | Mark::Frame(a, b) | Mark::Shape(_, a, b) => {
                     map(a);
                     map(b);
                 }
@@ -111,21 +147,14 @@ impl Ink {
                     let mut last = project(path[0]);
                     for &point in path {
                         let next = project(point);
-                        let (dx, dy) = (next.0 - last.0, next.1 - last.1);
-                        let steps = dx.abs().max(dy.abs()).max(1);
-                        for i in 1..=steps {
-                            let x = last.0 + dx * i / steps;
-                            let y = last.1 + dy * i / steps;
-                            for row in -radius..=radius {
-                                for col in -radius..=radius {
-                                    if row * row + col * col <= radius * radius {
-                                        put(x + col, y + row, false);
-                                    }
-                                }
-                            }
-                        }
+                        stroke(last, next, radius, &mut put);
                         last = next;
                     }
+                }
+                Mark::Shape(kind, a, b) => {
+                    kind.draw(project(*a), project(*b), zoom, |from, to| {
+                        stroke(from, to, radius, &mut put)
+                    });
                 }
                 Mark::Highlight(a, b) | Mark::Frame(a, b) => {
                     let ((x, y), (u, v)) = (project(*a), project(*b));
@@ -147,6 +176,43 @@ impl Ink {
             }
         }
     }
+}
+
+fn stroke(a: Point, b: Point, radius: i32, put: &mut impl FnMut(i32, i32, bool)) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let steps = dx.abs().max(dy.abs()).max(1);
+    for i in 0..=steps {
+        let x = a.0 + (i64::from(dx) * i64::from(i) / i64::from(steps)) as i32;
+        let y = a.1 + (i64::from(dy) * i64::from(i) / i64::from(steps)) as i32;
+        for row in -radius..=radius {
+            for col in -radius..=radius {
+                if row * row + col * col <= radius * radius {
+                    put(x + col, y + row, false);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn one_drag_per_tool() {
+    let mut ink = Ink::default();
+    for key in b"SADO" {
+        assert!(ink.arm(*key as usize));
+        assert!(ink.begin(0, (2, 2)));
+        ink.extend((20, 10));
+        ink.finish();
+        assert!(!ink.begin(0, (2, 2)));
+        assert!(ink.undo());
+        assert!(ink.redo());
+    }
+    ink.transform(crate::pin_transform::Transform::Right, 24, 16);
+    let mut pixels = [0xffffffff; 384];
+    ink.paint(&mut pixels, 16, 24, 1.);
+    assert_eq!(pixels[20 * 16 + 5], 0xff000000 | RED);
+    assert!(ink.arm(0x41));
+    assert!(ink.cancel_tool());
+    assert!(!ink.armed());
 }
 
 #[test]

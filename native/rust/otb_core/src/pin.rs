@@ -3,7 +3,7 @@
 
 use crate::ffi::string;
 use crate::ink::Ink;
-use windows::Win32::UI::WindowsAndMessaging::{KillTimer, WM_NCMBUTTONDOWN, WM_MBUTTONDOWN};
+use windows::Win32::UI::WindowsAndMessaging::{WM_KILLFOCUS, KillTimer, WM_NCMBUTTONDOWN, WM_MBUTTONDOWN};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_SHIFT, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::{HTCLIENT, WM_LBUTTONDOWN, WM_CAPTURECHANGED, WM_NCMBUTTONUP, WM_MBUTTONUP};
 use crate::files::aside;
@@ -199,7 +199,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
     let Some(pin) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Pin).as_mut() else { return DefWindowProcW(window, message, w, l) };
     match message {
         // Keep the normal caption drag and leave text notes alone.
-        WM_NCHITTEST if pin.note.is_none() && (pin.ink.drawing()
+        WM_NCHITTEST if pin.note.is_none() && (pin.ink.armed() || pin.ink.drawing()
             || GetKeyState(VK_SHIFT.0.into()) < 0 || GetKeyState(VK_CONTROL.0.into()) < 0) => {
             return LRESULT(HTCLIENT as isize);
         }
@@ -240,8 +240,14 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
                 pin.redraw(window);
             }
         }
+        WM_KILLFOCUS => {
+            pin.ink.cancel_tool();
+            return DefWindowProcW(window, message, w, l);
+        }
         WM_KEYDOWN if pin.note.is_none() && !pin.ink.drawing() && pin.middle.is_none() && l.0 & (1 << 30) == 0 => {
             match w.0 {
+                key if pin.ink.arm(key) => {}
+                _ if w.0 as u16 == VK_ESCAPE.0 && pin.ink.cancel_tool() => {}
                 0x5a if pin.ink.undo() => pin.redraw(window),
                 0x59 if pin.ink.redo() => pin.redraw(window),
                 0x30 | 0x31 | 0x46 | 0x52 | 0x4c | 0x48 | 0x56 | 0x32 => pin.view_key(window, w.0),

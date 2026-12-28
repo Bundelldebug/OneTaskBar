@@ -246,6 +246,19 @@ void FeatureChecks::Picks(auto& check, auto& capture) {
             GetWindowRect(whole, &large);
             check(large.right - large.left == 600 && large.bottom - large.top == 400 &&
                   SaveProbeWindow(whole, DataFolder() + L"\\shot-restored.png"), "restore orientation and dimensions");
+            SendMessageW(whole, WM_KEYDOWN, 'A', 0);
+            SendMessageW(whole, WM_KEYDOWN, VK_ESCAPE, 0);
+            check(IsWindow(whole), "Escape cancels pending shape without closing pin");
+            SendMessageW(whole, WM_KEYDOWN, 'A', 0);
+            mark(0, 430, 100, 340, 165);
+            SendMessageW(whole, WM_KEYDOWN, 'O', 0);
+            mark(0, 300, 210, 470, 310);
+            SendMessageW(whole, WM_KEYDOWN, 'S', 0);
+            mark(0, 135, 230, 270, 230);
+            SendMessageW(whole, WM_KEYDOWN, 'D', 0);
+            mark(0, 115, 310, 260, 310);
+            Pump(150);
+            check(SaveProbeWindow(whole, DataFolder() + L"\\shot-shapes.png"), "four one-shot drawing tools");
             SendMessageW(whole, WM_NCRBUTTONUP, 0, 0);
         }
         Pump(300);

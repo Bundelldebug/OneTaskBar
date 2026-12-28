@@ -50,6 +50,7 @@ pub mod notes;
 pub mod ports;
 pub mod pick;
 mod ink;
+mod ink_shape;
 mod clip_image;
 mod clip_search;
 mod clip_navigation;
