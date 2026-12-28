@@ -1,5 +1,14 @@
 # Validation
 
+## Native 10.0.1 A1A2 development, 2026-12-28
+
+Code 9470dfe (built just before the commit), SHA256 F8ACA7750CCA2C710F2E66E79286F8A6F0443B54D9F40499F9EFFA926CF249E4. Private reports in `.qa-data/a1a2/`.
+- Rust 154 passed, 4 ignored. `final`: 25 areas, 45 runs, 0 failed (UI 95 and 100 for those with windows). Not run: the other areas, the three sessions, CPU and memory.
+- `companion3` (1A153CF5, before the last headline and timer changes): fullscreen stack swipe, growth and return passed; one line failed, "real owned full-monitor client and frame are recognized". It fails the same way on the installed A1A1 4D84CD0E (`companion-a1a1`): the check uses a window of its own process, which the app ignores.
+- Codex's first build 74F0CE50 passed 16 runs, but its `headline-bottom.png` showed no bar: the check had hidden it. It now shows the bar and reads its black face.
+- `chips-headline`: the chips with `NowBarStyle` 2, looked at. The media capsule touches the next chip by a few pixels in both styles in this picture, which places the two apart from the real dock.
+- Own windows and copied data only.
+
 ## Native 10.0.1 A1A1, 2026-12-28
 
 Source da6ab20 from e311555, executable SHA256 4D84CD0E754E7852C7069373B052F438BE1922578166D83976C93E0D08199967. Private reports in .qa-data/release-1001-a1a1/. Rust release tests 154 passed and 4 ignored. Initial 8940D1772AA8CC1C39FFE8B90B9BD6301BAEEBEB95C2A1C639788F865F4B861D failed six checks per UI with copied newest-first sort. Made filename sorting deterministic in the fixture. Candidate 94f144a (7841A510503A8E1BADB767E4C70A446790F3FB228150E758C1AAC6AE8A36A0A1) passed target2 4/4. Optimized paired saves and hit testing, fixed top placement and added unfold assertions.
