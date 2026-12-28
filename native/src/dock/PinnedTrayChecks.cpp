@@ -111,6 +111,34 @@ public:
     static bool Popup(TrayPanel& panel) {
         return SaveProbeWindow(panel.surface.Handle(), DataFolder() + L"\\pinned-more.png");
     }
+    static void Refresh(TrayPanel& panel, auto& record) {
+        if (panel.items.size() != 4 || panel.bitmaps.size() != 4 || panel.pinnedKeys.size() != 4) {
+            record(L"Popup ready for refresh checks", false);
+            return;
+        }
+        auto retained = panel.bitmaps[0];
+        panel.hover = panel.down = 0;
+        panel.presses[0].Down();
+        panel.items[1].image = {};
+        panel.UpdateTrayItems();
+        record(L"Status update retains hover and held press", panel.hover == 0 && panel.down == 0);
+        record(L"Unchanged tray artwork stays uploaded", retained && !panel.bitmaps.empty() && panel.bitmaps[0].Get() == retained.Get());
+        record(L"Changed artwork refreshed", panel.items.size() == 4 && panel.items[1].image.width > 0);
+        record(L"Pressed popup picture", SaveProbeWindow(panel.surface.Handle(), DataFolder() + L"\\pinned-held.png"));
+        LRESULT result = 0;
+        panel.Message(WM_MOUSELEAVE, 0, 0, result);
+        record(L"Leaving cancels held press", panel.down == -1 && panel.hover == -1);
+        if (panel.pinnedKeys.size() != 4) return;
+        panel.hover = panel.down = 0;
+        panel.pinnedKeys.front() = L"stale-fixture";
+        panel.UpdateTrayItems();
+        record(L"Replaced pin cancels held press", panel.down == -1 && panel.hover == -1);
+        if (panel.items.size() != 4 || panel.pinnedKeys.size() != 4) return;
+        panel.items.pop_back();
+        panel.pinnedKeys.pop_back();
+        panel.UpdateTrayItems();
+        record(L"Popup reflows without replaying entrance", panel.Count() == 4 && panel.shown.value > .99f);
+    }
     // A press and release on the status pill's own keys: the pinned strip must not take the host's capture.
     static bool Clicks(Dock& dock) {
         using namespace pinned_checks;
@@ -237,6 +265,7 @@ void PinnedTraySource::CheckTrayNameChange(auto& record, auto& fixture, HWND& ro
     Pump(750);
     record(L"More opens all pins without opening Explorer overflow", panel.Visible() && panel.Count() == 4);
     record(L"More picture includes colored and contrasting monochrome icons", PinnedTrayChecks::Popup(panel));
+    PinnedTrayChecks::Refresh(panel, record);
     panel.Close();
     view.Detach();
     host.Hide();

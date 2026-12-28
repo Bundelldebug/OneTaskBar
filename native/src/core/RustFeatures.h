@@ -198,6 +198,12 @@ void otb_alt_drag_set(bool wanted, size_t mark);
 bool otb_alt_drag_probe(HWND window, int32_t x, int32_t y, int32_t to_x, int32_t to_y, bool size);
 
 // src/grid.rs: the windows of the pointer's screen side by side, and back
+struct TrayGrid {
+    int32_t columns;
+    float zoom;
+};
+TrayGrid otb_tray_grid(int32_t count, float zoom, float width, float height);
+int32_t otb_tray_hit(int32_t count, int32_t columns, float zoom, float x, float y);
 void otb_grid(bool undo, int32_t lang);
 bool otb_grid_kept();
 int32_t otb_grid_probe(const HWND* windows, size_t count, bool undo);

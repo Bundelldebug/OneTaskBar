@@ -95,27 +95,32 @@ static bool ReadElementBounds(bool& fixture, auto& result, auto& all, BOOL& root
     return false;
 }
 
-std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, bool fixture, std::vector<RECT>* systemButtons) {
+std::optional<std::vector<Entry>> Query::Read(IUIAutomation* automation, HWND window, bool fixture, std::vector<RECT>* systemButtons) {
     std::vector<Entry> result;
     Com<IUIAutomationElement> root;
-    Com<IUIAutomationCondition> condition;
-    Com<IUIAutomationCacheRequest> cache;
     Com<IUIAutomationElementArray> all;
-    VARIANT type;
-    VariantInit(&type);
-    type.vt = VT_I4;
-    type.lVal = UIA_ButtonControlTypeId;
-    if (!window || FAILED(automation->ElementFromHandle(window, root.Put())) || !root ||
-        FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, type, condition.Put())) ||
-        FAILED(automation->CreateCacheRequest(cache.Put())) || !cache)
-        return std::nullopt;
-    for (int property : {UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId,
-                         UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId})
-        cache->AddProperty(property);
-    if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, condition.Get(), cache.Get(), all.Put())) || !all)
+    if (!window) return std::nullopt;
+    if (!buttons || !properties || !rootProperties) {
+        VARIANT type{};
+        type.vt = VT_I4;
+        type.lVal = UIA_ButtonControlTypeId;
+        Com<IUIAutomationCacheRequest> cache;
+        if (FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, type, buttons.Put())) || !buttons ||
+            FAILED(automation->CreateCacheRequest(rootProperties.Put())) || !rootProperties ||
+            FAILED(rootProperties->AddProperty(UIA_IsOffscreenPropertyId)) ||
+            FAILED(automation->CreateCacheRequest(cache.Put())) || !cache)
+            return std::nullopt;
+        for (int property : {UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId,
+                             UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId}) {
+            if (FAILED(cache->AddProperty(property))) return std::nullopt;
+        }
+        properties = std::move(cache);
+    }
+    if (FAILED(automation->ElementFromHandleBuildCache(window, rootProperties.Get(), root.Put())) || !root ||
+        FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), properties.Get(), all.Put())) || !all)
         return std::nullopt;
     BOOL rootAway = FALSE;
-    root->get_CurrentIsOffscreen(&rootAway);
+    if (FAILED(root->get_CachedIsOffscreen(&rootAway))) root->get_CurrentIsOffscreen(&rootAway);
     RECT rootBox{};
     if (!GetWindowRect(window, &rootBox))
         return std::nullopt;

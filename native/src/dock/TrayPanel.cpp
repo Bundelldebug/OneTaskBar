@@ -10,6 +10,7 @@
 #include <cmath>
 
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 #include "gfx/FrameClock.h"
 #include "shell/DataStore.h"
 #include "ui/Glyphs.h"
@@ -70,39 +71,49 @@ void TrayPanel::TogglePinned(const RECT& target, bool below, std::shared_ptr<Pin
     if (!pinned)
         return;
     pinned->Subscribe(surface.Handle());
-    ReadPinned();
+    ReadPinned(pinned->Items());
     Present();
 }
 
-void TrayPanel::ReadPinned() {
+void TrayPanel::ReadPinned(std::vector<PinnedTrayItem> next) {
     items.clear();
     pinnedKeys.clear();
-    for (auto& item : pinned->Items()) {
+    for (auto& item : next) {
         pinnedKeys.push_back(std::move(item.key));
         items.push_back(TrayIconItem{std::move(item.name), {}, std::move(item.image)});
     }
 }
 
-void TrayPanel::AnimateTray() {
+void TrayPanel::AnimateTray(bool resizing) {
     hover = down = -1;
     pendingClick = -1;
-    zoom = Size();
+    if (!resizing) requestedZoom = Size();
     int count = int(items.size());
-    columns = std::clamp(int(std::ceil(std::sqrt(double(count)))), 1, 5);
-    int rows = (count + columns - 1) / columns;
-    width = columns * 48 * zoom + 26 * zoom;
-    height = rows * 48 * zoom + 26 * zoom;
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     surface.UseMonitorDpi(monitor);
     float scale = surface.Scale();
+    const auto grid = otb_tray_grid(count, requestedZoom,
+        (info.rcMonitor.right - info.rcMonitor.left - 16) / scale,
+        (info.rcMonitor.bottom - info.rcMonitor.top - 16) / scale);
+    columns = grid.columns;
+    zoom = grid.zoom;
+    const int rows = (count + columns - 1) / columns;
+    width = (columns * 48 + 26) * zoom;
+    height = (rows * 48 + 26) * zoom;
     int pw = int(std::lround(width * scale)), ph = int(std::lround(height * scale)), gap = int(std::lround(8 * scale));
     // TrayPlacement.Target: centred on the chevron, 8 beyond it, 8 inside the monitor.
     RECT placed = DockBeside(anchor, pw, ph, info.rcMonitor, under ? 1 : style::dockEdge, gap);
     surface.Place(placed.left, placed.top, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
     int legibility = readability::At(surface.Handle(), surface.Scale());
+    if (resizing) {
+        arrival.Stop();
+        arrival.Glass(surface, shape, kRadius, legibility);
+        Render();
+        return;
+    }
     arrival.Begin([this, shape, legibility] {
         arrival.Glass(surface, shape, kRadius, legibility);
         Render();
@@ -172,7 +183,8 @@ void TrayPanel::Close() {
 }
 
 void TrayPanel::End() {
-    opening = leaving = false;
+    opening = leaving = tracking = false;
+    down = hover = -1;
     KillTimer(surface.Handle(), kRefreshTimer);
     KillTimer(surface.Handle(), kHideTimer);
     KillTimer(surface.Handle(), kClickTimer);
@@ -207,7 +219,7 @@ void TrayPanel::DrawTrayImages(ID2D1DeviceContext*& context) {
     }
     if (bitmaps.size() != items.size()) bitmaps.assign(items.size(), Com<ID2D1Bitmap>());
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(material::Wash(.09f), brush.Put());
+    if (hover >= 0) context->CreateSolidColorBrush(material::Wash(.09f), brush.Put());
     float cell = 48 * zoom, margin = 12 * zoom, icon = 26 * zoom;
     for (int i = 0; i < int(items.size()); ++i) {
         float x = margin + (i % columns) * cell, y = margin + (i / columns) * cell;
@@ -218,7 +230,7 @@ void TrayPanel::DrawTrayImages(ID2D1DeviceContext*& context) {
         float scale = press != presses.end() ? press->second.scale.value : 1;
         float opacity = press != presses.end() ? press->second.opacity.value : 1;
         context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, centre) * before);
-        if (i == hover) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x + 2, y + 2, x + cell - 2, y + cell - 2), 18 * zoom, 18 * zoom), brush.Get());
+        if (i == hover && brush) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x + 2, y + 2, x + cell - 2, y + cell - 2), 18 * zoom, 18 * zoom), brush.Get());
         const TrayIconImage& image = items[i].image;
         if (image.width && !bitmaps[i])
             bitmaps[i] = tray_art::Bitmap(context, image, ink);
@@ -244,10 +256,7 @@ void TrayPanel::Render() {
 }
 
 int TrayPanel::HitTest(float x, float y) const {
-    float cell = 48 * zoom, margin = 12 * zoom;
-    if (x < margin || y < margin || x >= margin + columns * cell) return -1;
-    int index = int((y - margin) / cell) * columns + int((x - margin) / cell);
-    return index >= 0 && index < int(items.size()) ? index : -1;
+    return otb_tray_hit(int(items.size()), columns, zoom, x, y);
 }
 
 // The button's name, as its tooltip.
@@ -288,17 +297,36 @@ bool TrayPanel::ReleaseSession(UINT& message, float& x, float& y, auto& react) {
 }
 
 void TrayPanel::UpdateTrayItems() {
+    auto next = pinned->Items();
+    const bool resized = next.size() != items.size();
+    bool sameOrder = !resized && pinnedKeys.size() == next.size();
+    for (size_t i = 0; sameOrder && i < next.size(); ++i)
+        sameOrder = pinnedKeys[i] == next[i].key && items[i].name == next[i].name;
+    if (sameOrder && !next.empty()) {
+        // A status icon may animate while the pointer is held. Only replace its pixels.
+        bool changed = false;
+        for (size_t i = 0; i < next.size(); ++i) {
+            if (items[i].image == next[i].image) continue;
+            items[i].image = std::move(next[i].image);
+            if (i < bitmaps.size()) bitmaps[i].Reset();
+            changed = true;
+        }
+        if (changed && surface.Visible()) Render();
+        return;
+    }
     down = hover = -1;
+    FrameClock::Instance().Stop(&presses);
     presses.clear();
     Tip(-1);
-    size_t before = items.size();
-    ReadPinned();
+    ReadPinned(std::move(next));
     bitmaps.clear();
     if (items.empty())
         Dismiss();
-    else if (before != items.size())
+    else if (!surface.Visible())
         Present();
-    else if (surface.Visible())
+    else if (resized)
+        AnimateTray(true);
+    else
         Render();
 }
 
@@ -389,7 +417,15 @@ std::optional<bool> TrayPanel::HandleTrayPointer(UINT& message, WPARAM& wParam, 
     case WM_MOUSEMOVE: {
         return TrackTrayHover(x, y, react);
     }
+    case WM_CANCELMODE:
+    case WM_CAPTURECHANGED:
     case WM_MOUSELEAVE:
+        if (down >= 0) {
+            presses[down].Up(false);
+            down = -1;
+            react();
+        }
+        if (message != WM_MOUSELEAVE) return false;
         tracking = false;
         if (hover >= 0) {
             presses[hover].Leave();

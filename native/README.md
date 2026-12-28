@@ -178,8 +178,10 @@ Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 
 Pinned notification icons: `system/PinnedTray*` reads the current Windows visible-area pins on one UIA worker;
 `dock/PinnedTrayView*` displays them in the root Dock or Dex/TopBar. Existing `TrayIcons` still owns the hidden
-overflow. Both use `TrayPixels` and contrast-aware `ui/TrayArtwork`. A more key exposes excess pins through
-`TrayPanel::TogglePinned`. `tools/Test-NativeProbe.ps1 -Mode pinned-tray` runs33 owned-source checks on a data copy;
+overflow. Both use `TrayPixels` and contrast-aware `ui/TrayArtwork`. A1F4 adapts the popup grid to the display before scaling icons down. A status icon can change its picture
+during a press. Leaving the panel cancels the press, and changes to the list cancel it as well.
+A more key exposes excess pins through
+`TrayPanel::TogglePinned`. `tools/Test-NativeProbe.ps1 -Mode pinned-tray` runs owned-source checks on a data copy;
 it does not pin/register icons or invoke real Explorer app icons. See the dated HANDOFF for hardware limits.
 
 Topbar redraw/cache checks: `-Mode topbar-art` verifies real logo changes,96px image bounds, unchanged redraw/charge

@@ -16,7 +16,7 @@
 
 namespace otb {
 
-// The hidden icons panel (C# TrayOverflowWindow): a glass square of 48 cells, at most five across, 8 beyond the tray
+// The hidden icons panel (C# TrayOverflowWindow): a glass square of 48 cells, normally up to five across, 8 beyond the tray
 // chevron, that never takes the keyboard. A press hands the click to Explorer's own button, a right click opens its
 // menu; pictures are read again every 250 ms, and the settings size (TrayPanelPercent) scales all of it.
 class TrayPanel {
@@ -36,7 +36,7 @@ public:
 private:
     friend class PinnedTrayChecks;
     void Present();
-    void ReadPinned();
+    void ReadPinned(std::vector<PinnedTrayItem> next);
     void Dismiss();
     void End();
     void Render();
@@ -60,7 +60,7 @@ private:
     LPARAM generation = 0;
     int pendingClick = -1;
     int columns = 1, hover = -1, down = -1;
-    float zoom = 1, width = 0, height = 0;
+    float requestedZoom = 1, zoom = 1, width = 0, height = 0;
     std::map<int, ButtonPress> presses;
     Tween shown;
     HHOOK outside = nullptr;
@@ -71,7 +71,7 @@ private:
     bool TrackTrayHover(float& x, float& y, auto& react);
     void DispatchPendingClick();
     void DragTrayItem();
-    void AnimateTray();
+    void AnimateTray(bool resizing = false);
     std::optional<bool> HandleTrayUpdate(UINT& message, WPARAM& wParam, LPARAM& lParam);
     std::optional<bool> HandleTrayPointer(UINT& message, WPARAM& wParam, float& x, float& y, auto& react);
 };

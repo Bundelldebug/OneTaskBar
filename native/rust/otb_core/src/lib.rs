@@ -33,6 +33,7 @@ pub mod find_mouse;
 pub mod folder;
 pub mod groups;
 pub mod grid;
+mod tray_grid;
 pub mod heavy;
 pub mod holidays;
 pub mod jump_list;

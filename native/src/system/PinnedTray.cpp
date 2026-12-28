@@ -50,7 +50,7 @@ struct PinnedTraySource::State {
 private:
     std::vector<RECT> systemButtons;  // Windows' own tray buttons as last read; the worker's
 
-    void ReconcileTrayEntry(auto& automation, HWND& source, auto& entries, auto& changes, ULONGLONG& nextScan, bool& refresh) {
+    void ReconcileTrayEntry(pinned_detail::Query& query, auto& automation, HWND& source, auto& entries, auto& changes, ULONGLONG& nextScan, bool& refresh) {
         const bool due = refresh || GetTickCount64() >= nextScan;
         refresh = changes.Poll([&](HWND window, LONG object, LONG child) {
             WorkSpan span("tray names");
@@ -59,7 +59,7 @@ private:
         if (refresh || GetTickCount64() >= nextScan) {
             WorkSpan span("tray pins");
             std::vector<RECT> own;
-            auto next = pinned_detail::Read(automation.Get(), source, fixture != nullptr, &own);
+            auto next = query.Read(automation.Get(), source, fixture != nullptr, &own);
             if (next)
                 systemButtons = std::move(own);
             // Provider timeout is not an empty tray. Retain the last complete list until retry.
@@ -149,6 +149,7 @@ private:
     void ReadTraySource(auto& automation) {
         HWND source = nullptr;
         std::vector<pinned_detail::Entry> entries;
+        pinned_detail::Query query;
         tray_detail::Changes changes;
         tray_detail::Frame frame;
         ULONGLONG nextScan = 0;
@@ -171,7 +172,7 @@ private:
             const bool sample = std::chrono::steady_clock::now() >= nextRead;
             ReadCurrentTray(source, entries, changes, frame, refresh, visible);
             if (sample && visible && source) {
-                ReconcileTrayEntry(automation, source, entries, changes, nextScan, refresh);
+                ReconcileTrayEntry(query, automation, source, entries, changes, nextScan, refresh);
             }
             for (const auto& command : pending) {
                 PerformTrayAction(automation, source, entries, refresh, command);
