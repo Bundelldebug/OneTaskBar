@@ -1,5 +1,10 @@
 # Shared handoff
 
+## Owner's new limit on 2026-12-28 — finish A1F5 and stop
+This supersedes all open-ended loop instructions. Complete the running A1F4 verification below, remeasure and apply with backup. Then finish only A1F5, verify and install, stop and delete the heartbeat. No A1F6. Supply a Korean version-by-version report with real test screenshots for A1D5 through A1F5, local only.
+- Base 442433d. Reports prepared under ignored .qa-data/version-report with data.json and make.py, 18 entries so far. Add A1F5 screenshots and details before final generation. A1F4 session 81401 still active, no duplicate builds. A1F5 planned for per-mark style controls on image pins.
+
+
 ## A1F4 full maintenance verification running, base 4e823af
 2026-12-28 10:27 KST. Code dc4cda1, SHA256 BB18D96C147B5283B8073B4D2392EBE56E6AAEA7C47FF79C8A1BBF9F4D7DE26E. New Rust tray_grid.rs, lib.rs and RustFeatures.h fit popup columns and hit areas to small screens. TrayPanel.cpp/h retains hover and held presses through picture refreshes, cancels stale presses, reuses unchanged artwork and reflows without replaying entrance. PinnedTray.cpp and PinnedTrayRead.cpp/h reuse UIA query descriptions and cache root visibility per scan. Updated PinnedTrayChecks.cpp, README and build identifiers.
 - Baseline A1F3 before-idle and before-music under .qa-data/loop-a1f4 passed and restored. CPU 0.0920/0.0911%, one-core cycles 0.8308/1.2271%, final private 167.68/182.16 MiB, 0/37.78 fps. Idle tray pins 11 scans 210 Mcycles, assistants 140 Mcycles. No speed claim. GNU rustfmt unavailable, used installed MSVC rustfmt. Rust 151 passed, 4 ignored. Targeted pinned-tray 2/2 passed. Inspected target/matrix/pinned-tray-{95,100}/pinned-more.png and pinned-held.png. Owned windows only. No live Explorer actions or physical multi-monitor test.
