@@ -2,6 +2,14 @@
 
 ## Native 10.0.1 A1A2 development, 2026-12-28
 
+Release, code a24023c, SHA256 701AD8477F0253509B2E38687B12964CDC9379942473608C7B06FEB12035ECA2, reports in `.qa-data/release-1001-a1a2`:
+- `full` (9CB866AD): 109 of 111 passed. `dock-row-motion` crashed in both looks: the check marks a drag without starting one, and the owner's pointer rested on the dock. The app always makes the drag picture first, so it cannot come to this; it is guarded now.
+- `full2` (824E6F58): 108 of 111 and the three sessions passed. `buds` (both) had a Quick Share window over it, `bar-widgets-100` failed one press at the same time; all passed when repeated (`again`).
+- The run of `features-100` left an empty file with a garbled name in the checkout: a worker wrote to the log while the program ended and the name was already freed. The name is kept now.
+- `last` (701AD847, the program that is shipped; it differs from 824E6F58 only in that): 14 runs of nine areas and the three sessions passed. The full suite was not run on it.
+- Same PC, one run each, A1A1 against 824E6F58: at rest 1.04 and 1.04 % of one core by cycles, 169 and 168 MiB private; with music 1.67 and 1.60 %, 183 and 183 MiB, 37.7 pictures a second both. The shipped program with music 1.55 %, 181 MiB.
+- Package: 16 files, setup and zip agree, not signed, Defender found nothing. Not run: a real install or update from the setup, a second monitor, dragging with a real mouse.
+
 Corrections, code 8f91c72, SHA256 9CB866AD2B52C115DC5DB17A4CD000BB1005D239F37BBBCC2FC0CC9EE8E747A1:
 - `final2`: 19 areas, 34 runs on A65B0F7E, 33 passed. `nowbar-reference-100` failed on its new line about folding: it asked for a height the faster Fluid motion had already passed. Only that check was changed; on 9CB866AD `nowbar-reference` and `island-reference` pass in 95 and 100 (`h2-*`).
 - `h2-companion`: the open player's swipe there and back passed; the one known failing line is as described below. `h2-chips` looked at: it places the chips without the real dock and shows them over the longer capsule. On the installed app the two stand beside each other and the capsule is as long as the status capsule (screen picture).

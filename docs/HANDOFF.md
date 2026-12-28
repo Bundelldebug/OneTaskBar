@@ -1,5 +1,10 @@
 # Shared handoff
 
+## 10.0.1 A1A2 stable, 2026-12-28
+Owner: put it on GitHub. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.1-A1A2 (unsigned), code a24023c, SHA256 701AD8477F0253509B2E38687B12964CDC9379942473608C7B06FEB12035ECA2, also installed here (`.qa-data/release-1001-a1a2/applied`). Only the tag was pushed, neither this branch nor `main`. No task pending, no loop.
+- Added on request before publishing: in the headline island the first letter of a long title is whole while it rests; letters fade only at an end where the title goes on (`Island::FeatherWing`).
+- Checks, the failures on the way and measurements in [VALIDATION.md](../VALIDATION.md). When a check fails, look at its picture first: the owner's pointer or windows can be over it.
+
 ## 10.0.1 A1A2, owner's corrections installed, 2026-12-28 (local only)
 Code 8f91c72, SHA256 9CB866AD2B52C115DC5DB17A4CD000BB1005D239F37BBBCC2FC0CC9EE8E747A1, installed (`.qa-data/a1a2/applied2`). Not pushed or published. No task pending. It replaces the build in the next section; what that section leaves unchecked still is.
 - Headline rim: there from the first frame of folding, in the island, the bottom bar and the chips.
