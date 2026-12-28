@@ -1,5 +1,10 @@
 # Shared handoff
 
+## A1F2 applied, A1F3 started immediately on 56973f8
+2026-12-28 10:13 KST. A1F2 e64d2a6 installed SHA256 F0C3617F5A01DDACF77AC26EBD69B5DAC0874D7DA011B51BA14CED41356F8446. Backup .qa-data/loop-a1f2/applied/previous.exe matched A1F1. Processes 5272 and 36332 responding. Checks 4/4 passed. Inspected both features-{95,100}/clipboard-palette.png, synthetic data only. Indexed 256x128 fixture used 32784 bytes for pixels and palette. No third-party clipboard test.
+- A1F3 code 2973fd7. answers.rs adds dates in the middle of a phrase, Korean next-week weekdays, three-part dates, split AM/PM, noon and midnight, and range checks. Day only, time stays in the title. Updated FeatureChecks.cpp, native README and four build identifiers. Rust 149 passed, 4 ignored. Session 80700 building and checking loc, rows and features in .qa-data/loop-a1f3. Check summaries and inspect checks/matrix/features-{95,100}/search-mid-date.png and search-next-week.png. Verify, back up and apply, then begin A1F4 immediately with idle/music baseline and full maintenance. No push or publication.
+
+
 ## A1F1 applied, A1F2 validation started on 2f8049b
 2026-12-28 10:08 KST. Verified A1F1 (code 25b08de) installed SHA256 72AC76FB02FC287DA2EDF0DDA6F0AFBF46A40011DF260B00D2AE4EB0B94C0775. Responding app and guard 3956 and 8128. Backup .qa-data/loop-a1f1/applied/previous.exe matched A1E9. After measurements passed and restored. Idle/music CPU 0.0774/0.0553%, cycles 0.7947/1.1972% of one core, final private 168.46/184.71 MiB, 0/37.75 fps. Idle scans of pinned tray rose from 2 to 18. Idle CPU missed 0.05%. No overall performance claim. Navigation tested synthetically only.
 - A1F2 e64d2a6 started immediately. clip_image.rs reads 1/4/8-bit BI_RGB images and packs limited palettes when smaller. FeatureChecks.cpp adds a synthetic image. Updated README and four build identifiers. Rust 149 passed, 4 ignored. Session 52075 building and checking loc, rows and features in .qa-data/loop-a1f2. Check summaries and inspect checks/matrix/features-{95,100}/clipboard-palette.png before backup and installation. Start A1F3 directly, next maintenance A1F4. No push or publication.
