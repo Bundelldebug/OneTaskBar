@@ -1,5 +1,9 @@
 # Shared handoff
 
+## A1E8 installed, A1E9 started on 0a9aa3a
+2026-12-28 09:28 KST. Code 60777f1 installed SHA256 B9215ACD2EB78FE924E13608F37BEFB94CC170699BCE4927FC5AFECA57E32C9C. Verified A1E7 backup in .qa-data/loop-a1e8/applied. Both processes 7208 and 7920 responding. Checks 4/4 passed. Inspected both features-{95,100}/shot-shapes.png in checks/matrix. Synthetic inputs only.
+- A1E9 started immediately with keyboard positioning, centering, zoom and opacity for pinned images. Next maintenance A1F1. No push or publication.
+
 ## A1E8 verification running, base 88348ab, code 60777f1
 A1E7 installed. A1E8 adds one-shot arrows, double arrows, lines and ovals with cancellation and undo/redo in ink_shape.rs, ink.rs, lib.rs, pin.rs, FeatureChecks.cpp, README and four identifiers. Rust release 145 passed and 4 ignored.
 - Session 16287 builds then runs loc, rows, features in .qa-data/loop-a1e8. Check build.log, checks.log, checks/matrix/*/summary.json and inspect features-{95,100}/shot-shapes.png before verified application. Start A1E9 immediately on installation. Next maintenance A1F1. No push or publication.
