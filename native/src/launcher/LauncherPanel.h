@@ -291,7 +291,7 @@ private:
     bool KeyedMessage(UINT message, WPARAM key);
     void ForgetKeyed();
     void DrawKeyed(ID2D1DeviceContext* context);
-    bool tracking = false, closing = false;
+    bool tracking = false, closing = false, sideCentered = false;
     companion_motion::Spring seamMotion;
     float seamPadding=0;
     bool seamActive=false,seamHoverReturn=false;
