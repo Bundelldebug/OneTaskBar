@@ -225,14 +225,14 @@ Json SettingsWindow::ProbeSearchSuggestions(auto& checks, auto& record) {
         RECT window{}, region{};
         GetWindowRect(surface.Handle(), &window);
         int w = window.right - window.left, h = window.bottom - window.top;
-        return std::abs(w - int(kWidth * surface.Scale() + .5f)) <= 1 && std::abs(h - int(kHeight * surface.Scale() + .5f)) <= 1 &&
+        return std::abs(w - int(windowWidth * surface.Scale() + .5f)) <= 1 && std::abs(h - int(windowHeight * surface.Scale() + .5f)) <= 1 &&
                surface.PixelWidth() == w && surface.PixelHeight() == h && GetWindowRgnBox(surface.Handle(), &region) != ERROR &&
                region.right >= w && region.bottom >= h;
     };
     auto rescale = [&](UINT dpi) {
         RECT window{};
         GetWindowRect(surface.Handle(), &window);
-        RECT suggested{window.left, window.top, window.left + LONG(kWidth * dpi / 96), window.top + LONG(kHeight * dpi / 96)};
+        RECT suggested{window.left, window.top, window.left + LONG(windowWidth * dpi / 96), window.top + LONG(windowHeight * dpi / 96)};
         SendMessageW(surface.Handle(), WM_DPICHANGED, MAKEWPARAM(dpi, dpi), reinterpret_cast<LPARAM>(&suggested));
     };
     float own = surface.Scale();
@@ -245,6 +245,29 @@ Json SettingsWindow::ProbeSearchSuggestions(auto& checks, auto& record) {
     record(L"A scale change while open keeps size, drawing and pointer area together", std::abs(surface.Scale() - other / 96.f) < .001f && agrees());
     SendMessageW(surface.Handle(), WM_DISPLAYCHANGE, 32, 0);
     record(L"A display change sizes the open window for the monitor again", std::abs(surface.Scale() - own) < .001f && agrees());
+
+    const float usualWidth = windowWidth, usualHeight = windowHeight;
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST), &info);
+    RECT filled{};
+    ToggleMaximize();
+    GetWindowRect(surface.Handle(), &filled);
+    record(L"Maximizing fills the work area and draws to its edges", maximized && EqualRect(&filled, &info.rcWork) && agrees());
+    ToggleMaximize();
+    record(L"Restoring brings the earlier size back", !maximized && std::abs(windowWidth - usualWidth) < 1 && std::abs(windowHeight - usualHeight) < 1 && agrees());
+    RECT smallest = filled;
+    smallest.right = smallest.left + LONG(std::lround(kMinWidth * surface.Scale()));
+    smallest.bottom = smallest.top + LONG(std::lround(kMinHeight * surface.Scale()));
+    ApplyWindowBounds(smallest, false);
+    SaveWindowSize();
+    Hide();
+    Open();
+    record(L"A changed size is kept for the next opening", std::abs(windowWidth - kMinWidth) < 1 && std::abs(windowHeight - kMinHeight) < 1 && agrees());
+    windowWidth = usualWidth;
+    windowHeight = usualHeight;
+    SaveWindowSize();
+    Hide();
+    Open();
     return checks;
 }
 
@@ -297,7 +320,7 @@ void SettingsWindow::ProbeVersionSwitch(auto& record, auto& click, auto& block) 
     Block* position = block(Kind::Combo, L"CPU와 메모리", 0);
     const bool positionOpened = position && position->compact && click({position, 0}) &&
                                 view.combo == position && view.comboOptions.size() == 3 &&
-                                view.comboBox.left > kPageLeft + 350;
+                                view.comboBox.left > (kPageLeft + windowWidth) / 2;
     record(L"Compact widget placement opens and selects a side",
            positionOpened && click({&kDropKey, 12}) && position->get() == 2);
 

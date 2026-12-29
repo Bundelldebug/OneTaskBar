@@ -211,7 +211,8 @@ std::wstring Samples(bool* passed) {
                     for (size_t at = words.find(L"{}"); at != std::wstring::npos; at = words.find(L"{}", at + 2)) ++count;
                     return count;
                 };
-                if (!other.empty() && slots(entry) == slots(other)) continue;
+                // A lone counter may have no word in the other language.
+                if ((!other.empty() || entry.size() == 1) && slots(entry) == slots(other)) continue;
                 result += L"incomplete: " + entry + L" | ";
                 ok = false;
             }

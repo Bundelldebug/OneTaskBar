@@ -249,14 +249,19 @@ jobs:
           'running after the setup: ' + (Get-App).Count
           if (-not (Get-App).Count) { throw 'The app is not running after the setup' }
           # The registration for notifications, which needs an administrator: the hosted account is one.
-          & (Join-Path $app 'Register-Identity.ps1') -OwnerSid ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -ErrorAction Continue
-          'registration: ' + (Get-AppxPackage -Name OneTaskBar.Desktop).Version
+          [xml]$identity = Get-Content -LiteralPath (Join-Path $app 'Package.appxmanifest') -Raw
+          if ([Environment]::OSVersion.Version -ge [Version]$identity.Package.Dependencies.TargetDeviceFamily.MinVersion) {
+            & (Join-Path $app 'Register-Identity.ps1') -OwnerSid ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+            'registration: ' + (Get-AppxPackage -Name OneTaskBar.Desktop).Version
+          } else { 'registration: not on this Windows' }
           # The very command the Windows app list runs, without its closing message.
           $command = (Get-ItemProperty $entry).QuietUninstallString
           $program, $arguments = $command.Substring(1) -split '" ', 2
           $removal = Start-Process -FilePath $program -ArgumentList $arguments -PassThru -NoNewWindow
+          $null = $removal.Handle  # without it the exit code stays empty
           if (-not $removal.WaitForExit(120000)) { throw 'The removal did not end' }
           'removal ' + $removal.ExitCode
+          if ($removal.ExitCode) { throw 'The removal reported a failure' }
           $left = @()
           if ((Get-App).Count) { $left += 'a running program' }
           if (Test-Path $app) { $left += 'program files: ' + ((Get-ChildItem $app -Recurse).Name -join ', ') }

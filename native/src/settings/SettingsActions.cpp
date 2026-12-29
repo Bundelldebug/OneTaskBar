@@ -140,8 +140,10 @@ std::wstring LinkNotifications(NoticePanel* notices) {
         return L"";
     }
     HWND control = FindWindowW(AppControl::kClass, nullptr);
-    if (!maintenance::CanLinkNotifications() || !control) {
-        const wchar_t* line = L"설치 프로그램으로 설치한 One TaskBar에서만 Windows 알림을 연결할 수 있습니다";
+    const bool supported = maintenance::WindowsLinksNotifications();
+    if (!supported || !maintenance::CanLinkNotifications() || !control) {
+        const wchar_t* line = supported ? L"설치 프로그램으로 설치한 One TaskBar에서만 Windows 알림을 연결할 수 있습니다"
+                                        : L"Windows 알림 연결은 Windows 11에서만 쓸 수 있습니다";
         if (!notices) MessageBoxW(nullptr, loc::T(line).c_str(), L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
         return line;
     }

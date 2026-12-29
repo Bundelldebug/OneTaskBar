@@ -153,6 +153,10 @@ $uninstallCommand = '"' + $powershell + '" -NoProfile -ExecutionPolicy Bypass -F
 $values = @{ DisplayName='One TaskBar'; DisplayVersion=$payload.version; Publisher='OneTaskBar contributors'; InstallLocation=$target; DisplayIcon=$executable; UninstallString=$uninstallCommand; QuietUninstallString=($uninstallCommand + ' -Quiet') }
 foreach ($name in $values.Keys) { New-ItemProperty -Path $uninstallKey -Name $name -Value $values[$name] -PropertyType String -Force | Out-Null }
 if ($ConnectNotifications) {
+    [xml]$identity = Get-Content -LiteralPath (Join-Path $target 'Package.appxmanifest') -Raw
+    if ([Environment]::OSVersion.Version -lt [Version]$identity.Package.Dependencies.TargetDeviceFamily.MinVersion) {
+        throw 'The app is installed. Connecting Windows notifications needs Windows 11, so that was left out.'
+    }
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $target 'Register-Identity.ps1') + '" -OwnerSid "' + $sid + '"'
     $registration = Start-Process -FilePath $powershell -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -PassThru -Wait

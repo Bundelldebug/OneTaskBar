@@ -1,5 +1,10 @@
 #include "shell/Maintenance.h"
 
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -76,6 +81,18 @@ outside::Result Script(const std::wstring& parameters, bool elevated) {
 }  // namespace
 
 bool CanLinkNotifications() { return Installed() && File(Folder() + L"\\Register-Identity.ps1"); }
+
+bool WindowsLinksNotifications() {
+    std::ifstream file(std::filesystem::path(Folder() + L"\\Package.appxmanifest"));
+    const std::string manifest{std::istreambuf_iterator<char>(file), {}}, name = "MinVersion=\"";
+    const size_t at = manifest.find(name);
+    unsigned major = 0, minor = 0, build = 0;
+    if (at == std::string::npos || sscanf(manifest.c_str() + at + name.size(), "%u.%u.%u", &major, &minor, &build) != 3) return true;
+    OSVERSIONINFOW system{};
+    system.dwOSVersionInfoSize = sizeof(system);
+    auto version = reinterpret_cast<LONG(WINAPI*)(OSVERSIONINFOW*)>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
+    return !version || version(&system) != 0 || system.dwBuildNumber >= build;
+}
 
 bool ClassicPresent() {
     if (!Installed() || !File(Folder() + L"\\Remove-Classic.ps1")) return false;

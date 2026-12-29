@@ -4,6 +4,7 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"Windows 알림 연결은 Windows 11에서만 쓸 수 있습니다", L"Connecting Windows notifications needs Windows 11", L"Windows 通知の接続には Windows 11 が必要です", L"连接 Windows 通知需要 Windows 11"},
     // With {} where a value goes (loc::Fill).
     {L"주 {}%", L"wk {}%", L"週 {}%", L"周 {}%"},
     {L"5h · 한도", L"5h · limit", L"5h · 上限", L"5h · 限额"},
@@ -149,9 +150,9 @@ extern const Word kNative[] = {
     {L"PC에 설치된 ChatGPT·Claude·Antigravity의 사용량과 한도를 표시합니다", L"Shows usage and limits of ChatGPT, Claude and Antigravity installed on this PC", L"この PC にインストールされた ChatGPT・Claude・Antigravity の使用量と上限を表示します", L"显示本机已安装的 ChatGPT、Claude、Antigravity 的用量和限额"},
     {L"할 일과 Google Tasks 리마인더를 확인하고 바로 추가·완료합니다", L"See your to-dos and Google Tasks reminders, and add or complete them right away", L"やることと Google Tasks のリマインダーを確認し、その場で追加・完了できます", L"查看待办和 Google Tasks 提醒，并直接添加或完成"},
     {L"항상", L"Always", L"常に", L"始终"},
-    {L"상태 알약 충전 색상", L"Charging colour in the status pill", L"ステータスの充電色", L"状态胶囊的充电颜色"},
+    {L"상태 알약 충전 색상", L"Charging color in the status pill", L"ステータスの充電色", L"状态胶囊的充电颜色"},
     {L"라이브 액티비티는 작업표시줄과 상태 알약 사이의 빈 공간에서 왼쪽부터 이어집니다", L"Live activities line up from the left in the space between the taskbar and the status pill", L"ライブアクティビティはタスクバーとステータスの間の空きに左から並びます", L"实时活动从左侧开始排列在任务栏与状态胶囊之间的空间"},
-    {L"중앙", L"Centre", L"中央", L"居中"},
+    {L"중앙", L"Center", L"中央", L"居中"},
     {L"시작 화면", L"Start", L"スタート画面", L"开始屏幕"},
     {L"상태 알약에 입력 언어 표시", L"Show input language in the status pill", L"ステータスに入力言語を表示", L"在状态胶囊中显示输入语言"},
     {L"오른쪽 아래 상태 알약에 한/A 입력 언어 버튼을 표시합니다", L"Shows the input language button in the status pill at the bottom right", L"右下のステータスに入力言語ボタンを表示します", L"在右下角的状态胶囊中显示输入语言按钮"},

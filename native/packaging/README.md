@@ -14,7 +14,7 @@ x64 PC에서는 `OneTaskBar-Setup.exe`, ARM64(Windows on Arm) PC에서는 `OneTa
 
 ## 제거
 
-설치 폴더의 `Uninstall.cmd`를 실행합니다. 관리자 권한 창 지원이나 바탕화면 메뉴 항목을 켰다면 먼저 설정에서 끄세요. 설정 데이터는 남습니다.
+Windows 설정의 앱 목록에서 One TaskBar를 제거하거나 설치 폴더의 `Uninstall.cmd`를 실행합니다. 설정과 백업은 남습니다.
 
 ## English
 

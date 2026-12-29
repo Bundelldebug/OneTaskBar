@@ -10,6 +10,8 @@ namespace otb::maintenance {
 
 // The installed copy with the registration script beside it. Other copies cannot take the app's identity.
 bool CanLinkNotifications();
+// This Windows accepts the registration: it is at least the version the registration's manifest asks for (Windows 11).
+bool WindowsLinksNotifications();
 // The C# app (or what its uninstaller left registered) is still beside the installed native app.
 bool ClassicPresent();
 // Only the installed copy updates itself; the portable one is pointed at the release page.

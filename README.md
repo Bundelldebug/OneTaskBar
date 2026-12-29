@@ -204,12 +204,12 @@ A status bar at the top and a full-width taskbar at the bottom. Choose it under 
 - UI 8.5, 9.0, 9.5 and Fluid, light and dark modes, and touch input.
 - Back up settings, pins, app folders, widgets, text snippets and window layouts to one file, and restore them. Snippets are not encrypted.
 - Reminders to take a break and for a full or low battery (off by default).
-- Korean, English, Japanese and Chinese (some text may remain in Korean).
+- Korean, English, Japanese and Chinese.
 - Samsung features, such as the Galaxy Buds popup and the Samsung Settings shortcut, use the Samsung apps installed on the PC. A Samsung PC is not required for the app itself.
 
 ## Install
 
-**Requires:** Windows 11 on an x64 or ARM64 (Windows on Arm, such as Snapdragon X) PC
+**Requires:** Windows 11 on an x64 or ARM64 (Windows on Arm, such as Snapdragon X) PC. It also installs on Windows 10 version 2004 and later, which has had little testing; connecting Windows notifications needs Windows 11.
 
 1. Download the setup for your PC from the [latest release](https://github.com/Bundelldebug/OneTaskBar/releases/latest) and run it: `OneTaskBar-Setup.exe` for x64, `OneTaskBar-Setup-arm64.exe` for ARM64 (native, from 10.0.1 A1A3 on).
 2. It installs for the current user (`%LOCALAPPDATA%\OneTaskBar\App\Native`) without administrator rights.
@@ -228,7 +228,7 @@ A status bar at the top and a full-width taskbar at the bottom. Choose it under 
 
 **From the earlier C# version:** settings, pins and widgets carry over. The old version can be removed during setup or on the About settings page; your settings data stays.
 
-**Uninstall:** run `Uninstall.cmd` in the install folder. If you turned on administrator-window support or the desktop menu entry, turn them off in settings first.
+**Uninstall:** remove One TaskBar in the Windows app list, or run `Uninstall.cmd` in the install folder. It tells you the outcome and keeps your settings and backups.
 
 ## First run
 

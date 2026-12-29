@@ -286,10 +286,12 @@ void WidgetTile::DrawAiUsageRow(ID2D1DeviceContext* context, const TileScheme& s
     }
     std::wstring pctText = L"5h " + std::to_wstring(e.usedPercent) + L"% · " +
                            loc::Fill(L"주 {}%", {std::to_wstring(e.weeklyPercent)});
+    // The shares are always whole; the name gives way.
+    const float shares = w - padX - std::ceil(draw::TextWidth(pctText, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD)) - 1.f;
     Label(context, e.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-          D2D1::RectF(padX + 13.f, ry, w - padX - 82.f, ry + 18.f), scheme.ink, false);
+          D2D1::RectF(padX + 13.f, ry, shares - 4.f, ry + 18.f), scheme.ink, false);
     Label(context, pctText, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
-          D2D1::RectF(w - padX - 88.f, ry, w - padX, ry + 18.f), dot, false);
+          D2D1::RectF(shares, ry, w - padX, ry + 18.f), dot, false);
     const float barY = ry + 19.f;
     if (brush) {
         brush->SetColor(scheme.track);
