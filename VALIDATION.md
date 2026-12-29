@@ -1,5 +1,13 @@
 # Validation
 
+## Native 10.0.1 A1A4 development, 2026-12-30
+
+- `.qa-data/pr-1230` (396CD8DE, all five pull requests in): 108 of 111. `loc` refused an old entry that has no English word on purpose; the check was corrected. `buds` (95 and 100) photographed the screen without its popup; it passed on the released A1A3 and on a later build side by side. Why the popup was missing is not known.
+- `.qa-data/pr-1230-final` (6453C5EF, the installed one): 30 of 30 runs of 17 areas and the three sessions. The other areas were not repeated on it. With music 1.27 % of one core by cycles, 37.7 pictures a second, 217 MiB private.
+- The settings window at 820 x 580, 1000 x 740 and 1500 x 1000: its checks pass in Korean. In English two keyboard lines fail, on the released A1A3 as well.
+- GitHub run 52547755481: on Windows Server 2025 the setup, start, notification registration and removal left nothing behind and kept the settings. On Windows Server 2022 the setup and start worked and the registration was refused (it needs Windows 11). The window checks there fail as on Server 2025 except one more about smooth corners.
+- Not tried: dragging the settings window's edges, tiles or the dock with a real mouse, several monitors, a side dock in use, tray menus of other programs, a real Windows 10 PC and its hidden icons, removal on this PC.
+
 ## Native 10.0.1 A1A3 release checks, 2026-12-29
 
 Reports in `.qa-data/a1a3`.

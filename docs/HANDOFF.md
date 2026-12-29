@@ -1,5 +1,13 @@
 # Shared handoff
 
+## Remaining issues and five contributed pull requests, 2026-12-30 (10.0.1 A1A4, not released)
+Owner: solve the issues left open, then take in the five new pull requests as they are; no hard-coding in new code. Installed here: SHA256 6453C5EF10F02010160DBE27F04FB1FFF24447720DBF7DEACC0A177C447AC5E7. Checks in [VALIDATION.md](../VALIDATION.md).
+- #41 to #45 by noire113-dev merged with their own commits (settings window resizing, tray, Task View and Alt+Tab on several monitors, Start dragging, side dock). Only the ends of `LocNative.cpp` conflicted. Left as received: fixed sizes and times in them, and the drag timing table standing twice (`TileDrag.cpp`, `DockDrag.cpp`).
+- #31: about 200 wordings were missing from the tables. Wording with values goes through `loc::Fill` with `{}` in the table, never pieced together in code. `--loc-test` fails on an entry without a translation.
+- #15: the dock's app menu ends with open, pin and close, as on Windows' taskbar.
+- #39: `Uninstall.ps1` tells the outcome, waits for held files and removes the notification registration too. The workflow's `install` job installs, starts and removes the app for real.
+- #11: the setup takes Windows 10 2004 (19041, `Build-Package.ps1 -MinimumBuild`) and later. Tried on Windows Server 2022 only, which has that desktop; notifications need Windows 11.
+
 ## GitHub issues and an audit, 2026-12-29
 Owner gave the agent the management of the GitHub repository and asked to close the issues already solved; no source changes until they say so.
 - 34 of 38 open issues closed, each with a short note. #26 and #28 as "not planned": fixed in their time, but the top bar no longer takes a window's colour since GoogleBook became Dex.
