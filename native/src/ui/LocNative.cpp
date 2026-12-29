@@ -858,6 +858,8 @@ extern const Word kNative[] = {
     {L"차분하게", L"Calm", L"ゆっくり", L"稳重"},
     {L"빠르게", L"Fast", L"速く", L"快速"},
     {L"시작 화면·모든 앱·독에서 아이콘을 옮기거나 폴더로 묶을 때의 반응 속도와 홀드 시간을 정합니다", L"Set reorder animation speed and folder-grouping hold delay for Start, All Apps, and the dock", L"スタート・すべてのアプリ・ドックでアイコン移動やフォルダー化の反応速度とホールド時間を設定します", L"设置开始屏幕、所有应用和程序坞中图标拖动排序速度与合并文件夹停留时间"},
+    {L"앱 실행 효과", L"App launch bloom", L"アプリ起動エフェクト", L"应用启动动效"},
+    {L"독에서 앱을 켜거나 복원할 때 펼쳐지는 플루이드 실행 효과를 표시합니다. 끄면 지연 없이 바로 창을 엽니다", L"Show the Fluid launch sheet when opening or restoring an app from the dock. Turn off to open immediately without delay", L"ドックからアプリを起動・復元するときに広がるフルイド起動効果を表示します。オフにすると遅延なくすぐ開きます", L"从程序坞打开或还原应用时显示流体展开动效。关闭后将无延迟直接打开窗口"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

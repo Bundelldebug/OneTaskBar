@@ -65,6 +65,8 @@ bool LaunchBloom::Open(const Pin& app, const RECT& from, HWND minimized, std::fu
     bringBack = nullptr;
     Stop();
     if (!style::FluidMotion() || !style::Animations()) return false;
+    const Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    if (!settings["LaunchBloom"].Bool(true)) return false;
     bringBack = std::move(restore);
     pin = app;
     icon = from;
@@ -75,7 +77,7 @@ bool LaunchBloom::Open(const Pin& app, const RECT& from, HWND minimized, std::fu
     phase = Phase::Rise;
     at = whole = looked = 0;
     if (!unfold) unfold = std::make_unique<FluidUnfold>();
-    unfold->Backdrop(Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["LaunchBloomBlur"].Bool(true));
+    unfold->Backdrop(settings["LaunchBloomBlur"].Bool(true));
     unfold->light = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& box, float) { Paint(context, box); };
     Bud bud;
     bud.source = icon;

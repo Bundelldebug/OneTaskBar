@@ -907,8 +907,11 @@ Section MotionPage(const Writer& w) {
                          [w] { return std::clamp(w.prefs().Int("FluidMotion", 0), 0, 2); }, [w](int value) { w.Set("FluidMotion", value); }));
     rows.push_back(Note(L"패널이 링에서 펼쳐지는 효과, 요소가 차례로 나타나는 효과, 앱 등장 효과 같은 플루이드 전용 움직임입니다. "
                         L"항상 끄기는 플루이드 UI에서도 일반 열기·닫기를 쓰고, 항상 켜기는 이전 UI에서도 이 움직임을 씁니다.", 17, 2, 17, 10));
+    rows.push_back(Pref(w, L"앱 실행 효과", L"독에서 앱을 켜거나 복원할 때 펼쳐지는 플루이드 실행 효과를 표시합니다. 끄면 지연 없이 바로 창을 엽니다",
+                        "LaunchBloom", true));
     rows.push_back(Pref(w, L"앱 실행 효과의 배경 흐림", L"앱을 켤 때 펼쳐지는 유리 판 뒤를 흐리게 합니다. 끄면 흐림 없이 색 판만 보입니다",
                         "LaunchBloomBlur", true));
+    rows.back().visible = [w] { return w.prefs().Flag("LaunchBloom", true); };
     rows.push_back(Heading(L"Now Bar와 미디어"));
     rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
     rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
