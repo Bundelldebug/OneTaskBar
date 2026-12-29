@@ -112,7 +112,7 @@ jobs:
   arm64:
     needs: build
     runs-on: windows-11-arm
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -140,3 +140,25 @@ jobs:
           }
           Get-ChildItem -LiteralPath $data -Recurse -Filter '*.log' | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 60 }
           if ($failed) { throw ($failed -join ', ') }
+      - name: Checks with windows on ARM64
+        # The runner has no graphics card and a bare desktop, so a failure here is looked at, not fatal.
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path ./checks/OneTaskBarNative.exe).Path
+          foreach ($mode in 'render-quality', 'icons', 'options', 'features', 'reference-ui', 'dock-edges', 'dock-row-motion', 'bar-widgets', 'widgets', 'live-cards', 'island-reference', 'notice', 'recent-apps', 'work-area') {
+            $report = Join-Path $env:RUNNER_TEMP "windows/$mode"
+            New-Item -ItemType Directory -Path "$report/data", "$report/recordings" | Out-Null
+            Set-Content -LiteralPath "$report/data/settings.json" -Value '{"UIVersion":95}'
+            $env:ONETASKBAR_DATA_FOLDER = "$report/data"
+            $env:ONETASKBAR_REPORT_FOLDER = $report
+            $env:ONETASKBAR_CLOCK_FILE = "$report/clock-fixture.hiv"
+            $env:ONETASKBAR_RECORDINGS_FOLDER = "$report/recordings"
+            $process = Start-Process -FilePath $exe -ArgumentList "--$mode-test", '--unpackaged' -PassThru
+            if ($process.WaitForExit(100000)) { "$mode $($process.ExitCode)" } else { $process.Kill(); "$mode timed out" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-windows
+          path: ${{ runner.temp }}/windows/
+          if-no-files-found: warn
+          retention-days: 14
