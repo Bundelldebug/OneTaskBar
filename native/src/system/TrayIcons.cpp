@@ -14,12 +14,15 @@
 #include <deque>
 #include <mutex>
 #include <map>
+#include <sstream>
 #include "shell/ExecutableIcon.h"
 #include <thread>
 
 #include "core/Background.h"
 #include "core/Com.h"
+#include "core/Json.h"
 #include "core/Log.h"
+#include "shell/Pins.h"
 #include "shell/Takeover.h"
 
 namespace otb {
@@ -96,7 +99,43 @@ std::vector<Com<IUIAutomationElement>> Buttons(IUIAutomation* automation, HWND w
 
 std::wstring Name(IUIAutomationElement* element) {
     BSTR value = nullptr;
-    return SUCCEEDED(element->get_CurrentName(&value)) ? Taken(value) : L"";
+    std::wstring text = SUCCEEDED(element->get_CurrentName(&value)) ? Taken(value) : L"";
+    if (!text.empty()) return text;
+    value = nullptr;
+    return SUCCEEDED(element->get_CurrentHelpText(&value)) ? Taken(value) : L"";
+}
+
+std::wstring RuntimeId(IUIAutomationElement* element) {
+    SAFEARRAY* runtime = nullptr;
+    if (FAILED(element->GetRuntimeId(&runtime)) || !runtime) return {};
+    std::wostringstream key;
+    LONG begin = 0, end = -1;
+    SafeArrayGetLBound(runtime, 1, &begin);
+    SafeArrayGetUBound(runtime, 1, &end);
+    for (LONG i = begin; i <= end; ++i) {
+        int value = 0;
+        SafeArrayGetElement(runtime, &i, &value);
+        key << value << L':';
+    }
+    SafeArrayDestroy(runtime);
+    return key.str();
+}
+
+bool OverflowButtonValid(IUIAutomationElement* element, const RECT& overflowBox, const std::wstring& name) {
+    BSTR idValue = nullptr;
+    const std::wstring id = SUCCEEDED(element->get_CurrentAutomationId(&idValue)) ? Taken(idValue) : L"";
+    if (Chevron(id, name)) return false;
+    BSTR clsValue = nullptr;
+    const std::wstring cls = SUCCEEDED(element->get_CurrentClassName(&clsValue)) ? Taken(clsValue) : L"";
+    if (cls.find(L"NotifyIcon") != std::wstring::npos || (id == L"SystemTrayIcon" && cls.empty())) return true;
+    BOOL away = FALSE;
+    if (SUCCEEDED(element->get_CurrentIsOffscreen(&away)) && away) return false;
+    RECT box{}, inside{};
+    if (FAILED(element->get_CurrentBoundingRectangle(&box))) return false;
+    if (box.right - box.left < 12 || box.bottom - box.top < 12) return false;
+    if (!IsRectEmpty(&overflowBox) && (!IntersectRect(&inside, &overflowBox, &box) || inside.right - inside.left < 8 || inside.bottom - inside.top < 8))
+        return false;
+    return true;
 }
 
 // TrayButtonAction.Invoke: the button's own action; the chevron may only expand or toggle.
@@ -393,9 +432,10 @@ struct TraySession::State {
     static void Remember(TrayIconItem& item) {
         static std::mutex cacheGate;
         static std::map<std::pair<std::wstring, std::wstring>, TrayIconImage> pictures;
-        if (item.name.empty()) return;
+        const std::wstring& label = !item.name.empty() ? item.name : item.id;
+        if (label.empty()) return;
         std::lock_guard lock(cacheGate);
-        const auto key = std::make_pair(item.executable, item.name);
+        const auto key = std::make_pair(item.executable, label);
         if (item.image.width) {
             if (pictures.size() >= 96 && !pictures.count(key)) pictures.erase(pictures.begin());
             pictures[key] = item.image;
@@ -551,18 +591,40 @@ public:
         }
         // Fetch external metadata before taking the UI-facing lock, even on a slow Explorer.
         std::vector<TrayIconItem> loaded;
+        bool settled = false;
         for (int tries = 0; tries < 30 && elements.empty(); ++tries) {
             if (Closed())
                 return;
             tray_detail::MaskOverflow();
-            for (auto& button : tray_detail::Buttons(automation.Get(), tray_detail::Overflow())) {
+            HWND overflow = tray_detail::Overflow();
+            RECT overflowBox{};
+            if (overflow) GetWindowRect(overflow, &overflowBox);
+            auto raw = tray_detail::Buttons(automation.Get(), overflow);
+            if (!settled && !raw.empty()) {
+                bool unlaid = IsRectEmpty(&overflowBox);
+                for (auto& b : raw) {
+                    RECT box{};
+                    if (FAILED(b->get_CurrentBoundingRectangle(&box)) || box.right <= box.left || box.bottom <= box.top) {
+                        unlaid = true;
+                        break;
+                    }
+                }
+                if (unlaid) {
+                    settled = true;
+                    Sleep(30);
+                    continue;
+                }
+            }
+            for (auto& button : raw) {
                 if (Closed())
                     return;
                 auto name = tray_detail::Name(button.Get());
-                if (!name.empty()) {
-                    loaded.push_back({std::move(name)});
-                    elements.push_back(std::move(button));
-                }
+                if (name.empty() && !tray_detail::OverflowButtonValid(button.Get(), overflowBox, name)) continue;
+                TrayIconItem item;
+                item.name = std::move(name);
+                item.id = tray_detail::RuntimeId(button.Get());
+                loaded.push_back(std::move(item));
+                elements.push_back(std::move(button));
             }
             if (elements.empty())
                 Sleep(20);
@@ -621,10 +683,19 @@ void TraySession::Invoke(size_t index, bool context, int times) {
         }
         IUIAutomationElement* element = shared->elements[index].Get();
         if (context) {
-            // The menu belongs to Explorer's overflow, so that is shown again for it.
+            const bool hideOverflow = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TrayContextHideOverflow"].Bool(false);
             shared->keep = true;
-            tray_detail::UnmaskOverflow();
-            if (SUCCEEDED(element->SetFocus())) tray_detail::ContextMenuKeys();
+            if (hideOverflow) {
+                tray_detail::MaskOverflow();
+                Com<IUIAutomationElement3> menu;
+                bool shown = SUCCEEDED(element->QueryInterface(__uuidof(IUIAutomationElement3), menu.PutVoid())) && menu &&
+                             SUCCEEDED(menu->ShowContextMenu());
+                if (!shown && SUCCEEDED(element->SetFocus())) tray_detail::ContextMenuKeys();
+            } else {
+                // Legacy path: show Explorer's overflow window behind the app's context menu.
+                tray_detail::UnmaskOverflow();
+                if (SUCCEEDED(element->SetFocus())) tray_detail::ContextMenuKeys();
+            }
         } else {
             AllowSetForegroundWindow(ASFW_ANY);
             for (int i = 0; i < std::max(1, times); ++i)

@@ -1063,6 +1063,8 @@ extern const Word kNative[] = {
     {L"창의 아무 곳이나 끌어 옮기고, 오른쪽 버튼으로 끌면 크기를 바꿉니다. Alt와 마우스를 직접 쓰는 프로그램에서는 그 동작을 쓸 수 없게 됩니다", L"Drag any part of a window to move it, or drag with the right button to resize it. Programs that use Alt with the mouse themselves lose that action", L"ウィンドウのどこをドラッグしても移動でき、右ボタンでドラッグするとサイズを変えられます。Alt とマウスを使うプログラムでは、その操作が使えなくなります", L"拖动窗口任意位置即可移动，用右键拖动可调整大小。自身使用 Alt 加鼠标的程序将无法使用该操作"},
     {L"세로 독 시작 화면 위치", L"Vertical dock launcher alignment", L"縦ドックのスタート画面位置", L"竖向程序坞开始屏幕位置"},
     {L"작업표시줄을 왼쪽·오른쪽에 둘 때 시작·앱·검색 화면을 여는 세로 위치", L"Vertical position of Start, All Apps, and Search when the taskbar is on the left or right edge", L"タスクバーを左右に配置したときのスタート・アプリ・検索の縦位置", L"任务栏位于左右两侧时，开始、应用和搜索界面的纵向位置"},
+    {L"트레이 우클릭 시 Windows 창 숨기기", L"Hide Windows tray box on right-click", L"トレイ右クリック時に Windows 枠を隠す", L"右键托盘图标时隐藏 Windows 托盘框"},
+    {L"트레이 아이콘을 우클릭할 때 Windows 기본 트레이 창 없이 프로그램 메뉴만 띄웁니다", L"Keep Windows' overflow box hidden and show only the app's context menu over the tray panel", L"トレイアイコンを右クリックしたとき、Windows 標準の枠を出さずアプリのメニューだけを表示します", L"右键单击托盘图标时隐藏 Windows 默认托盘框，仅显示应用菜单"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);
