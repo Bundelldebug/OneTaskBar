@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "desktop/Wallpaper.h"
 #include "gfx/Surface.h"
 #include "search/SearchData.h"
 #include "shell/AppWindows.h"
@@ -58,6 +59,12 @@ private:
     enum Hot : int { kNone = -1, kBack = 1, kAdd, kPrevious, kNext, kDismiss, kSwitch, kRemove, kDesktop = 100, kCard = 400, kClose = 600 };
 
     static float ContentHeight(const MONITORINFO& info, float scale, float dockBelow);
+    static void SafeInsets(const MONITORINFO& info, float scale, bool hasDock, float& left, float& top, float& right, float& bottom);
+    float ContentLeft() const { return insetLeft; }
+    float ContentTop() const { return insetTop; }
+    float ContentRight() const { return std::max(insetLeft + 100.f, width - insetRight); }
+    float ContentWidth() const { return ContentRight() - ContentLeft(); }
+    void DrawBackdropPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, int mode);
     void Open();
     void Read();
     void Capture(const GUID& desktop, const RECT& monitor);
@@ -82,7 +89,11 @@ private:
     std::vector<CatalogApp> catalog;
     GUID current{};
     RECT monitor{};
+    Wallpaper wallpaper{};
+    RECT wallpaperMonitor{};
+    ULONGLONG wallpaperReadAt = 0;
     float width = 0, height = 0, strip = 0, scrollStrip = 0;
+    float insetLeft = 0, insetTop = 0, insetRight = 0;
     int selected = 0, pageStart = 0, hover = kNone, down = kNone;
     double progress = 0, from = 0, elapsed = 0;
     bool leaving = false, tracking = false, probing = false;

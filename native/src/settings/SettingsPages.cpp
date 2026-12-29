@@ -935,6 +935,11 @@ Section Panels(const Writer& w) {
     rows.push_back(Heading(L"패널과 창 전환"));
     rows.push_back(Choice(w, L"빠른 설정", L"Wi-Fi·소리·배터리 버튼에서 열 화면", "NativeQuickSettings", false));
     rows.push_back(Choice(w, L"데스크톱 전환", L"독 버튼과 Win+Tab에서 열 화면", "NativeTaskView", false));
+    rows.push_back(Chips(L"데스크톱 전환 배경", {L"기본 (테마)", L"실시간 화면 블러", L"바탕화면 블러"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("OverviewBackground", 0), 0, 2); },
+                         [w](int value) { w.Set("OverviewBackground", value); }));
+    rows.back().detail = L"기본은 테마·플루이드 유리 배경, 실시간 화면 블러는 현재 화면을 순수 블러, 바탕화면 블러는 배경화면을 블러해 표시합니다";
+    rows.back().visible = [w] { return !w.prefs().Flag("NativeTaskView", false); };
     rows.push_back(Choice(w, L"숨겨진 트레이 아이콘", L"상태 영역의 화살표에서 열 화면", "NativeTrayOverflow", false));
     rows.push_back(Pref(w, L"8.5에서 주변 기기 연결 대신 Galaxy Buds 열기", L"Galaxy Buds 앱 설치가 필요합니다", "QuickGalaxyBuds", false));
     rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) < 90; };
