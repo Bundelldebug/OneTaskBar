@@ -9,6 +9,7 @@
 
 #include "core/Log.h"
 #include "shell/AdminSupport.h"
+#include "shell/DataStore.h"
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
 #include "gfx/FrameClock.h"
@@ -93,7 +94,16 @@ bool LauncherPanel::VisibleFootprint(RECT& rect) const {
 }
 
 D2D1_POINT_2F LauncherPanel::Position(float w, float h, float, float, const D2D1_RECT_F& work) {
-    // LauncherPlacement.Fit: centred, its bottom on the work area's.
+    // LauncherPlacement.Fit: centred, its bottom on the work area's (or vertically centred beside a side dock).
+    if (style::DockVertical()) {
+        Json settings;
+        data::Load(L"settings.json", settings);
+        if (!settings["SidePanelBottom"].Bool(true)) {
+            sideCentered = true;
+            return D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - w,
+                                 work.top + std::max(0.f, (work.bottom - work.top - h) / 2));
+        }
+    }
     return D2D1::Point2F(work.left + (work.right - work.left - w) / 2, work.bottom - h);
 }
 
@@ -206,7 +216,10 @@ void LauncherPanel::HoldPanelFoot(const MONITORINFO&) {
     if (activitySource) y = activityBud.attachment == Bud::Attachment::Top ? 0.f : 1.f;
     else if (topSide == 1) x = 0;
     else if (topSide == 2) x = 1;
-    else if (style::DockVertical()) x = style::dockEdge == 0 ? 0.f : 1.f;
+    else if (style::DockVertical()) {
+        x = style::dockEdge == 0 ? 0.f : 1.f;
+        if (sideCentered) y = .5f;
+    }
     else if (RECT button{}; leftAnchor && leftAnchor(button)) x = 0;
     surface.SetAnchor(x, y);
 }
@@ -244,6 +257,7 @@ void LauncherPanel::Place() {
     float insetX = std::min(16.f, std::max(0.f, (right - left) / 8)), insetY = std::min(8.f, std::max(0.f, (bottom - top) / 8));
     D2D1_RECT_F work = D2D1::RectF(left + insetX, top + insetY, right - insetX, bottom - insetY);
     FitPreferredBounds(scale, sw, work);
+    sideCentered = false;
     D2D1_POINT_2F at = Position(width, height, sw, sh, work);
     ResolveButtonWorkArea(info, scale, sh, mirrored, work, at);
     FindStatusAnchor(info, scale, sw, left, top, right, bottom, work, at);

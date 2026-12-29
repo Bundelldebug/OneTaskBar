@@ -953,6 +953,12 @@ Section Launcher(const Writer& w) {
     rows.push_back(Heading(L"시작과 검색"));
     rows.push_back(Pref(w, L"시작 화면에 휴대폰 영역 표시", L"끄면 휴대폰과 연결 영역 없이 시작 화면이 더 작게 열립니다", "StartPhonePanel", true));
     rows.push_back(Pref(w, L"시작 화면에 미디어 표시", L"시작 화면 왼쪽에 나우바의 큰 미디어 플레이어를 표시합니다", "StartMenuMedia", false));
+    rows.push_back(Choice(w, L"세로 독 시작 화면 위치", L"작업표시줄을 왼쪽·오른쪽에 둘 때 시작·앱·검색 화면을 여는 세로 위치",
+                          "SidePanelBottom", true, L"가운데", L"아래쪽"));
+    rows.back().visible = [w] {
+        const int edge = w.prefs().Int("DockEdge", 3);
+        return edge == 0 || edge == 2;
+    };
 
     rows.push_back(Choice(w, L"독의 시작 버튼", L"버튼 모양과 눌렀을 때 열 화면", "NativeStartButton", false, L"One Taskbar", L"Windows 시작"));
     rows.push_back(Choice(w, L"키보드 시작 키", L"Windows 키만 눌렀을 때 열 화면", "NativeStartKey", true, L"One Taskbar", L"Windows 시작"));
