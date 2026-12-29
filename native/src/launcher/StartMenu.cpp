@@ -460,7 +460,7 @@ void StartMenu::DrawPhoneBody(ID2D1DeviceContext*& context, D2D1_RECT_F& inner, 
         FileTimeToLocalFileTime(&phone.updated, &local);
         FileTimeToSystemTime(&local, &when);
         wchar_t stamp[96];
-        swprintf(stamp, ARRAYSIZE(stamp), L"최근 수신 · %d-%d %d:%02d", when.wMonth, when.wDay, when.wHour, when.wMinute);
+        swprintf(stamp, ARRAYSIZE(stamp), L"%ls · %d-%d %d:%02d", loc::T(L"최근 수신").c_str(), when.wMonth, when.wDay, when.wHour, when.wMinute);
         updated = stamp;
         FILETIME now;
         GetSystemTimeAsFileTime(&now);

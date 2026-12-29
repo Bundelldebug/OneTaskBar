@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 
+#include <initializer_list>
 #include <string>
 
 namespace otb {
@@ -37,6 +38,8 @@ inline const wchar_t* Say(const wchar_t* korean, const wchar_t* english, const w
 }
 // The wording for the current language; valid until the next call.
 const std::wstring& T(const std::wstring& korean);
+// Wording from the table with its {} filled in order. Safe on any thread, unlike T.
+std::wstring Fill(const std::wstring& korean, std::initializer_list<std::wstring> values = {});
 // A date written the way the language writes it; `koreanFormat` is a Windows date picture as the Korean text has it.
 std::wstring Date(const SYSTEMTIME& day, const std::wstring& koreanFormat);
 // The locale for times: the user's own in Korean, the language's otherwise.

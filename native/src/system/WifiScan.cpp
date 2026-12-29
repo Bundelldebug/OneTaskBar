@@ -7,6 +7,7 @@
 #include <mutex>
 
 #include "core/Log.h"
+#include "ui/Loc.h"
 
 namespace otb {
 
@@ -43,7 +44,7 @@ std::wstring ErrorText(DWORD code) {
     std::wstring text = buffer ? buffer : L"";
     LocalFree(buffer);
     while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == L' ')) text.pop_back();
-    return text.empty() ? L"오류 " + std::to_wstring(code) : text;
+    return text.empty() ? loc::Fill(L"오류 {}", {std::to_wstring(code)}) : text;
 }
 
 static std::vector<WifiNetwork> AddWifiNetwork(auto& all) {

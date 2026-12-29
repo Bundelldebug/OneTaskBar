@@ -11,6 +11,7 @@
 #include "core/Log.h"
 #include "core/RustFeatures.h"
 #include "shell/Pins.h"
+#include "ui/Loc.h"
 
 namespace otb::activity::oriel {
 namespace {
@@ -263,7 +264,7 @@ std::vector<Item> Items() {
         item.running = false;
         item.key = L"oriel:stash";
         item.title = L"보관함";
-        item.detail = L"파일 " + std::to_wstring(stash.size()) + L"개";
+        item.detail = loc::Fill(L"파일 {}개", {std::to_wstring(stash.size())});
         item.accent = Colour(Kind::Stash);
         items.push_back(std::move(item));
     }

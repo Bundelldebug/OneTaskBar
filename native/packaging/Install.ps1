@@ -59,7 +59,7 @@ function Stop-Installed([string]$path) {
     return $true
 }
 if (-not $StagingOnly) {
-    if ([Environment]::OSVersion.Version.Build -lt 22000 -or -not [Environment]::Is64BitOperatingSystem) { throw 'Windows 11 (x64 or ARM64) is required.' }
+    if ([Environment]::OSVersion.Version.Build -lt $payload.minimumBuild -or -not [Environment]::Is64BitOperatingSystem) { throw ('64-bit Windows build ' + $payload.minimumBuild + ' or later is required.') }
     $backup = Join-Path $base ('Backups\native-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     New-Item -ItemType Directory -Path $backup -Force | Out-Null
     $data = Join-Path $base 'Data'
@@ -150,7 +150,7 @@ $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OneTa
 New-Item -Path $uninstallKey -Force | Out-Null
 $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $uninstallCommand = '"' + $powershell + '" -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $target 'Uninstall.ps1') + '"'
-$values = @{ DisplayName='One TaskBar'; DisplayVersion=$payload.version; Publisher='OneTaskBar contributors'; InstallLocation=$target; DisplayIcon=$executable; UninstallString=$uninstallCommand }
+$values = @{ DisplayName='One TaskBar'; DisplayVersion=$payload.version; Publisher='OneTaskBar contributors'; InstallLocation=$target; DisplayIcon=$executable; UninstallString=$uninstallCommand; QuietUninstallString=($uninstallCommand + ' -Quiet') }
 foreach ($name in $values.Keys) { New-ItemProperty -Path $uninstallKey -Name $name -Value $values[$name] -PropertyType String -Force | Out-Null }
 if ($ConnectNotifications) {
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value

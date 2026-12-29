@@ -364,7 +364,7 @@ void DetailPanel::AddLevelText(float& actionHeight, auto& add, auto& text) const
     std::wstring flowText;
     if (level >= 0) {
         double flow = custom::BatteryFlow();
-        if (!std::isnan(flow)) flowText = std::wstring(L" · 현재 ") + (connected ? L"충전 " : L"방전 ") + custom::PowerText(flow);
+        if (!std::isnan(flow)) flowText = L" · " + loc::Fill(connected ? L"현재 충전 {}" : L"현재 방전 {}", {custom::PowerText(flow)});
         // Windows knows how long it lasts a minute or so after unplugging.
         SYSTEM_POWER_STATUS power{};
         if (!connected && GetSystemPowerStatus(&power) && power.BatteryLifeTime != DWORD(-1)) {

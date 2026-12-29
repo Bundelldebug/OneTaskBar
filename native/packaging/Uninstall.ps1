@@ -1,12 +1,28 @@
 [CmdletBinding(SupportsShouldProcess=$true)]
-param()
+param([switch]$Quiet)
 $ErrorActionPreference = 'Stop'
+# Started from Windows' app list this window closes at once, so the outcome is told in a message (issue 39).
+$words = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'ko') {
+    @{ done = 'One TaskBar를 제거했습니다. 설정과 백업은 남겨 두었습니다.'; failed = 'One TaskBar를 제거하지 못했습니다. 다시 시도해 주세요.' }
+} else {
+    @{ done = 'One TaskBar was removed. Your settings and backups were kept.'; failed = 'One TaskBar could not be removed. Please try again.' }
+}
+function Show-Outcome([string]$text, [string]$icon) {
+    if ($Quiet) { return }
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][Windows.Forms.MessageBox]::Show($text, 'One TaskBar', 'OK', $icon)
+}
+trap {
+    Show-Outcome ($words.failed + "`n`n" + $_.Exception.Message) 'Error'
+    Write-Output ('Not removed: ' + $_.Exception.Message)
+    exit 1
+}
 $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OneTaskBar'
 $expected = [IO.Path]::GetFullPath((Join-Path $base 'App\Native'))
 $target = [IO.Path]::GetFullPath($PSScriptRoot)
 if (-not [string]::Equals($target,$expected,[StringComparison]::OrdinalIgnoreCase)) { throw 'Run the uninstaller from the installed App\Native folder.' }
 $executable = Join-Path $target 'OneTaskBarNative.exe'
-if (-not $PSCmdlet.ShouldProcess($target,'Remove One TaskBar; retain settings, backups and notification identity')) { return }
+if (-not $PSCmdlet.ShouldProcess($target,'Remove One TaskBar; retain settings and backups')) { return }
 # Leave the installed directory before deleting it. GUI processes must finish before file removal.
 Set-Location -LiteralPath $base
 [Environment]::CurrentDirectory = $base
@@ -47,10 +63,23 @@ try {
 } finally { [Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) | Out-Null }
 # Keep the uninstall entry available for retry if any file remains locked.
 # Delete the entry point last so a locked payload can still be retried.
-Get-ChildItem -LiteralPath $target -Force | Where-Object { $_.Name -ne 'Uninstall.ps1' } | ForEach-Object {
-    Remove-Item -LiteralPath $_.FullName -Recurse -Force
+# Windows can hold a program's file for a moment after it has ended.
+foreach ($left in 9..0) {
+    try {
+        Get-ChildItem -LiteralPath $target -Force | Where-Object { $_.Name -ne 'Uninstall.ps1' } | Remove-Item -Recurse -Force
+        break
+    } catch {
+        if (-not $left) { throw }
+        Start-Sleep -Milliseconds 500
+    }
 }
 Remove-Item -LiteralPath $PSCommandPath -Force
 Remove-Item -LiteralPath $target -Force
 Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OneTaskBarNative' -Recurse -Force
-Write-Output 'Removed One TaskBar. Settings, backups, files of the earlier C# version and the notification registration were retained.'
+# The registration for Windows notifications would stay in the app list as a second One TaskBar. An earlier C# version still
+# installed beside this one uses it too. It holds no settings, and failing to remove it does not undo the removal.
+if (-not (Test-Path -LiteralPath (Join-Path $base 'App\OneTaskBar.exe'))) {
+    try { Get-AppxPackage -Name 'OneTaskBar.Desktop' | Remove-AppxPackage } catch { Write-Output ('Notification registration: ' + $_.Exception.Message) }
+}
+Write-Output 'Removed One TaskBar. Settings and backups were kept.'
+Show-Outcome $words.done 'Information'

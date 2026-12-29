@@ -143,7 +143,7 @@ INT_PTR CALLBACK EditProc(HWND h,UINT msg,WPARAM w,LPARAM l){
     if(msg==WM_CLOSE){EndDialog(h,IDCANCEL);return TRUE;}
     if(msg==WM_COMMAND&&d){
         if(LOWORD(w)==104 && d->existing){
-            if(MessageBoxW(h,L"이 기기의 목록에서 이 일정을 삭제할까요?",L"로컬 일정",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){d->deleted=true;EndDialog(h,IDOK);}return TRUE;
+            if(MessageBoxW(h,loc::T(L"이 기기의 목록에서 이 일정을 삭제할까요?").c_str(),loc::Fill(L"로컬 일정").c_str(),MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){d->deleted=true;EndDialog(h,IDOK);}return TRUE;
         }
         if(LOWORD(w)==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}if(LOWORD(w)==IDOK){
         wchar_t t[128]{},b[28]{};GetDlgItemTextW(h,101,t,128);GetDlgItemTextW(h,102,b,28);wstring val=trim(t),tm=trim(b);if(val.empty())return TRUE;
@@ -207,7 +207,7 @@ void Import(HWND owner){
         if(!dup&&next.size()<1000){next.push_back(a);++added;}}
     if(added&&!SaveAgenda(next)){Note(L"일정을 저장하지 못했습니다");return;}
     if(added){sortAgenda(next);events=std::move(next);selected=incoming.front().day;agendaPage=linePage=0;}
-    Note(std::to_wstring(added)+L"개 추가"+(skipped?L" · 반복·미지원 "+std::to_wstring(skipped)+L"개 제외":L""));
+    Note(skipped?loc::Fill(L"{}개 추가 · 반복·미지원 {}개 제외",{std::to_wstring(added),std::to_wstring(skipped)}):loc::Fill(L"{}개 추가",{std::to_wstring(added)}));
 }
 struct Paint{
     ID2D1DeviceContext* c;float w;Com<ID2D1SolidColorBrush> b;
@@ -238,7 +238,7 @@ vector<Line> Lines(int d){
     for(auto& t:done)if(t.day==d)v.push_back({t.minute,t.text,L"완료한 할 일",1});
     auto& m=meter();std::lock_guard lock(m.mx);if(auto it=m.time.find(d);it!=m.time.end())for(int h=0;h<24;++h){
         const auto& cell=it->second[h];int sum=0,best=0;wstring lead;for(auto& [app,sec]:cell){sum+=sec;if(sec>best){best=sec;lead=app;}}
-        if(sum>0)v.push_back({h*60,lead,L"이 시간대 사용 · "+span(sum),2});
+        if(sum>0)v.push_back({h*60,lead,loc::Fill(L"이 시간대 사용 · {}",{span(sum)}),2});
     }
     std::stable_sort(v.begin(),v.end(),[](auto& a,auto& b){return a.minute<b.minute;});return v;
 }

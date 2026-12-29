@@ -276,13 +276,13 @@ void Dock::AddWindowActions(const Item& item, const std::wstring& program, std::
 void Dock::AddCloseAction(const Item& item, std::vector<GlassMenuItem>& entries) {
     if (item.windows.empty()) return;
     if (item.windows.size() == 1) {
-        entries.push_back({5, L"창 닫기", "close"});
+        entries.push_back({kCloseWindows, L"창 닫기", "close"});
         return;
     }
     // How many it closes, before it does.
     wchar_t text[80];
     swprintf(text, 80, loc::Say(L"창 %d개 모두 닫기", L"Close all %d windows", L"%d 個のウィンドウをすべて閉じる", L"关闭全部 %d 个窗口"), int(item.windows.size()));
-    entries.push_back({5, text, "close"});
+    entries.push_back({kCloseWindows, text, "close"});
 }
 
 void Dock::TileWindows(const Item& item) {

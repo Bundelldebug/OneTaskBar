@@ -1942,9 +1942,8 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
     HWND firstWindow = item.windows.empty() ? nullptr : item.windows.front();
     std::wstring elevated = ResolveElevationTarget(item.pin.appId, item.pin.target, item.pin.executable, firstWindow);
     bool canElevate = !elevated.empty();
-    if (canElevate) entries.push_back({7, L"관리자 권한으로 실행", "shield"});
+    if (canElevate) entries.push_back({kElevate, L"관리자 권한으로 실행", "shield"});
     AddWindowActions(item, program, entries);
-    AddCloseAction(item, entries);
     constexpr int kNewFolder = 74000;
     std::vector<std::wstring> folderIds;
     if (data::Writable() && (!ref.appId.empty() || !ref.target.empty() || !ref.executable.empty())) {
@@ -1959,7 +1958,12 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
         }
         entries.push_back(std::move(folders));
     }
-    if (item.pinned && data::Writable()) entries.push_back({8, loc::Say(L"오른쪽에 구분선 넣기", L"Add a divider after it", L"右に区切り線を追加", L"在右侧添加分隔线"), "apps"});
+    if (item.pinned && data::Writable()) entries.push_back({kAddDivider, loc::Say(L"오른쪽에 구분선 넣기", L"Add a divider after it", L"右に区切り線を追加", L"在右侧添加分隔线"), "apps"});
+    // As on the Windows taskbar the app itself, its pin and closing come last, next to the pointer (issue 15).
+    entries.push_back({});
+    entries.push_back({kOpenNew, L"새로 열기", "window"});
+    entries.push_back({kPinDock, item.pinned ? L"독에서 고정 해제" : L"독에 고정", "pin", data::Writable()});
+    AddCloseAction(item, entries);
     POINT at;
     input::PointerPosition(&at);
     menuOpen = true;
@@ -1973,23 +1977,23 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
     if (RunWindowAction(choice, item, program, jump)) return;
     if (choice >= 1000 && size_t(choice - 1000) < places.size()) {
         ShellExecuteW(nullptr, L"open", places[size_t(choice - 1000)].c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    } else if (choice == 900 || choice == 901) {
-        ShellExecuteW(nullptr, L"open", program.c_str(), choice == 900 ? L"--new-window" : L"--incognito", nullptr, SW_SHOWNORMAL);
-    } else if (choice == 7 && canElevate) {
+    } else if (choice == kBrowserWindow || choice == kBrowserPrivate) {
+        ShellExecuteW(nullptr, L"open", program.c_str(), choice == kBrowserWindow ? L"--new-window" : L"--incognito", nullptr, SW_SHOWNORMAL);
+    } else if (choice == kElevate && canElevate) {
         LaunchElevated(item.pin.appId, item.pin.target, item.pin.executable, firstWindow);
         Log("dock", "run as administrator " + Narrow(item.pin.name));
-    } else if (choice == 1) {
+    } else if (choice == kOpenNew) {
         Log("dock", "open anew " + Narrow(item.pin.name));
         LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target);
-    } else if (choice == 2) {
+    } else if (choice == kPinStart) {
         data::SetStartPinned(ref, !onStart);
-    } else if (choice == 3) {
+    } else if (choice == kPinDock) {
         if (data::SetDockPinned(ref, !item.pinned)) ReloadPins();
-    } else if (choice == 8) {
+    } else if (choice == kAddDivider) {
         AddDivider(item.pin.key);
-    } else if (choice == 4) {
+    } else if (choice == kTaskManager) {
         ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
-    } else if (choice == 5) {
+    } else if (choice == kCloseWindows) {
         for (HWND window : item.windows)
             if (IsWindow(window)) admin::Close(window);
     }
@@ -2062,15 +2066,12 @@ void Dock::AppMenu(Item item) {
         // The app names its own tasks.
     } else if (custom::IsWhale(item.pin.name, program) && GetFileAttributesW(program.c_str()) != INVALID_FILE_ATTRIBUTES) {
         entries.push_back({0, L"작업", nullptr, false});
-        entries.push_back({900, L"새 창", "window"});
-        entries.push_back({901, L"새 시크릿 창", "window"});
+        entries.push_back({kBrowserWindow, L"새 창", "window"});
+        entries.push_back({kBrowserPrivate, L"새 시크릿 창", "window"});
         entries.push_back({});
     }
-    std::vector<GlassMenuItem> usual = {{1, L"새로 열기", "window"},
-                                          {2, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", writable},
-                                          {3, item.pinned ? L"독에서 고정 해제" : L"독에 고정", "pin", writable},
-                                          {4, L"작업 관리자 열기", "window"}};
-    entries.insert(entries.end(), usual.begin(), usual.end());
+    entries.push_back({kTaskManager, L"작업 관리자 열기", "window"});
+    entries.push_back({kPinStart, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", writable});
     AddApplicationActions(item, ref, onStart, entries, places, program, jump.get());
 }
 

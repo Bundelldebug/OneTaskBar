@@ -1342,7 +1342,7 @@ void BarWidgets::DrawReminderCard(const D2D1_RECT_F& head, const D2D1_RECT_F& bi
     } else {
         label(items[0].title, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(18, 38, kCardWidth - 18, 66), White());
         if (items.size() > 1) {
-            std::wstring second = items[1].title + (items.size() > 2 ? L" 외 " + std::to_wstring(items.size() - 2) + L"개" : L"");
+            std::wstring second = items.size() > 2 ? loc::Fill(L"{} 외 {}개", {items[1].title, std::to_wstring(items.size() - 2)}) : items[1].title;
             label(second, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
         }
     }

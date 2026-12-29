@@ -159,14 +159,14 @@ static void FillFiveHours(Entry& e, const CodexTotals& codex) {
         e.exactLimit = true;
         e.summary = std::to_wstring(codex.exact5h) + L"%";
         std::wstring rst = FormatResetUnix(codex.reset5h, false);
-        e.detail = L"5h · " + (!rst.empty() ? rst : (codex.tokens5h > 0 ? FormatTokens(codex.tokens5h) : std::wstring(loc::T(L"한도"))));
+        e.detail = !rst.empty() ? L"5h · " + rst : codex.tokens5h > 0 ? L"5h · " + FormatTokens(codex.tokens5h) : loc::Fill(L"5h · 한도");
     } else {
         int est = codex.tokens5h > 0 ? int(std::min<long long>(100, codex.tokens5h / 15000)) : std::min(100, codex.sessions5h * 12);
         e.usedPercent = std::clamp(est, 0, 100);
         e.summary = std::to_wstring(e.usedPercent) + L"%";
         e.detail = codex.tokens5h > 0 ? (L"5h · " + FormatTokens(codex.tokens5h))
-                 : codex.sessions5h > 0 ? (std::wstring(loc::T(L"5h · 세션 ")) + std::to_wstring(codex.sessions5h))
-                 : std::wstring(loc::T(L"5h · 대기 중"));
+                 : codex.sessions5h > 0 ? loc::Fill(L"5h · 세션 {}", {std::to_wstring(codex.sessions5h)})
+                 : loc::Fill(L"5h · 대기 중");
     }
 }
 
@@ -176,14 +176,14 @@ static void FillWeek(Entry& e, const CodexTotals& codex) {
         e.exactWeekly = true;
         e.weeklySummary = std::to_wstring(codex.exact7d) + L"%";
         std::wstring rst = FormatResetUnix(codex.reset7d, true);
-        e.weeklyDetail = std::wstring(loc::T(L"주간 · ")) + (!rst.empty() ? rst : (codex.tokens7d > 0 ? FormatTokens(codex.tokens7d) : std::wstring(loc::T(L"한도"))));
+        e.weeklyDetail = !rst.empty() ? loc::Fill(L"주간 · {}", {rst}) : codex.tokens7d > 0 ? loc::Fill(L"주간 · {}", {FormatTokens(codex.tokens7d)}) : loc::Fill(L"주간 · 한도");
     } else {
         int estW = codex.tokens7d > 0 ? int(std::min<long long>(100, codex.tokens7d / 150000)) : std::min(100, codex.sessions7d * 4);
         e.weeklyPercent = std::clamp(estW, 0, 100);
         e.weeklySummary = std::to_wstring(e.weeklyPercent) + L"%";
-        e.weeklyDetail = codex.tokens7d > 0 ? (std::wstring(loc::T(L"주간 · ")) + FormatTokens(codex.tokens7d))
-                       : codex.sessions7d > 0 ? (std::wstring(loc::T(L"주간 · 세션 ")) + std::to_wstring(codex.sessions7d))
-                       : std::wstring(loc::T(L"주간 · 대기 중"));
+        e.weeklyDetail = codex.tokens7d > 0 ? loc::Fill(L"주간 · {}", {FormatTokens(codex.tokens7d)})
+                       : codex.sessions7d > 0 ? loc::Fill(L"주간 · 세션 {}", {std::to_wstring(codex.sessions7d)})
+                       : loc::Fill(L"주간 · 대기 중");
     }
 }
 
@@ -266,12 +266,12 @@ Entry ScanClaude(const std::wstring& profile, const std::wstring& localApp, cons
     // Claude Pro/Max uses a rolling 5-hour window (~45 turns / ~400K tokens) and a 7-day weekly window (~450 turns / ~4M tokens).
     e.usedPercent = std::clamp(std::max(turns5h * 100 / 45, int(tokens5h / 4000)), 0, 100);
     e.summary = std::to_wstring(e.usedPercent) + L"%";
-    e.detail = turns5h > 0 ? (L"5h · " + std::to_wstring(turns5h) + loc::T(L"회 · ") + FormatTokens(tokens5h))
-                           : std::wstring(loc::T(L"5h · 사용 없음"));
+    e.detail = turns5h > 0 ? loc::Fill(L"5h · {}회 · {}", {std::to_wstring(turns5h), FormatTokens(tokens5h)})
+                           : loc::Fill(L"5h · 사용 없음");
     e.weeklyPercent = std::clamp(std::max(turns7d * 100 / 450, int(tokens7d / 40000)), 0, 100);
     e.weeklySummary = std::to_wstring(e.weeklyPercent) + L"%";
-    e.weeklyDetail = turns7d > 0 ? (std::wstring(loc::T(L"주간 · ")) + std::to_wstring(turns7d) + loc::T(L"회 · ") + FormatTokens(tokens7d))
-                                 : std::wstring(loc::T(L"주간 · 사용 없음"));
+    e.weeklyDetail = turns7d > 0 ? loc::Fill(L"주간 · {}회 · {}", {std::to_wstring(turns7d), FormatTokens(tokens7d)})
+                                 : loc::Fill(L"주간 · 사용 없음");
     return e;
 }
 
@@ -307,12 +307,12 @@ Entry ScanAntigravity(const std::wstring& profile, const std::wstring& localApp,
     }
     e.usedPercent = std::clamp(std::max(convs5h * 14, int(bytes5h / 450000LL)), 0, 100);
     e.summary = std::to_wstring(e.usedPercent) + L"%";
-    e.detail = convs5h > 0 ? (L"Gemini 5h · " + std::wstring(loc::T(L"대화 ")) + std::to_wstring(convs5h) + loc::T(L"개"))
-                           : std::wstring(loc::T(L"Gemini 5h · 사용 없음"));
+    e.detail = convs5h > 0 ? loc::Fill(L"Gemini 5h · 대화 {}개", {std::to_wstring(convs5h)})
+                           : loc::Fill(L"Gemini 5h · 사용 없음");
     e.weeklyPercent = std::clamp(std::max(convs7d * 3, int(bytes7d / 3600000LL)), 0, 100);
     e.weeklySummary = std::to_wstring(e.weeklyPercent) + L"%";
-    e.weeklyDetail = convs7d > 0 ? (L"Gemini " + std::wstring(loc::T(L"주간 · 대화 ")) + std::to_wstring(convs7d) + loc::T(L"개"))
-                                 : std::wstring(loc::T(L"Gemini 주간 · 사용 없음"));
+    e.weeklyDetail = convs7d > 0 ? loc::Fill(L"Gemini 주간 · 대화 {}개", {std::to_wstring(convs7d)})
+                                 : loc::Fill(L"Gemini 주간 · 사용 없음");
     return e;
 }
 

@@ -285,7 +285,7 @@ void WidgetTile::DrawAiUsageRow(ID2D1DeviceContext* context, const TileScheme& s
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(padX + 4.f, ry + 9.f), 4.f, 4.f), brush);
     }
     std::wstring pctText = L"5h " + std::to_wstring(e.usedPercent) + L"% · " +
-                           std::wstring(loc::T(L"주")) + L" " + std::to_wstring(e.weeklyPercent) + L"%";
+                           loc::Fill(L"주 {}%", {std::to_wstring(e.weeklyPercent)});
     Label(context, e.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
           D2D1::RectF(padX + 13.f, ry, w - padX - 82.f, ry + 18.f), scheme.ink, false);
     Label(context, pctText, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,

@@ -145,6 +145,24 @@ const std::wstring& T(const std::wstring& korean) {
     return cache.emplace(korean, Join(korean)).first->second;
 }
 
+std::wstring Fill(const std::wstring& korean, std::initializer_list<std::wstring> values) {
+    std::wstring text = korean;
+    if (const int chosen = Which()) {
+        const auto end = kNative + kNativeCount;
+        const auto word = std::find_if(kNative, end, [&](const Word& entry) { return korean == entry.korean; });
+        if (word != end) text = chosen == 1 ? word->english : chosen == 2 ? word->japanese : word->chinese;
+    }
+    const std::wstring slot = L"{}";
+    size_t at = 0;
+    for (const auto& value : values) {
+        at = text.find(slot, at);
+        if (at == std::wstring::npos) break;
+        text.replace(at, slot.size(), value);
+        at += value.size();
+    }
+    return text;
+}
+
 std::wstring Date(const SYSTEMTIME& day, const std::wstring& koreanFormat) {
     std::wstring format = koreanFormat;
     if (language == Language::English) {
@@ -155,6 +173,7 @@ std::wstring Date(const SYSTEMTIME& day, const std::wstring& koreanFormat) {
             Replace(format, L"yyyy년 M월", L"MMMM yyyy");
             Replace(format, L"M월 d일", L"MMM d");
             if (format == L"M월") format = L"MMMM";
+            if (format == L"yyyy년") format = L"yyyy";
         }
     } else if (language != Language::Korean) {
         // The date letters only: the weekday's own name comes from the locale.
@@ -183,6 +202,19 @@ std::wstring Samples(bool* passed) {
             const wchar_t* offset = next == Language::English ? L"+9h" : next == Language::Japanese ? L"+9時間" : L"+9小时";
             ok = T(L"+9시간") == offset && !HasHangul(T(L"숨긴 앱 3개")) && ok;
             ok = T(L"3개발") == L"3개발" && ok;
+            ok = !HasHangul(Fill(L"주간 · {}회 · {}", {L"3", L"9K"})) && Fill(L"{} 외 {}개", {L"A{}", L"2"}).find(L"A{}") != std::wstring::npos && ok;
+            // Every entry is translated and keeps its places for values.
+            for (size_t i = 0; i < kNativeCount; ++i) {
+                const std::wstring entry = kNative[i].korean, other = Fill(entry);
+                const auto slots = [](const std::wstring& words) {
+                    int count = 0;
+                    for (size_t at = words.find(L"{}"); at != std::wstring::npos; at = words.find(L"{}", at + 2)) ++count;
+                    return count;
+                };
+                if (!other.empty() && slots(entry) == slots(other)) continue;
+                result += L"incomplete: " + entry + L" | ";
+                ok = false;
+            }
         }
         result += L"\n";
     }

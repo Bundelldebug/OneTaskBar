@@ -44,6 +44,8 @@ constexpr int kSearchSlot = -2, kDesktopsSlot = -3, kDexStartSlot = -4, kDexApps
 constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5, kMoreTimer = 6;
 // The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
 // status pill's quick settings column and its clock.
+// The entries of an app's right-click menu (DockInput.cpp has those for its windows).
+enum AppMenuId { kOpenNew = 1, kPinStart, kPinDock, kTaskManager, kCloseWindows, kElevate = 7, kAddDivider, kBrowserWindow = 900, kBrowserPrivate };
 enum class DockPart { None, Start, Search, Quick, Clock };
 enum StatusPart { kTray, kQuick, kPower, kClock, kExtra, kInput = 8, kDesktopStrip = 9, kMediaLead = 10, kUpdate = 11 };
 // The shell picture of a dock app.

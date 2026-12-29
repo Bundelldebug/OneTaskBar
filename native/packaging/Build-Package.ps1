@@ -1,9 +1,11 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A3',
+    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A4',
     [switch]$Beta,
     [ValidateSet('x64','arm64')][string]$Architecture = 'x64',
+    # The oldest Windows build the setup accepts: Windows 10 version 2004.
+    [int]$MinimumBuild = 19041,
     [string]$Executable = '',
     [string]$ExpectedSha256 = '',
     [Parameter(Mandatory)][string]$Output
@@ -75,7 +77,7 @@ $files = foreach ($name in $sources.Keys) {
     }
     [ordered]@{ path = $name; sha256 = (Get-FileHash -LiteralPath $target).Hash }
 }
-$description = [ordered]@{ flavor = 'native-cpp'; version = $product; architecture = $Architecture; files = @($files) } | ConvertTo-Json -Depth 4
+$description = [ordered]@{ flavor = 'native-cpp'; version = $product; architecture = $Architecture; minimumBuild = $MinimumBuild; files = @($files) } | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText((Join-Path $payload 'payload.json'), $description, (New-Object Text.UTF8Encoding $false))
 $names = @($sources.Keys) + 'payload.json'
 
@@ -122,7 +124,7 @@ foreach ($name in $names) {
     if ((Get-FileHash -LiteralPath (Join-Path $extracted $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $payload $name)).Hash) { throw ('Staged file mismatch: ' + $name) }
 }
 $report = [ordered]@{
-    passed = $true; product = $product; architecture = $Architecture; files = $names.Count
+    passed = $true; product = $product; architecture = $Architecture; minimumBuild = $MinimumBuild; files = $names.Count
     exeSha256 = (Get-FileHash -LiteralPath $exe).Hash
     setupSha256 = (Get-FileHash -LiteralPath $setup).Hash
     zipSha256 = (Get-FileHash -LiteralPath $zip).Hash

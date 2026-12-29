@@ -231,8 +231,8 @@ std::wstring PerformSync() {
         return loc::T(L"Google Tasks에 연결되어 있지 않습니다");
     }
     const SyncOutcome outcome = Synchronize(Signed(tok));
-    if (outcome.done) return loc::T(L"Google Tasks 동기화 완료 (") + std::to_wstring(outcome.count) + loc::T(L"개)");
-    if (outcome.code != 200) return loc::T(L"Google Tasks 동기화 실패 (HTTP ") + std::to_wstring(outcome.code) + L")";
+    if (outcome.done) return loc::Fill(L"Google Tasks 동기화 완료 ({}개)", {std::to_wstring(outcome.count)});
+    if (outcome.code != 200) return loc::Fill(L"Google Tasks 동기화 실패 (HTTP {})", {std::to_wstring(outcome.code)});
     return outcome.damaged ? loc::T(L"Google이 보낸 목록이 온전하지 않아 아무것도 바꾸지 않았습니다")
                            : loc::T(L"할 일 파일을 읽거나 쓸 수 없어 아무것도 바꾸지 않았습니다");
 }
@@ -462,7 +462,7 @@ static std::wstring FinishConnect(const std::string& authCode, const std::string
                 result = loc::T(L"Google Tasks 토큰을 저장하지 못했습니다");
             }
         } else {
-            result = loc::T(L"Google 토큰 교환 실패 (HTTP ") + std::to_wstring(httpCode) + L")";
+            result = loc::Fill(L"Google 토큰 교환 실패 (HTTP {})", {std::to_wstring(httpCode)});
         }
     }
     return result;
