@@ -855,6 +855,12 @@ extern const Word kNative[] = {
     {L"실시간 화면 블러", L"Live screen blur", L"ライブ画面ぼかし", L"实时屏幕模糊"},
     {L"바탕화면 블러", L"Wallpaper blur", L"壁紙ぼかし", L"壁纸模糊"},
     {L"기본은 테마·플루이드 유리 배경, 실시간 화면 블러는 현재 화면을 순수 블러, 바탕화면 블러는 배경화면을 블러해 표시합니다", L"Default uses the theme glass plate, Live screen blur shows pure backdrop blur, and Wallpaper blur blurs the desktop wallpaper", L"既定はテーマのガラス背景、ライブ画面ぼかしは現在の画面のぼかし、壁紙ぼかしはデスクトップ壁紙をぼかして表示します", L"默认使用主题玻璃背景，实时屏幕模糊仅模糊当前屏幕，壁纸模糊则模糊桌面壁纸"},
+    {L"창 전환 표시 모니터", L"Window switcher monitor", L"ウィンドウ切り替えの表示モニター", L"窗口切换器显示显示器"},
+    {L"마우스 커서", L"Mouse cursor", L"マウスカーソル", L"鼠标光标"},
+    {L"활성 창", L"Active window", L"アクティブウィンドウ", L"活动窗口"},
+    {L"Alt+Tab 창 전환 화면을 띄울 모니터를 고릅니다", L"Choose which monitor opens the Alt+Tab window switcher", L"Alt+Tab のウィンドウ切り替えを表示するモニターを選びます", L"选择显示 Alt+Tab 窗口切换器的显示器"},
+    {L"커서 모니터 창만 표시", L"Show only windows on cursor monitor", L"カーソルのあるモニターのウィンドウのみ表示", L"仅显示光标所在显示器的窗口"},
+    {L"마우스 커서가 있는 모니터의 창만 Alt+Tab에 표시합니다. Win+Alt+Tab으로 모든 모니터 창을 봅니다", L"Show only windows on the cursor's monitor in Alt+Tab. Press Win+Alt+Tab to see windows from all monitors", L"マウスカーソルがあるモニターのウィンドウだけを Alt+Tab に表示します。Win+Alt+Tab ですべてのモニターのウィンドウを表示します", L"仅在 Alt+Tab 中显示光标所在显示器的窗口。按 Win+Alt+Tab 查看所有显示器的窗口"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

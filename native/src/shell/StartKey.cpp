@@ -29,6 +29,7 @@ int corners[4] = {};
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
 
 bool Down(int key);
+void Mask();
 // Over a fullscreen window the Windows key is kept from Windows until another key makes it a shortcut: with it down, a
 // game's mouse click would be Windows' own Win+click (Click to Do).
 bool withheld = false;
@@ -97,7 +98,7 @@ static bool PostSwitchKey(DWORD& key, bool& altKey) {
         Post(StartKey::kSwitchErase);
         return true;
     }
-    if (key != VK_SHIFT && key != VK_LSHIFT && key != VK_RSHIFT && !altKey) {
+    if (key != VK_SHIFT && key != VK_LSHIFT && key != VK_RSHIFT && key != VK_LWIN && key != VK_RWIN && !altKey) {
         switching = false;
         Post(StartKey::kSwitchFinish, 0);
     }
@@ -118,16 +119,22 @@ bool Switch(DWORD key, bool down) {
         switching = false;
         return false;
     }
-    if (!switcher || Down(VK_CONTROL) || Down(VK_LWIN) || Down(VK_RWIN)) {
+    if (!switcher || Down(VK_CONTROL)) {
         if (switching) Post(StartKey::kSwitchFinish, 0);
         switching = false;
         return false;
     }
+    const bool winDown = Down(VK_LWIN) || Down(VK_RWIN);
     if (down && key == VK_TAB && (Down(VK_MENU) || switching)) {
         switching = altUsed = consumed[key] = true;
-        Post(StartKey::kSwitchCycle, Down(VK_SHIFT));
+        if (winDown) {
+            solo = false;
+            Mask();
+        }
+        Post(StartKey::kSwitchCycle, (Down(VK_SHIFT) ? 1 : 0) | (winDown ? 2 : 0));
         return true;
     }
+    if (winDown && !switching) return false;
     if (!switching || !down) return false;
     if (key == VK_ESCAPE || key == VK_RETURN) {
         switching = false;

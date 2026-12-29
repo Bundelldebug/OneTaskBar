@@ -964,6 +964,15 @@ Section Launcher(const Writer& w) {
     rows.push_back(Choice(w, L"검색 버튼", L"독과 앱 화면의 검색 버튼에서 열 화면", "NativeSearch", false, L"런처 검색", L"Windows 검색"));
     rows.push_back(Heading(L"창 전환"));
     rows.push_back(Choice(w, L"Alt+Tab 창 전환", L"작업표시줄 대체 모드에서 사용할 창 전환 화면", "NativeAltTab", false, L"One Taskbar", L"Windows 기본"));
+    auto ownSwitcher = [w] { return !w.prefs().Flag("NativeAltTab", false); };
+    rows.push_back(Chips(L"창 전환 표시 모니터", {L"마우스 커서", L"활성 창", L"주 모니터"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("AltTabMonitor", 1), 0, 2); },
+                         [w](int value) { w.Set("AltTabMonitor", value); }));
+    rows.back().detail = L"Alt+Tab 창 전환 화면을 띄울 모니터를 고릅니다";
+    rows.back().visible = ownSwitcher;
+    rows.push_back(Pref(w, L"커서 모니터 창만 표시", L"마우스 커서가 있는 모니터의 창만 Alt+Tab에 표시합니다. Win+Alt+Tab으로 모든 모니터 창을 봅니다",
+                        "AltTabPerMonitor", false));
+    rows.back().visible = ownSwitcher;
     rows.push_back(Heading(L"앱 정리"));
     rows.push_back(Pref(w, L"Windows 시작 메뉴 폴더로 정리", L"앱 화면에서 Windows 시작 메뉴의 폴더별로 앱을 모읍니다", "GroupAppsByStartMenu", false));
     rows.push_back(Pref(w, L"앱 자동 폴더 정리", L"앱 화면에서 브라우저·게임·미디어처럼 비슷한 앱을 큰 폴더로 자동으로 묶습니다", "AutoFolderApps", false));
