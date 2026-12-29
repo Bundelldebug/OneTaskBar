@@ -850,6 +850,7 @@ extern const Word kNative[] = {
     {L"지금 쓰는 창의 가장자리를 파란색으로 표시합니다. 빠른 설정에도 추가할 수 있습니다", L"Marks the edge of the window in use in blue. It can be added to quick settings", L"使用中のウィンドウの縁を青で表示します。クイック設定にも追加できます", L"以蓝色标出当前窗口的边缘。也可添加到快速设置"},
     {L"Alt를 누르고 끌어 창 옮기기", L"Move windows with Alt and drag", L"Alt を押しながらドラッグでウィンドウを移動", L"按住 Alt 拖动窗口"},
     {L"창의 아무 곳이나 끌어 옮기고, 오른쪽 버튼으로 끌면 크기를 바꿉니다. Alt와 마우스를 직접 쓰는 프로그램에서는 그 동작을 쓸 수 없게 됩니다", L"Drag any part of a window to move it, or drag with the right button to resize it. Programs that use Alt with the mouse themselves lose that action", L"ウィンドウのどこをドラッグしても移動でき、右ボタンでドラッグするとサイズを変えられます。Alt とマウスを使うプログラムでは、その操作が使えなくなります", L"拖动窗口任意位置即可移动，用右键拖动可调整大小。自身使用 Alt 加鼠标的程序将无法使用该操作"},
+    {L"이전 크기로 복원", L"Restore down", L"元のサイズに戻す", L"向下还原"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

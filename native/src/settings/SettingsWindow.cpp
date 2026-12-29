@@ -117,6 +117,9 @@ void SettingsWindow::RestorePageScroll() {
     pageScroll = Tween{};
     pageScroll.value = pageScroll.from = pageScroll.to = 0;
     listScroll = pageScroll;
+    maximized = false;
+    resizeEdge = 0;
+    LoadSavedSize();
     Place();
     preparing = true;
     Render();
@@ -171,6 +174,8 @@ void SettingsWindow::Hide() {
     Focus(nullptr);
     view.combo = nullptr;
     view.presses.clear();
+    resizeEdge = 0;
+    if (GetCapture() == surface.Handle()) ReleaseCapture();
     surface.Hide();
     FrameClock::Instance().Stop(this);
     running = false;
@@ -198,7 +203,7 @@ bool SettingsWindow::ProbePage(int index, float scroll) {
     RefreshMatches();
     previous = -1;
     Render();
-    float limit = std::max(0.f, pageExtent - (kBodyBottom - kBody));
+    float limit = std::max(0.f, pageExtent - (BodyBottom() - kBody));
     pageScroll.value = pageScroll.from = pageScroll.to = std::min(scroll, limit);
     Render();
     return true;
@@ -264,14 +269,14 @@ void SettingsWindow::ProbeTouchSlider(auto& record, auto& savedOpacity, auto& sl
 
     bool scrolled = false;
     for (int section = 0; section < int(sections.size()); ++section) {
-        if (!ProbePage(section, 0) || pageExtent - (kBodyBottom - kBody) < 24)
+        if (!ProbePage(section, 0) || pageExtent - (BodyBottom() - kBody) < 24)
             continue;
         std::string before = Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
         // Use the pane gutter, not a switch or slider that claims the contact.
         const auto time = GetTickCount64() + ULONGLONG(section) * 300;
-        contact(WM_POINTERDOWN, kWidth - 20, kBody + 220, time);
-        contact(WM_POINTERUPDATE, kWidth - 20, kBody + 80, time + 50);
-        contact(WM_POINTERUP, kWidth - 20, kBody + 80, time + 80);
+        contact(WM_POINTERDOWN, windowWidth - 20, kBody + 220, time);
+        contact(WM_POINTERUPDATE, windowWidth - 20, kBody + 80, time + 50);
+        contact(WM_POINTERUP, windowWidth - 20, kBody + 80, time + 80);
         scrolled = pageScroll.to > 0 && before == Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
         if (scrolled) break;
     }
@@ -385,8 +390,135 @@ Json SettingsWindow::ProbeControls() {
     return ProbeSearchSuggestions(checks, record);
 }
 
+void SettingsWindow::LoadSavedSize() {
+    const int savedW = prefs.Int("SettingsWindowWidth", 0);
+    const int savedH = prefs.Int("SettingsWindowHeight", 0);
+    windowWidth = savedW >= int(kMinWidth) ? float(savedW) : kWidth;
+    windowHeight = savedH >= int(kMinHeight) ? float(savedH) : kHeight;
+    restoreWidth = windowWidth;
+    restoreHeight = windowHeight;
+}
+
+void SettingsWindow::SaveWindowSize() {
+    if (maximized) return;
+    const int saveW = std::max(int(kMinWidth), int(std::lround(windowWidth)));
+    const int saveH = std::max(int(kMinHeight), int(std::lround(windowHeight)));
+    if (prefs.Int("SettingsWindowWidth", 0) == saveW && prefs.Int("SettingsWindowHeight", 0) == saveH) return;
+    prefs.Edit([saveW, saveH](Json& data) {
+        data.Set("SettingsWindowWidth", Json::Of(double(saveW)));
+        data.Set("SettingsWindowHeight", Json::Of(double(saveH)));
+    });
+}
+
+void SettingsWindow::ApplyWindowBounds(const RECT& bounds, bool isMaximized) {
+    const int pxW = std::max(1, int(bounds.right - bounds.left));
+    const int pxH = std::max(1, int(bounds.bottom - bounds.top));
+    const float scale = surface.Scale();
+    const bool sizeChanged = pxW != surface.PixelWidth() || pxH != surface.PixelHeight() || maximized != isMaximized;
+    maximized = isMaximized;
+    windowWidth = std::max(1.f, pxW / scale);
+    windowHeight = std::max(1.f, pxH / scale);
+    surface.Place(bounds.left, bounds.top, pxW, pxH);
+    SetWindowPos(surface.Handle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    surface.SetInputArea(D2D1::RectF(0, 0, windowWidth, windowHeight));
+    surface.SetGlassShape(D2D1::RectF(0, 0, windowWidth, windowHeight), CornerRadius());
+    if (sizeChanged) {
+        paintCache.Clear();
+        plateDirty = true;
+        const float pageLimit = std::max(0.f, pageExtent - (BodyBottom() - kBody));
+        if (pageScroll.value > pageLimit || pageScroll.to > pageLimit) {
+            pageScroll = Tween{};
+            pageScroll.value = pageScroll.from = pageScroll.to = std::min(pageScroll.value, pageLimit);
+        }
+        const float listLimit = std::max(0.f, listExtent - (ListBottom() - kListTop));
+        if (listScroll.value > listLimit || listScroll.to > listLimit) {
+            listScroll = Tween{};
+            listScroll.value = listScroll.from = listScroll.to = std::min(listScroll.value, listLimit);
+        }
+    }
+    Render();
+}
+
+void SettingsWindow::ToggleMaximize() {
+    HMONITOR monitor = MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{sizeof(info)};
+    if (!GetMonitorInfoW(monitor, &info)) return;
+    view.combo = nullptr;
+    if (!maximized) {
+        GetWindowRect(surface.Handle(), &restoreRect);
+        restoreWidth = windowWidth;
+        restoreHeight = windowHeight;
+        ApplyWindowBounds(info.rcWork, true);
+        return;
+    }
+    const float scale = surface.Scale();
+    const int workW = info.rcWork.right - info.rcWork.left, workH = info.rcWork.bottom - info.rcWork.top;
+    const int w = std::clamp(int(std::lround(restoreWidth * scale)), std::min(workW, int(std::lround(kMinWidth * scale))), workW);
+    const int h = std::clamp(int(std::lround(restoreHeight * scale)), std::min(workH, int(std::lround(kMinHeight * scale))), workH);
+    int left = !IsRectEmpty(&restoreRect) ? restoreRect.left : info.rcWork.left + (workW - w) / 2;
+    int top = !IsRectEmpty(&restoreRect) ? restoreRect.top : info.rcWork.top + (workH - h) / 2;
+    left = std::clamp(left, int(info.rcWork.left), int(info.rcWork.right) - w);
+    top = std::clamp(top, int(info.rcWork.top), int(info.rcWork.bottom) - h);
+    ApplyWindowBounds(RECT{left, top, left + w, top + h}, false);
+}
+
+int SettingsWindow::ResizeEdgeAt(float x, float y) const {
+    if (maximized || view.combo || closing >= 0) return 0;
+    constexpr float kEdge = 8.f, kCorner = 16.f;
+    bool left = x >= 0.f && x < kEdge;
+    bool right = x >= windowWidth - kEdge && x <= windowWidth;
+    bool top = y >= 0.f && y < kEdge;
+    bool bottom = y >= windowHeight - kEdge && y <= windowHeight;
+    if (!left && !right && !top && !bottom) return 0;
+    if (left || right) {
+        if (y < kCorner) top = true;
+        else if (y >= windowHeight - kCorner) bottom = true;
+    }
+    if (top || bottom) {
+        if (x < kCorner) left = true;
+        else if (x >= windowWidth - kCorner) right = true;
+    }
+    return (left ? 1 : 0) | (right ? 2 : 0) | (top ? 4 : 0) | (bottom ? 8 : 0);
+}
+
+void SettingsWindow::UpdateResize() {
+    POINT now{};
+    GetCursorPos(&now);
+    const int dx = now.x - resizeAnchor.x;
+    const int dy = now.y - resizeAnchor.y;
+    HMONITOR monitor = MonitorFromRect(&resizeStart, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    const float scale = surface.Scale();
+    const int workW = std::max(1, int(info.rcWork.right - info.rcWork.left));
+    const int workH = std::max(1, int(info.rcWork.bottom - info.rcWork.top));
+    const int minW = std::min(workW, int(std::lround(kMinWidth * scale)));
+    const int minH = std::min(workH, int(std::lround(kMinHeight * scale)));
+    RECT next = resizeStart;
+    if (resizeEdge & 1) {
+        const int maxLeft = int(next.right) - minW;
+        const int minLeft = std::max(int(info.rcWork.left), int(next.right) - workW);
+        next.left = std::clamp(int(resizeStart.left) + dx, minLeft, maxLeft);
+    } else if (resizeEdge & 2) {
+        const int minRight = int(next.left) + minW;
+        const int maxRight = std::min(int(info.rcWork.right), int(next.left) + workW);
+        next.right = std::clamp(int(resizeStart.right) + dx, minRight, maxRight);
+    }
+    if (resizeEdge & 4) {
+        const int maxTop = int(next.bottom) - minH;
+        const int minTop = std::max(int(info.rcWork.top), int(next.bottom) - workH);
+        next.top = std::clamp(int(resizeStart.top) + dy, minTop, maxTop);
+    } else if (resizeEdge & 8) {
+        const int minBottom = int(next.top) + minH;
+        const int maxBottom = std::min(int(info.rcWork.bottom), int(next.top) + workH);
+        next.bottom = std::clamp(int(resizeStart.bottom) + dy, minBottom, maxBottom);
+    }
+    ApplyWindowBounds(next, false);
+}
+
 void SettingsWindow::Place() {
-    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    HMONITOR monitor = surface.Visible() ? MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST)
+                                         : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     int workWidth = info.rcWork.right - info.rcWork.left, workHeight = info.rcWork.bottom - info.rcWork.top;
@@ -394,18 +526,27 @@ void SettingsWindow::Place() {
     // window at that scale, everything is drawn smaller rather than cut off.
     surface.SetZoom(1);
     surface.UseMonitorDpi(monitor);
-    float fit = std::min({1.f, workWidth / (kWidth * surface.Scale()), workHeight / (kHeight * surface.Scale())});
+    if (maximized) {
+        ApplyWindowBounds(info.rcWork, true);
+        return;
+    }
+    const float baseScale = surface.Scale();
+    const float maxLogicalW = workWidth / baseScale, maxLogicalH = workHeight / baseScale;
+    if (windowWidth > maxLogicalW && maxLogicalW >= kMinWidth) windowWidth = maxLogicalW;
+    if (windowHeight > maxLogicalH && maxLogicalH >= kMinHeight) windowHeight = maxLogicalH;
+    float fit = std::min({1.f, workWidth / (windowWidth * baseScale), workHeight / (windowHeight * baseScale)});
     if (fit < .999f) {
         surface.SetZoom(fit);
         surface.UseMonitorDpi(monitor);
     }
     float s = surface.Scale();
-    int w = std::min(int(kWidth * s + .5f), workWidth), h = std::min(int(kHeight * s + .5f), workHeight);
+    int w = std::min(int(windowWidth * s + .5f), workWidth), h = std::min(int(windowHeight * s + .5f), workHeight);
     surface.Place(info.rcWork.left + (workWidth - w) / 2, info.rcWork.top + (workHeight - h) / 2, w, h);
     // Surface places panels above everything; this one is an ordinary window.
     SetWindowPos(surface.Handle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    surface.SetInputArea(D2D1::RectF(0, 0, kWidth, kHeight));
-    surface.SetGlassShape(D2D1::RectF(0, 0, kWidth, kHeight), 28);
+    surface.SetInputArea(D2D1::RectF(0, 0, windowWidth, windowHeight));
+    surface.SetGlassShape(D2D1::RectF(0, 0, windowWidth, windowHeight), CornerRadius());
+    paintCache.Clear();
     plateDirty = true;
 }
 
@@ -517,7 +658,7 @@ bool SettingsWindow::AnimatePageMotion(double& seconds, bool& moving) {
     if (locating && view.locatedTop >= 0) {
         // The shown setting is found once drawn: scroll it under the page title, with some room above.
         locating = false;
-        float limit = std::max(0.f, pageExtent - (kBodyBottom - kBody));
+        float limit = std::max(0.f, pageExtent - (BodyBottom() - kBody));
         float target = std::clamp(view.locatedTop + pageScroll.value - kBody - 64, 0.f, limit);
         view.locate = nullptr;
         if (std::abs(target - pageScroll.to) > 1) pageScroll.Start(target, .42, .92);
@@ -571,20 +712,39 @@ void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
     PaintScope cached(paintCache, context, paintCacheEnabled);
     spots.clear();
     named = access::Asked();
-    D2D1_RECT_F all = D2D1::RectF(0, 0, kWidth, kHeight);
+    const float corner = CornerRadius();
+    D2D1_RECT_F all = D2D1::RectF(0, 0, windowWidth, windowHeight);
     if (!style::Fluid()) {
-        Fill(context, all, 28, palette.surface);
-        Stroke(context, all, 28, palette.stroke, 1);
+        Fill(context, all, corner, palette.surface);
+        Stroke(context, all, corner, palette.stroke, 1);
     }
     draw::Label(context, loc::T(L"설정"), 34, DWRITE_FONT_WEIGHT_BOLD, Align::Leading,
                 D2D1::RectF(35, 36, 300, 82), palette.text, false);
 
     BlockPainter painter(context, palette, view, spots, all);
-    D2D1_RECT_F close = D2D1::RectF(935, 41, 971, 77);
+    D2D1_RECT_F maxBox = MaximizeRect();
+    Key maxKey{&kMaximizeKey, 1};
+    painter.Button(maxBox, maxKey, [&] {
+        if (hover == maxKey) Fill(context, maxBox, 18, palette.accentLight);
+        const float cx = (maxBox.left + maxBox.right) * .5f, cy = (maxBox.top + maxBox.bottom) * .5f;
+        if (!maximized) {
+            Stroke(context, D2D1::RectF(cx - 5.5f, cy - 5.5f, cx + 5.5f, cy + 5.5f), 2.5f, palette.text, 1.5f);
+        } else {
+            Stroke(context, D2D1::RectF(cx - 5.5f, cy - 3.5f, cx + 3.5f, cy + 5.5f), 2.f, palette.text, 1.5f);
+            Com<ID2D1SolidColorBrush> brush;
+            context->CreateSolidColorBrush(palette.text, brush.Put());
+            if (brush) {
+                context->DrawLine(D2D1::Point2F(cx - 2.5f, cy - 5.5f), D2D1::Point2F(cx + 5.5f, cy - 5.5f), brush.Get(), 1.5f);
+                context->DrawLine(D2D1::Point2F(cx + 5.5f, cy - 5.5f), D2D1::Point2F(cx + 5.5f, cy + 2.5f), brush.Get(), 1.5f);
+            }
+        }
+    }, [this] { ToggleMaximize(); });
+    if (!spots.empty() && spots.back().key == maxKey) spots.back().name = loc::T(maximized ? L"이전 크기로 복원" : L"최대화");
+    D2D1_RECT_F close = CloseRect();
     Key closeKey{&kCloseKey, 1};
     painter.Button(close, closeKey, [&] {
         if (hover == closeKey) Fill(context, close, 18, palette.accentLight);
-        glyphs::Draw(context, "close", palette.text, D2D1::Point2F(953, 59), 19);
+        glyphs::Draw(context, "close", palette.text, D2D1::Point2F((close.left + close.right) * .5f, (close.top + close.bottom) * .5f), 19);
     }, [this] { Dismiss(); });
     if (!sections.empty() && sections[size_t(page)].parent >= 0) {
         const auto back = D2D1::RectF(kPageLeft, 40, kPageLeft + 38, 78);
@@ -594,10 +754,10 @@ void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
             glyphs::Draw(context, "back", palette.text, D2D1::Point2F(back.left + 19, back.top + 19), 19);
         }, [this] { Back(); });
         Words(context, PathFor(page, false), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-              D2D1::RectF(back.right + 10, 42, close.left - 14, 77), palette.muted);
+              D2D1::RectF(back.right + 10, 42, maxBox.left - 14, 77), palette.muted);
     }
     if (!status.empty())
-        Words(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(33, 82, kWidth - 33, 101), palette.muted);
+        Words(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(33, 82, windowWidth - 33, 101), palette.muted);
 
     Left(context);
     Right(context);
@@ -629,8 +789,9 @@ static std::wstring SummaryText(const Section& section) {
 
 float SettingsWindow::Page(ID2D1DeviceContext* context, int index, float scroll, std::vector<Spot>& into) {
     const Section& section = sections[size_t(index)];
-    D2D1_RECT_F area = D2D1::RectF(kPageLeft, kBody, kWidth - kRight, kBodyBottom);
-    float right = pageExtent > kBodyBottom - kBody ? 963.f : 967.f;
+    const float bodyBottom = BodyBottom();
+    D2D1_RECT_F area = D2D1::RectF(kPageLeft, kBody, windowWidth - kRight, bodyBottom);
+    float right = ContentRight(pageExtent > bodyBottom - kBody);
     float y = kBody - scroll;
     // The page's mark, its name and what is on it.
     const float words = kPageLeft + 64;
@@ -667,7 +828,8 @@ float SettingsWindow::Page(ID2D1DeviceContext* context, int index, float scroll,
 
 void SettingsWindow::Right(ID2D1DeviceContext* context) {
     if (sections.empty()) return;
-    D2D1_RECT_F area = D2D1::RectF(kPageLeft - 2, kBody, kWidth - kRight + 2, kBodyBottom);
+    const float bodyBottom = BodyBottom();
+    D2D1_RECT_F area = D2D1::RectF(kPageLeft - 2, kBody, windowWidth - kRight + 2, bodyBottom);
     context->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     D2D1_MATRIX_3X2_F before;
     context->GetTransform(&before);
@@ -690,7 +852,7 @@ void SettingsWindow::Right(ID2D1DeviceContext* context) {
         pageExtent = Page(context, page, pageScroll.value, spots);
     }
     context->PopAxisAlignedClip();
-    Edges(context, D2D1::RectF(kPageLeft, kBody, pageExtent > kBodyBottom - kBody ? 963.f : 967.f, kBodyBottom), pageScroll.value, pageExtent);
+    Edges(context, D2D1::RectF(kPageLeft, kBody, ContentRight(pageExtent > bodyBottom - kBody), bodyBottom), pageScroll.value, pageExtent);
 }
 
 // ScrollEdges: an 18 DIP fade at an edge with more beyond it, and the 4 DIP scroll bar.
@@ -711,7 +873,7 @@ void SettingsWindow::Edges(ID2D1DeviceContext* context, const D2D1_RECT_F& at, f
 
 void SettingsWindow::DropDown(ID2D1DeviceContext* context) {
     if (!view.combo) return;
-    D2D1_RECT_F all = D2D1::RectF(0, 0, kWidth, kHeight);
+    D2D1_RECT_F all = D2D1::RectF(0, 0, windowWidth, windowHeight);
     BlockPainter painter(context, palette, view, spots, all);
     // A press anywhere else only closes it.
     painter.AddSpot({all, {&kDropKey, 0}, [this] {
@@ -721,7 +883,7 @@ void SettingsWindow::DropDown(ID2D1DeviceContext* context) {
     int count = int(view.comboOptions.size());
     float content = float(count) * 42, tall = std::min(320.f, content) + 10;
     float top = view.comboBox.bottom + 5;
-    if (top + tall > kHeight - 8) top = std::max(8.f, view.comboBox.top - 5 - tall);
+    if (top + tall > windowHeight - 8) top = std::max(8.f, view.comboBox.top - 5 - tall);
     D2D1_RECT_F card = D2D1::RectF(view.comboBox.left, top, view.comboBox.right, top + tall);
     Fill(context, card, 14, style::Fluid() ? fluid_look::Pill() : palette.card);
     Stroke(context, card, 14, palette.stroke, 1);
@@ -849,6 +1011,12 @@ void SettingsWindow::HandleComboView() {
 }
 
 bool SettingsWindow::ActivateSettingsSpot(float& x, float& y) {
+    if (resizeEdge) {
+        resizeEdge = 0;
+        ReleaseCapture();
+        SaveWindowSize();
+        return true;
+    }
     Key was = down;
     down = Key{nullptr, 0};
     ReleaseCapture();
@@ -881,7 +1049,7 @@ bool SettingsWindow::ApplyScrollStep(WPARAM& wParam, LPARAM& lParam, float& scal
     }
     bool list = px < kPageLeft - 10;
     Tween& scroll = list ? listScroll : pageScroll;
-    float limit = std::max(0.f, (list ? listExtent - (kListBottom - kListTop) : pageExtent - (kBodyBottom - kBody)));
+    float limit = std::max(0.f, (list ? listExtent - (ListBottom() - kListTop) : pageExtent - (BodyBottom() - kBody)));
     float next = std::clamp(scroll.to + step, 0.f, limit);
     if (next != scroll.to) {
         scroll.Start(next, .135, 1);
@@ -891,6 +1059,15 @@ bool SettingsWindow::ApplyScrollStep(WPARAM& wParam, LPARAM& lParam, float& scal
 }
 
 bool SettingsWindow::FocusSettingsField(float& x, float& y) {
+    if (const int edge = ResizeEdgeAt(x, y)) {
+        ForgetKeyed();
+        SetFocus(surface.Handle());
+        resizeEdge = edge;
+        GetCursorPos(&resizeAnchor);
+        GetWindowRect(surface.Handle(), &resizeStart);
+        SetCapture(surface.Handle());
+        return true;
+    }
     ForgetKeyed();
     SetFocus(surface.Handle());
     const Spot* spot = HitTest(x, y);
@@ -914,6 +1091,10 @@ bool SettingsWindow::TrackSettingsPointer(float& x, float& y) {
         TrackMouseEvent(&track);
         tracking = true;
     }
+    if (resizeEdge) {
+        UpdateResize();
+        return true;
+    }
     if (dragging) {
         dragging(x, false);
         Render();
@@ -924,11 +1105,15 @@ bool SettingsWindow::TrackSettingsPointer(float& x, float& y) {
 }
 
 bool SettingsWindow::HandleHeaderPress(LPARAM& lParam, LRESULT& result, float& scale) {
-    // The header drags the window (DragSettingsHeader).
+    // The header drags the window (DragSettingsHeader); outer margins handle resize via HTCLIENT.
     POINT at{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
     ScreenToClient(surface.Handle(), &at);
     float px = at.x / scale, py = at.y / scale;
-    result = py <= 92 && !view.combo && !HitTest(px, py) ? HTCAPTION : HTCLIENT;
+    if (ResizeEdgeAt(px, py) != 0) {
+        result = HTCLIENT;
+        return true;
+    }
+    result = !maximized && py <= 92 && !view.combo && !HitTest(px, py) ? HTCAPTION : HTCLIENT;
     return true;
 }
 
@@ -937,6 +1122,17 @@ bool SettingsWindow::RouteControlInput(LPARAM& lParam, LRESULT& result, float& s
     POINT at;
     GetCursorPos(&at);
     ScreenToClient(surface.Handle(), &at);
+    const int edge = resizeEdge ? resizeEdge : ResizeEdgeAt(at.x / scale, at.y / scale);
+    if (edge) {
+        const wchar_t* cursor = IDC_ARROW;
+        if (edge == (1 | 4) || edge == (2 | 8)) cursor = IDC_SIZENWSE;
+        else if (edge == (2 | 4) || edge == (1 | 8)) cursor = IDC_SIZENESW;
+        else if (edge == 1 || edge == 2) cursor = IDC_SIZEWE;
+        else if (edge == 4 || edge == 8) cursor = IDC_SIZENS;
+        SetCursor(LoadCursorW(nullptr, cursor));
+        result = TRUE;
+        return true;
+    }
     const Spot* spot = HitTest(at.x / scale, at.y / scale);
     SetCursor(LoadCursorW(nullptr, spot && spot->field ? IDC_IBEAM : IDC_ARROW));
     result = TRUE;
@@ -963,6 +1159,7 @@ std::optional<bool> SettingsWindow::HandleWindowPointer(UINT& message, LPARAM& l
         Hover(nullptr);
         return true;
     case WM_CANCELMODE:
+        resizeEdge = 0;
         dragging = nullptr;
         if (auto press = view.presses.find(down); press != view.presses.end())
             press->second.Up(false);
@@ -971,8 +1168,19 @@ std::optional<bool> SettingsWindow::HandleWindowPointer(UINT& message, LPARAM& l
             ReleaseCapture();
         Animate();
         return true;
-    case WM_LBUTTONDOWN:
-    case WM_LBUTTONDBLCLK: {
+    case WM_NCLBUTTONDBLCLK:
+        if (!view.combo) {
+            ToggleMaximize();
+            return true;
+        }
+        return false;
+    case WM_LBUTTONDBLCLK:
+        if (maximized && y <= 92 && !view.combo && !HitTest(x, y)) {
+            ToggleMaximize();
+            return true;
+        }
+        return FocusSettingsField(x, y);
+    case WM_LBUTTONDOWN: {
         return FocusSettingsField(x, y);
     }
     }
@@ -1032,8 +1240,10 @@ std::optional<bool> SettingsWindow::HandleTextAndDisplay(UINT& message, WPARAM& 
         return false;
     case WM_DPICHANGED:
         // Surface has taken the new scale and size; what is cut in pixels is made again.
-        surface.SetInputArea(D2D1::RectF(0, 0, kWidth, kHeight));
-        surface.SetGlassShape(D2D1::RectF(0, 0, kWidth, kHeight), 28);
+        SetWindowPos(surface.Handle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        surface.SetInputArea(D2D1::RectF(0, 0, windowWidth, windowHeight));
+        surface.SetGlassShape(D2D1::RectF(0, 0, windowWidth, windowHeight), CornerRadius());
+        paintCache.Clear();
         plateDirty = true;
         Render();
         return false;
