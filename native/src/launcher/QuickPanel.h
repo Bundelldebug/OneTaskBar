@@ -146,6 +146,7 @@ private:
     void DrawPicker(ID2D1DeviceContext* context);
     void DrawReferenceEditor(ID2D1DeviceContext* context);
     void StartEditorMotion();
+    bool AutoHeight() const;
     float ReferenceHeight() const;
     void ResizeReference();
     Tween heightMotion;

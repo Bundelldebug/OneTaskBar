@@ -29,6 +29,8 @@ public:
         std::function<void(bool closeFolder)> changed;
         // Scrolls the grid while the pointer rests near its edge (all apps).
         std::function<void(float delta)> scroll;
+        // Flips pin pages while the pointer rests near the top or bottom edge (Start).
+        std::function<bool(int delta)> turnPage;
     };
 
     TileDrag();
@@ -45,6 +47,8 @@ public:
     // Pointer messages in the drawing's DIPs; true when the drag used them (the click is then not one).
     bool Pointer(UINT message, float x, float y);
     bool Dragging() const { return dragging; }
+    // Recomputes the live preview after an external page flip during drag (e.g. mouse wheel).
+    void Refresh();
     // Escape, a lost capture or the panel leaving: everything goes back. False when nothing was being dragged.
     bool Cancel();
     // --panel-probe: the tile `from` held over the right half (or the middle) of the tile `to`, without input.
@@ -64,7 +68,8 @@ private:
     bool Groups(int target, float x, float y) const;
     void Start(float x, float y);
     void Follow();
-    void Preview(float x, float y);
+    void Preview(float x, float y, bool immediate = false);
+    void ApplyReorder(int target, bool after, int moving);
     void Slide(const std::wstring& key, float x, float y);
     void Drop(float x, float y);
     void Finish();
@@ -77,14 +82,17 @@ private:
     D2D1_RECT_F view{}, title{};
 
     std::wstring armed, source, group;
+    std::wstring pendingGroup, pendingReorderKey;
+    bool pendingReorderAfter = false;
     D2D1_POINT_2F origin{}, last{};
-    bool dragging = false, previewed = false;
+    bool dragging = false, previewed = false, sourceFolder = false;
     std::map<std::wstring, Move> moves;
     // After a drop: where each tile was drawn, so it can slide from there to its new place.
     std::map<std::wstring, D2D1_POINT_2F> from;
     std::unique_ptr<Surface> ghost;
     D2D1_SIZE_F size{};
-    double edge = 0;
+    double edge = 0, groupHold = 0, reorderHold = 0;
+    double slideSeconds = .24, reorderDwell = .09, folderDwell = .26;
 };
 
 }  // namespace otb

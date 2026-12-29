@@ -1076,6 +1076,18 @@ extern const Word kNative[] = {
     {L"Alt+Tab 창 전환 화면을 띄울 모니터를 고릅니다", L"Choose which monitor opens the Alt+Tab window switcher", L"Alt+Tab のウィンドウ切り替えを表示するモニターを選びます", L"选择显示 Alt+Tab 窗口切换器的显示器"},
     {L"커서 모니터 창만 표시", L"Show only windows on cursor monitor", L"カーソルのあるモニターのウィンドウのみ表示", L"仅显示光标所在显示器的窗口"},
     {L"마우스 커서가 있는 모니터의 창만 Alt+Tab에 표시합니다. Win+Alt+Tab으로 모든 모니터 창을 봅니다", L"Show only windows on the cursor's monitor in Alt+Tab. Press Win+Alt+Tab to see windows from all monitors", L"マウスカーソルがあるモニターのウィンドウだけを Alt+Tab に表示します。Win+Alt+Tab ですべてのモニターのウィンドウを表示します", L"仅在 Alt+Tab 中显示光标所在显示器的窗口。按 Win+Alt+Tab 查看所有显示器的窗口"},
+    {L"빠른 설정 높이 자동 맞춤", L"Auto-fit Quick Settings height", L"クイック設定の高さを自動調整", L"自动调整快捷设置高度"},
+    {L"배치된 위젯 행 수에 맞춰 빠른 설정 창 높이를 자동으로 조절합니다", L"Automatically fit Quick Settings height to the placed widget rows", L"配置されたウィジェットの行数に合わせてクイック設定の高さを自動調整します", L"根据已放置的小组件行数自动调整快捷设置面板高度"},
+    {L"시작 화면 드래그 중 페이지 넘김", L"Flip Start pages while dragging", L"スタート画面のドラッグ中にページ送り", L"开始屏幕拖动时自动翻页"},
+    {L"고정 앱을 끌면서 위·아래 가장자리에 머물거나 휠을 돌려 다른 페이지로 옮깁니다", L"Hold near the top or bottom edge or scroll the wheel while dragging pinned apps to move them across pages", L"ピン留めアプリをドラッグしながら上下端で止めるかホイールを回して別ページへ移動します", L"拖动固定应用时停留在上下边缘或滚动滚轮，即可跨页移动"},
+    {L"드래그 이동·폴더 묶기 감도", L"Drag reorder & folder grouping speed", L"ドラッグ移動・フォルダー化の感度", L"拖动排序与文件夹合并灵敏度"},
+    {L"차분하게", L"Calm", L"ゆっくり", L"稳重"},
+    {L"빠르게", L"Fast", L"速く", L"快速"},
+    {L"시작 화면·모든 앱·독에서 아이콘을 옮기거나 폴더로 묶을 때의 반응 속도와 홀드 시간을 정합니다", L"Set reorder animation speed and folder-grouping hold delay for Start, All Apps, and the dock", L"スタート・すべてのアプリ・ドックでアイコン移動やフォルダー化の反応速度とホールド時間を設定します", L"设置开始屏幕、所有应用和程序坞中图标拖动排序速度与合并文件夹停留时间"},
+    {L"앱 실행 효과", L"App launch bloom", L"アプリ起動エフェクト", L"应用启动动效"},
+    {L"독에서 앱을 켜거나 복원할 때 펼쳐지는 플루이드 실행 효과를 표시합니다. 끄면 지연 없이 바로 창을 엽니다", L"Show the Fluid launch sheet when opening or restoring an app from the dock. Turn off to open immediately without delay", L"ドックからアプリを起動・復元するときに広がるフルイド起動効果を表示します。オフにすると遅延なくすぐ開きます", L"从程序坞打开或还原应用时显示流体展开动效。关闭后将无延迟直接打开窗口"},
+    {L"알림 팝업 표시 시간", L"Notification popup duration", L"通知ポップアップの表示時間", L"通知弹窗显示时长"},
+    {L"알림 팝업이 자동으로 사라지기까지 머무는 시간입니다. 마우스를 올리면 잠시 유지됩니다", L"How long notification popups stay before closing automatically. Hovering keeps them open briefly", L"通知ポップアップが自動で閉じるまでの時間です。カーソルを合わせると少し延長されます", L"通知弹窗自动消失前的停留时间，鼠标悬停时会短暂延长"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

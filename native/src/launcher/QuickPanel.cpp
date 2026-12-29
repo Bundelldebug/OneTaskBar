@@ -207,7 +207,7 @@ void QuickPanel::ReadBluetooth() {
 }
 
 D2D1_SIZE_F QuickPanel::Preferred() {
-    if (Reference95())
+    if (AutoHeight())
         return D2D1::SizeF(kWidth, heightMotion.Moving() ? heightMotion.value : ReferenceHeight());
     HMONITOR monitor = style::DockMonitor();
     MONITORINFO info{sizeof(info)};

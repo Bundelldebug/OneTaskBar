@@ -14,6 +14,24 @@ namespace otb {
 namespace {
 bool SameKey(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
 bool Inside(const D2D1_RECT_F& r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
+void ReadDragTimings(double& slide, double& reorder, double& folder) {
+    Json settings;
+    data::Load(L"settings.json", settings);
+    const int mode = int(settings["DragGroupingSpeed"].Number(2));
+    if (mode <= 0) {
+        slide = .28;
+        reorder = .12;
+        folder = .35;
+    } else if (mode >= 2) {
+        slide = .17;
+        reorder = 0.;
+        folder = 0.;
+    } else {
+        slide = .24;
+        reorder = .09;
+        folder = .26;
+    }
+}
 }  // namespace
 
 TileDrag::TileDrag() = default;
@@ -57,8 +75,8 @@ void TileDrag::Draw(ID2D1DeviceContext* context, const std::wstring& key, const 
         Move& move = moves[key];
         move.x.value = pending->second.x - rect.left;
         move.y.value = pending->second.y - rect.top;
-        move.x.Start(0, .17, 1);
-        move.y.Start(0, .17, 1);
+        move.x.Start(0, slideSeconds, 1);
+        move.y.Start(0, slideSeconds, 1);
         from.erase(pending);
         Animate();
     }
@@ -95,11 +113,10 @@ int TileDrag::At(float x, float y) const {
 
 // CanGroup: an app over the middle of another tile, in the top level only.
 bool TileDrag::Groups(int target, float x, float y) const {
-    int moving = Find(source);
-    if (!folder.empty() || moving < 0 || places[moving].folder || SameKey(places[target].key, source)) return false;
+    if (!folder.empty() || sourceFolder || SameKey(places[target].key, source)) return false;
     const D2D1_RECT_F& r = places[target].rect;
     float width = r.right - r.left, height = r.bottom - r.top, lx = x - r.left, ly = y - r.top;
-    return lx > width * .27f && lx < width * .73f && ly > 8 && ly < height * .68f;
+    return lx > width * .30f && lx < width * .70f && ly > 10 && ly < height * .66f;
 }
 
 bool TileDrag::Pointer(UINT message, float x, float y) {
@@ -146,11 +163,18 @@ void TileDrag::Start(float x, float y) {
     armed.clear();
     dragging = true;
     previewed = false;
+    ReadDragTimings(slideSeconds, reorderDwell, folderDwell);
     group.clear();
+    pendingGroup.clear();
+    pendingReorderKey.clear();
+    pendingReorderAfter = false;
     from.clear();
     moves.clear();
+    edge = groupHold = reorderHold = 0;
     last = D2D1::Point2F(x, y);
-    const D2D1_RECT_F rect = places[Find(source)].rect;
+    const int idx = Find(source);
+    sourceFolder = idx >= 0 && places[idx].folder;
+    const D2D1_RECT_F rect = places[idx].rect;
     size = D2D1::SizeF(rect.right - rect.left, rect.bottom - rect.top);
     host.resetPresses();
     if (GetCapture() != owner) SetCapture(owner);
@@ -190,26 +214,13 @@ void TileDrag::Slide(const std::wstring& key, float x, float y) {
         still.x.value = still.x.to = still.y.value = still.y.to = 0;
         found = moves.emplace(key, still).first;
     }
-    if (found->second.x.to != x) found->second.x.Start(x, .17, 1);
-    if (found->second.y.to != y) found->second.y.Start(y, .17, 1);
+    if (found->second.x.to != x) found->second.x.Start(x, slideSeconds, 1);
+    if (found->second.y.to != y) found->second.y.Start(y, slideSeconds, 1);
 }
 
-void TileDrag::Preview(float x, float y) {
-    std::wstring before = group;
-    // Over the folder heading: nothing moves (the drop takes the app out).
-    int target = At(x, y);
-    group.clear();
-    int moving = Find(source);
-    if (target < 0 || moving < 0 || SameKey(places[target].key, source) || Groups(target, x, y)) {
-        for (const auto& place : places) Slide(place.key, 0, 0);
-        if (target >= 0 && moving >= 0 && !SameKey(places[target].key, source)) {
-            group = places[target].key;
-            previewed = true;
-        }
-    } else {
-        previewed = true;
-        const D2D1_RECT_F& r = places[target].rect;
-        bool after = x - r.left >= (r.right - r.left) / 2;
+void TileDrag::ApplyReorder(int target, bool after, int moving) {
+    previewed = true;
+    if (moving >= 0) {
         std::vector<int> order;
         for (int i = 0; i < int(places.size()); ++i)
             if (i != moving) order.push_back(i);
@@ -219,9 +230,79 @@ void TileDrag::Preview(float x, float y) {
             const Place& place = places[order[slot]];
             Slide(place.key, places[slot].rect.left - place.rect.left, places[slot].rect.top - place.rect.top);
         }
+    } else {
+        // Cross-page drag: source lives on another page, so shift slots at and after the drop point forward.
+        int insertAt = target + (after ? 1 : 0);
+        for (int i = 0; i < int(places.size()); ++i) {
+            if (i < insertAt) {
+                Slide(places[i].key, 0, 0);
+            } else if (i + 1 < int(places.size())) {
+                Slide(places[i].key, places[i + 1].rect.left - places[i].rect.left, places[i + 1].rect.top - places[i].rect.top);
+            } else {
+                const float dx = places.size() >= 2 ? (places[1].rect.left - places[0].rect.left) : size.width;
+                Slide(places[i].key, dx * .35f, 0);
+            }
+        }
+    }
+}
+
+void TileDrag::Preview(float x, float y, bool immediate) {
+    std::wstring before = group;
+    // Over the folder heading: nothing moves (the drop takes the app out).
+    int target = At(x, y);
+    int moving = Find(source);
+    if (target < 0 || SameKey(places[target].key, source)) {
+        group.clear();
+        pendingGroup.clear();
+        pendingReorderKey.clear();
+        groupHold = reorderHold = 0;
+        for (const auto& place : places) Slide(place.key, 0, 0);
+    } else if (Groups(target, x, y)) {
+        pendingReorderKey.clear();
+        reorderHold = 0;
+        const std::wstring& key = places[target].key;
+        if (immediate || folderDwell <= 0. || SameKey(group, key)) {
+            group = key;
+            pendingGroup.clear();
+            groupHold = 0;
+            previewed = true;
+            for (const auto& place : places) Slide(place.key, 0, 0);
+        } else {
+            // Hold briefly over the tile center before activating folder merge; keep tiles calm so the target doesn't dodge.
+            group.clear();
+            if (!SameKey(pendingGroup, key)) {
+                pendingGroup = key;
+                groupHold = 0;
+            }
+        }
+    } else {
+        group.clear();
+        pendingGroup.clear();
+        groupHold = 0;
+        const D2D1_RECT_F& r = places[target].rect;
+        const bool after = x - r.left >= (r.right - r.left) / 2;
+        if (immediate || reorderDwell <= 0.) {
+            pendingReorderKey.clear();
+            reorderHold = 0;
+            ApplyReorder(target, after, moving);
+        } else if (!SameKey(pendingReorderKey, places[target].key) || pendingReorderAfter != after) {
+            pendingReorderKey = places[target].key;
+            pendingReorderAfter = after;
+            reorderHold = 0;
+        }
     }
     Animate();
     if (before != group) host.render();
+}
+
+void TileDrag::Refresh() {
+    if (!dragging) return;
+    moves.clear();
+    group.clear();
+    pendingGroup.clear();
+    pendingReorderKey.clear();
+    groupHold = reorderHold = 0;
+    Preview(last.x, last.y);
 }
 
 void TileDrag::Drop(float x, float y) {
@@ -237,12 +318,15 @@ void TileDrag::Drop(float x, float y) {
     if (!folder.empty() && Inside(title, x, y)) {
         changed = closeFolder = data::ExtractFromFolder(file, source);
     } else if (target >= 0 && !SameKey(places[target].key, source)) {
-        if (Groups(target, x, y)) {
+        // WYSIWYG: merge into a folder only after the folder highlight actually appeared.
+        if (!group.empty() && SameKey(group, places[target].key)) {
             changed = data::CombineInFolder(file, source, places[target].key);
         } else {
             const D2D1_RECT_F& r = places[target].rect;
             changed = data::MoveTile(file, folder, source, places[target].key, x - r.left >= (r.right - r.left) / 2);
         }
+    } else if (target < 0 && Find(source) < 0 && !places.empty() && Inside(view, x, y)) {
+        changed = data::MoveTile(file, folder, source, places.back().key, true);
     }
     if (changed) Log("tiles", "drag saved");
     Finish();
@@ -261,9 +345,13 @@ void TileDrag::Finish() {
     }
     moves.clear();
     // Over before the capture goes: releasing it reports WM_CAPTURECHANGED at once.
-    dragging = previewed = false;
+    dragging = previewed = sourceFolder = false;
     source.clear();
     group.clear();
+    pendingGroup.clear();
+    pendingReorderKey.clear();
+    pendingReorderAfter = false;
+    edge = groupHold = reorderHold = 0;
     if (GetCapture() == owner) ReleaseCapture();
     if (ghost) ghost->Hide();
 }
@@ -285,6 +373,30 @@ void TileDrag::Animate() {
             move.y.Step(seconds);
             moving = moving || move.x.Moving() || move.y.Moving();
         }
+        if (dragging && !pendingGroup.empty()) {
+            groupHold += seconds;
+            if (groupHold >= folderDwell) {
+                group = pendingGroup;
+                pendingGroup.clear();
+                groupHold = 0;
+                previewed = true;
+                for (const auto& place : places) Slide(place.key, 0, 0);
+                scrolled = true;
+            }
+        }
+        if (dragging && !pendingReorderKey.empty()) {
+            reorderHold += seconds;
+            if (reorderHold >= reorderDwell) {
+                const int target = Find(pendingReorderKey);
+                const bool after = pendingReorderAfter;
+                pendingReorderKey.clear();
+                reorderHold = 0;
+                if (target >= 0 && !SameKey(places[target].key, source)) {
+                    ApplyReorder(target, after, Find(source));
+                    scrolled = true;
+                }
+            }
+        }
         // ScrollAtEdge: 7 DIP at a time within 28 of the grid's top or bottom, about as often as a drag reports.
         if (dragging && host.scroll) {
             float delta = last.y < view.top + 28 ? -7.f : last.y > view.bottom - 28 ? 7.f : 0.f;
@@ -295,21 +407,41 @@ void TileDrag::Animate() {
                 Preview(last.x, last.y);
                 scrolled = true;
             }
+        } else if (dragging && host.turnPage) {
+            int dir = last.y < view.top + 28 ? -1 : last.y > view.bottom - 28 ? 1 : 0;
+            if (dir == 0) {
+                edge = 0;
+            } else {
+                edge += seconds;
+                if (edge >= .45) {
+                    edge = 0;
+                    if (host.turnPage(dir)) {
+                        moves.clear();
+                        group.clear();
+                        pendingGroup.clear();
+                        pendingReorderKey.clear();
+                        groupHold = reorderHold = 0;
+                        Preview(last.x, last.y);
+                        scrolled = true;
+                    }
+                }
+            }
         }
         if (scrolled && IsWindowVisible(owner)) host.render();
-        return moving || (dragging && host.scroll != nullptr);
+        return moving || (dragging && (host.scroll != nullptr || host.turnPage != nullptr || !pendingGroup.empty() || !pendingReorderKey.empty()));
     });
 }
 
 void TileDrag::Probe(size_t first, size_t second, bool combine) {
     if (first >= places.size() || second >= places.size()) return;
     source = places[first].key;
+    sourceFolder = places[first].folder;
     dragging = true;
     previewed = false;
     const D2D1_RECT_F r = places[second].rect;
     float width = r.right - r.left, height = r.bottom - r.top;
     last = D2D1::Point2F(r.left + width * (combine ? .5f : .85f), r.top + height * (combine ? .4f : .5f));
-    Preview(last.x, last.y);
+    Preview(last.x, last.y, true);
     host.render();
 }
 

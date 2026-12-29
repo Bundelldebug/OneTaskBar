@@ -26,6 +26,24 @@ constexpr float kGhost = 42;
 constexpr UINT_PTR kPlaceTimer = 0x6175;
 
 bool SameKey(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
+void ReadDockDragTimings(double& slide, double& reorder, double& folder) {
+    Json settings;
+    data::Load(L"settings.json", settings);
+    const int mode = int(settings["DragGroupingSpeed"].Number(2));
+    if (mode <= 0) {
+        slide = .28;
+        reorder = .12;
+        folder = .35;
+    } else if (mode >= 2) {
+        slide = .16;
+        reorder = 0.;
+        folder = 0.;
+    } else {
+        slide = .24;
+        reorder = .09;
+        folder = .26;
+    }
+}
 }  // namespace
 
 bool Dock::DragStart(int x, int y) {
@@ -41,7 +59,12 @@ bool Dock::DragStart(int x, int y) {
     KillTimer(apps.Handle(), kTipTimer);
     HideTip();
     slides.clear();
+    ReadDockDragTimings(dockSlideSec, dockReorderDwell, dockFolderDwell);
     preview = DockDrop{};
+    pendingDockDrop = DockDrop{};
+    pendingDockActive = false;
+    dockDragHold = 0;
+    FrameClock::Instance().Stop(&dockDragHold);
     if (!ghost) ghost.reset(new Surface(L"One TaskBar · drag", true));
     float scale = ghost->Scale();
     int size = int(kGhost * scale + .5f);
@@ -80,8 +103,38 @@ void Dock::DragMove() {
     input::PointerPosition(&at);
     int size = ghost->PixelWidth();
     ghost->Place(at.x - size / 2, at.y - size / 2, size, size);
+    auto sameDrop = [](const DockDrop& a, const DockDrop& b) {
+        return a.inside == b.inside && a.pinned == b.pinned && a.folder == b.folder && SameKey(a.target, b.target) &&
+               (a.folder || a.after == b.after);
+    };
     DockDrop drop = DropAt(at);
-    PreviewDrop(drop);
+    const double threshold = drop.folder ? dockFolderDwell : dockReorderDwell;
+    if (!drop.inside || threshold <= 0.) {
+        pendingDockActive = false;
+        dockDragHold = 0;
+        FrameClock::Instance().Stop(&dockDragHold);
+        PreviewDrop(drop);
+    } else if (sameDrop(preview, drop)) {
+        pendingDockActive = false;
+        dockDragHold = 0;
+        FrameClock::Instance().Stop(&dockDragHold);
+    } else if (!pendingDockActive || !sameDrop(pendingDockDrop, drop)) {
+        pendingDockDrop = drop;
+        pendingDockActive = true;
+        dockDragHold = 0;
+        FrameClock::Instance().Run(&dockDragHold, [this, threshold](double seconds) {
+            if (dragKey.empty() || !pendingDockActive) return false;
+            dockDragHold += seconds;
+            if (dockDragHold >= threshold) {
+                DockDrop ready = pendingDockDrop;
+                pendingDockActive = false;
+                dockDragHold = 0;
+                PreviewDrop(ready);
+                return false;
+            }
+            return true;
+        });
+    }
     if (drop.inside || !windowDrop) {
         dropPlan = {};
         if (dropPreview) dropPreview->Hide();
@@ -144,7 +197,7 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
     if (appSource && !drop.target.empty() && !SameKey(dragKey, drop.target) && std::abs(y - 20) <= 13) {
         for (size_t i = firstSlot; i <= lastSlot; ++i) {
             const auto& pin = items[i].pin;
-            if (pin.key != drop.target || std::abs(x - ItemX(i) - pitch / 2) > 12) continue;
+            if (pin.key != drop.target || std::abs(x - ItemX(i) - pitch / 2) > 10) continue;
             const auto kind = PlaceOf(pin);
             if (kind == Place::None || (kind == Place::Group && groups::IsFolder(pin.target) && groups::Of(pin.target).apps.size() < 24)) {
                 drop.folder = true;
@@ -185,6 +238,10 @@ void Dock::PreviewDrop(const DockDrop& drop) {
     preview = drop;
     if (drop.folder) {
         FrameClock::Instance().Stop(&slides);
+    FrameClock::Instance().Stop(&dockDragHold);
+    pendingDockActive = false;
+    pendingDockDrop = DockDrop{};
+    dockDragHold = 0;
         slides.clear();
         DrawApps();
         return;
@@ -206,7 +263,7 @@ void Dock::PreviewDrop(const DockDrop& drop) {
                 still.value = still.to = 0;
                 found = slides.emplace(items[i].pin.key, still).first;
             }
-            if (found->second.to != target) found->second.Start(target, .16, 1);
+            if (found->second.to != target) found->second.Start(target, dockSlideSec, 1);
         }
     }
     FrameClock::Instance().Run(&slides, [this](double seconds) {
@@ -244,6 +301,10 @@ void Dock::CommitPinDrop(bool commit, const std::wstring& key, const DockDrop& d
     if (ghost) ghost->Hide();
     if (dropPreview) dropPreview->Hide();
     FrameClock::Instance().Stop(&slides);
+    FrameClock::Instance().Stop(&dockDragHold);
+    pendingDockActive = false;
+    pendingDockDrop = DockDrop{};
+    dockDragHold = 0;
     if (commit && !drop.inside && windowDrop && dropPlan.Valid()) PlaceApp(key, dropPlan, dropPartner);
     dropPlan = {};
     std::vector<std::wstring> visible;
@@ -269,7 +330,12 @@ void Dock::CommitPinDrop(bool commit, const std::wstring& key, const DockDrop& d
         Log("dock", std::string("drag ") + (changed ? "saved" : "unchanged"));
     }
     slides.clear();
+    ReadDockDragTimings(dockSlideSec, dockReorderDwell, dockFolderDwell);
     preview = DockDrop{};
+    pendingDockDrop = DockDrop{};
+    pendingDockActive = false;
+    dockDragHold = 0;
+    FrameClock::Instance().Stop(&dockDragHold);
     if (changed) {
         ReloadDockOrder();
         ReloadPins();
@@ -286,6 +352,8 @@ void Dock::DragEnd(bool commit) {
         POINT at;
         input::PointerPosition(&at);
         drop = DropAt(at);
+        // WYSIWYG: merge on the dock only if the folder highlight actually activated after the dwell.
+        if (drop.folder && dockFolderDwell > 0. && !(preview.folder && SameKey(preview.target, drop.target))) drop.folder = false;
     }
     auto order = Arranged(drop);
     CommitPinDrop(commit, key, drop, order);

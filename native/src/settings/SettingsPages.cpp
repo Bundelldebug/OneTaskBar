@@ -907,8 +907,11 @@ Section MotionPage(const Writer& w) {
                          [w] { return std::clamp(w.prefs().Int("FluidMotion", 0), 0, 2); }, [w](int value) { w.Set("FluidMotion", value); }));
     rows.push_back(Note(L"패널이 링에서 펼쳐지는 효과, 요소가 차례로 나타나는 효과, 앱 등장 효과 같은 플루이드 전용 움직임입니다. "
                         L"항상 끄기는 플루이드 UI에서도 일반 열기·닫기를 쓰고, 항상 켜기는 이전 UI에서도 이 움직임을 씁니다.", 17, 2, 17, 10));
+    rows.push_back(Pref(w, L"앱 실행 효과", L"독에서 앱을 켜거나 복원할 때 펼쳐지는 플루이드 실행 효과를 표시합니다. 끄면 지연 없이 바로 창을 엽니다",
+                        "LaunchBloom", true));
     rows.push_back(Pref(w, L"앱 실행 효과의 배경 흐림", L"앱을 켤 때 펼쳐지는 유리 판 뒤를 흐리게 합니다. 끄면 흐림 없이 색 판만 보입니다",
                         "LaunchBloomBlur", true));
+    rows.back().visible = [w] { return w.prefs().Flag("LaunchBloom", true); };
     rows.push_back(Heading(L"Now Bar와 미디어"));
     rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
     rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
@@ -925,6 +928,9 @@ Section Panels(const Writer& w) {
     rows.push_back(Choice(w, L"알림센터", L"시계와 알림 버튼에서 열 화면", "NativeNotifications", false));
     rows.push_back(Pref(w, L"One Taskbar 알림 팝업", L"Windows 알림을 둥근 블러 카드로 표시합니다. 방해 금지와 앱별 배너 설정을 따릅니다",
                         "NotificationPopups", true));
+    rows.push_back(PrefSlider(w, L"알림 팝업 표시 시간", "notification", "NotificationPopupSeconds", 7, 2, 10, 1, L"초"));
+    rows.back().detail = L"알림 팝업이 자동으로 사라지기까지 머무는 시간입니다. 마우스를 올리면 잠시 유지됩니다";
+    rows.back().visible = [w] { return w.prefs().Flag("NotificationPopups", true); };
     rows.push_back(Pref(w, L"알림 표시 점", L"독의 시계 위에 받은 알림 수를 작은 점으로 표시합니다. 알림센터를 열면 사라집니다", "NotificationBadge", true));
     rows.push_back(Pref(w, L"사용자 알림음", L"새 알림 팝업에 선택한 소리를 재생합니다. Windows 알림음은 Windows 설정에서 끌 수 있습니다",
                         "NotificationSoundEnabled", false));
@@ -934,6 +940,10 @@ Section Panels(const Writer& w) {
     rows.push_back(link);
     rows.push_back(Heading(L"패널과 창 전환"));
     rows.push_back(Choice(w, L"빠른 설정", L"Wi-Fi·소리·배터리 버튼에서 열 화면", "NativeQuickSettings", false));
+    rows.push_back(Toggle(L"빠른 설정 높이 자동 맞춤", L"배치된 위젯 행 수에 맞춰 빠른 설정 창 높이를 자동으로 조절합니다",
+                          [w] { return w.prefs().Flag("QuickAutoHeight", w.prefs().Int("UIVersion", 85) == 95) ? 1 : 0; },
+                          [w](int value) { w.Set("QuickAutoHeight", value != 0); }));
+    rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) >= 90 && !w.prefs().Flag("NativeQuickSettings", false); };
     rows.push_back(Choice(w, L"데스크톱 전환", L"독 버튼과 Win+Tab에서 열 화면", "NativeTaskView", false));
     rows.push_back(Chips(L"데스크톱 전환 배경", {L"기본 (테마)", L"실시간 화면 블러", L"바탕화면 블러"}, 3,
                          [w] { return std::clamp(w.prefs().Int("OverviewBackground", 0), 0, 2); },
@@ -985,6 +995,12 @@ Section Launcher(const Writer& w) {
     rows.push_back(Heading(L"앱 정리"));
     rows.push_back(Pref(w, L"Windows 시작 메뉴 폴더로 정리", L"앱 화면에서 Windows 시작 메뉴의 폴더별로 앱을 모읍니다", "GroupAppsByStartMenu", false));
     rows.push_back(Pref(w, L"앱 자동 폴더 정리", L"앱 화면에서 브라우저·게임·미디어처럼 비슷한 앱을 큰 폴더로 자동으로 묶습니다", "AutoFolderApps", false));
+    rows.push_back(Pref(w, L"시작 화면 드래그 중 페이지 넘김", L"고정 앱을 끌면서 위·아래 가장자리에 머물거나 휠을 돌려 다른 페이지로 옮깁니다",
+                        "StartDragPageFlip", true));
+    rows.push_back(Chips(L"드래그 이동·폴더 묶기 감도", {L"차분하게", L"보통", L"빠르게"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("DragGroupingSpeed", 2), 0, 2); },
+                         [w](int value) { w.Set("DragGroupingSpeed", value); }));
+    rows.back().detail = L"시작 화면·모든 앱·독에서 아이콘을 옮기거나 폴더로 묶을 때의 반응 속도와 홀드 시간을 정합니다";
     MaterialBlocks(rows, w, false);
     return {L"시작과 검색", "search", std::move(rows)};
 }

@@ -427,7 +427,9 @@ private:
     float SlideOf(const std::wstring& key) const;
     POINT dragOrigin{};
     std::wstring dragKey;
-    DockDrop preview;
+    DockDrop preview, pendingDockDrop;
+    bool pendingDockActive = false;
+    double dockDragHold = 0, dockSlideSec = .24, dockReorderDwell = .09, dockFolderDwell = .26;
     std::map<std::wstring, Tween> slides;
     std::unique_ptr<Surface> ghost;
     // WindowPicker.Menu: the right-click menu of an app, and the taskbar menu on non-app dock areas.
