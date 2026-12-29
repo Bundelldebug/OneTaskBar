@@ -1161,7 +1161,7 @@ struct ShellSession {
             };
             strip->ended = [] { StartKey::SwitchEnded(); };
             control->switchKey = [strip](int command, int value) {
-                if (command == StartKey::kSwitchCycle) strip->Cycle(value != 0);
+                if (command == StartKey::kSwitchCycle) strip->Cycle((value & 1) != 0, (value & 2) != 0);
                 else if (command == StartKey::kSwitchFinish) strip->Finish(value != 0);
                 else if (command == StartKey::kSwitchType) strip->Type(wchar_t(value));
                 else if (command == StartKey::kSwitchErase) strip->Erase();

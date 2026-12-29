@@ -1065,6 +1065,17 @@ extern const Word kNative[] = {
     {L"작업표시줄을 왼쪽·오른쪽에 둘 때 시작·앱·검색 화면을 여는 세로 위치", L"Vertical position of Start, All Apps, and Search when the taskbar is on the left or right edge", L"タスクバーを左右に配置したときのスタート・アプリ・検索の縦位置", L"任务栏位于左右两侧时，开始、应用和搜索界面的纵向位置"},
     {L"트레이 우클릭 시 Windows 창 숨기기", L"Hide Windows tray box on right-click", L"トレイ右クリック時に Windows 枠を隠す", L"右键托盘图标时隐藏 Windows 托盘框"},
     {L"트레이 아이콘을 우클릭할 때 Windows 기본 트레이 창 없이 프로그램 메뉴만 띄웁니다", L"Keep Windows' overflow box hidden and show only the app's context menu over the tray panel", L"トレイアイコンを右クリックしたとき、Windows 標準の枠を出さずアプリのメニューだけを表示します", L"右键单击托盘图标时隐藏 Windows 默认托盘框，仅显示应用菜单"},
+    {L"데스크톱 전환 배경", L"Task view background", L"タスクビューの背景", L"任务视图背景"},
+    {L"기본 (테마)", L"Default (theme)", L"既定 (テーマ)", L"默认 (主题)"},
+    {L"실시간 화면 블러", L"Live screen blur", L"ライブ画面ぼかし", L"实时屏幕模糊"},
+    {L"바탕화면 블러", L"Wallpaper blur", L"壁紙ぼかし", L"壁纸模糊"},
+    {L"기본은 테마·플루이드 유리 배경, 실시간 화면 블러는 현재 화면을 순수 블러, 바탕화면 블러는 배경화면을 블러해 표시합니다", L"Default uses the theme glass plate, Live screen blur shows pure backdrop blur, and Wallpaper blur blurs the desktop wallpaper", L"既定はテーマのガラス背景、ライブ画面ぼかしは現在の画面のぼかし、壁紙ぼかしはデスクトップ壁紙をぼかして表示します", L"默认使用主题玻璃背景，实时屏幕模糊仅模糊当前屏幕，壁纸模糊则模糊桌面壁纸"},
+    {L"창 전환 표시 모니터", L"Window switcher monitor", L"ウィンドウ切り替えの表示モニター", L"窗口切换器显示显示器"},
+    {L"마우스 커서", L"Mouse cursor", L"マウスカーソル", L"鼠标光标"},
+    {L"활성 창", L"Active window", L"アクティブウィンドウ", L"活动窗口"},
+    {L"Alt+Tab 창 전환 화면을 띄울 모니터를 고릅니다", L"Choose which monitor opens the Alt+Tab window switcher", L"Alt+Tab のウィンドウ切り替えを表示するモニターを選びます", L"选择显示 Alt+Tab 窗口切换器的显示器"},
+    {L"커서 모니터 창만 표시", L"Show only windows on cursor monitor", L"カーソルのあるモニターのウィンドウのみ表示", L"仅显示光标所在显示器的窗口"},
+    {L"마우스 커서가 있는 모니터의 창만 Alt+Tab에 표시합니다. Win+Alt+Tab으로 모든 모니터 창을 봅니다", L"Show only windows on the cursor's monitor in Alt+Tab. Press Win+Alt+Tab to see windows from all monitors", L"マウスカーソルがあるモニターのウィンドウだけを Alt+Tab に表示します。Win+Alt+Tab ですべてのモニターのウィンドウを表示します", L"仅在 Alt+Tab 中显示光标所在显示器的窗口。按 Win+Alt+Tab 查看所有显示器的窗口"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

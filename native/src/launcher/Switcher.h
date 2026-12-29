@@ -25,7 +25,7 @@ public:
     WindowSwitcher(const WindowSwitcher&) = delete;
     WindowSwitcher& operator=(const WindowSwitcher&) = delete;
 
-    void Cycle(bool reverse);
+    void Cycle(bool reverse, bool allMonitors = false);
     void Navigate(int key);  // arrows, Home, End; Delete closes the chosen window
     void Finish(bool commit);
     // Typing while Alt is held (Oriel's Alt+Tab): the cards narrow to the windows whose app name or title match.
@@ -51,7 +51,7 @@ private:
         D2D1_RECT_F card{}, image{};
         int index = 0;
     };
-    void Open(int step, HWND foreground);
+    void Open(int step, HWND foreground, bool allMonitors = false);
     void Filter();
     bool Fits(const AppWindow& window) const;
     void Arrange();
@@ -84,6 +84,7 @@ private:
     bool overClose = false;
     std::vector<CatalogApp> catalog;
     HWND origin = nullptr;
+    HMONITOR targetMonitor = nullptr;
     HHOOK outside = nullptr;
     POINT pointer{};
     int selected = 0, first = -1, visible = 1;

@@ -9,6 +9,7 @@
 
 #include "search/SearchText.h"
 #include "shell/AdminSupport.h"
+#include "shell/DataStore.h"
 #include "shell/Icons.h"
 #include "shell/WindowActivation.h"
 #include "ui/Draw.h"
@@ -31,6 +32,15 @@ WindowSwitcher* hooked = nullptr;
 
 int Wrap(int index, int count) { return count <= 0 ? 0 : (index % count + count) % count; }
 
+HMONITOR WindowMonitor(HWND window) {
+    if (IsIconic(window)) {
+        WINDOWPLACEMENT placement{sizeof(placement)};
+        if (GetWindowPlacement(window, &placement))
+            return MonitorFromRect(&placement.rcNormalPosition, MONITOR_DEFAULTTONEAREST);
+    }
+    return MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+}
+
 }  // namespace
 
 WindowSwitcher::WindowSwitcher() : surface(L"One TaskBar · 창 전환", false, true) {
@@ -44,10 +54,10 @@ WindowSwitcher::~WindowSwitcher() {
     RetireStrip();
 }
 
-void WindowSwitcher::Cycle(bool reverse) {
+void WindowSwitcher::Cycle(bool reverse, bool allMonitors) {
     int step = reverse ? -1 : 1;
     if (!Active()) {
-        Open(step, GetForegroundWindow());
+        Open(step, GetForegroundWindow(), allMonitors);
         return;
     }
     if (items.empty()) return;
@@ -135,13 +145,28 @@ void WindowSwitcher::ProbeShow() {
     Open(1, GetForegroundWindow());
 }
 
-void WindowSwitcher::Open(int step, HWND foreground) {
+void WindowSwitcher::Open(int step, HWND foreground, bool allMonitors) {
     if (exitElapsed >= 0) RetireStrip();
     query.clear();
     closing.clear();
     overClose = false;
+    GetCursorPos(&pointer);
+    Json settings;
+    data::Load(L"settings.json", settings);
+    const int monitorMode = int(settings["AltTabMonitor"].Number(1));
+    const bool perMonitor = !allMonitors && !probing && settings["AltTabPerMonitor"].Bool(false);
+    HMONITOR cursorMonitor = MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
+    targetMonitor = monitorMode == 1 ? MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY)
+                  : monitorMode == 2 ? MonitorFromWindow(nullptr, MONITOR_DEFAULTTOPRIMARY)
+                                     : cursorMonitor;
     all = ListAppWindows();
     if (all.size() > 256) all.resize(256);
+    if (perMonitor) {
+        std::vector<AppWindow> local;
+        for (const auto& window : all)
+            if (WindowMonitor(window.handle) == cursorMonitor) local.push_back(window);
+        if (!local.empty()) all = std::move(local);
+    }
     items = all;
     if (items.empty()) {
         if (ended) ended();
@@ -155,7 +180,6 @@ void WindowSwitcher::Open(int step, HWND foreground) {
         if (items[i].handle == foreground || items[i].handle == root) current = int(i);
     selected = Wrap(current < 0 ? (step > 0 ? step - 1 : step) : current + step, int(items.size()));
     catalog = LoadCatalog();
-    GetCursorPos(&pointer);
     if (prepare) prepare();
     Arrange();
     hooked = this;
@@ -192,9 +216,9 @@ void WindowSwitcher::ShapeSwitcher(float& scale, int& y) {
     Render();
 }
 
-// SwitchLayout.Fit: the strip's size and place on the monitor of the window that was in front.
+// SwitchLayout.Fit: the strip's size and place on the chosen monitor (cursor monitor by default).
 void WindowSwitcher::Arrange() {
-    HMONITOR monitor = MonitorFromWindow(origin, MONITOR_DEFAULTTOPRIMARY);
+    HMONITOR monitor = targetMonitor ? targetMonitor : MonitorFromWindow(origin, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     surface.UseMonitorDpi(monitor);

@@ -12,8 +12,10 @@
 #include "gfx/FrameClock.h"
 #include "core/Background.h"
 #include "core/Com.h"
+#include "core/Json.h"
 #include "core/Log.h"
 #include "shell/Icons.h"
+#include "shell/Pins.h"
 #include "shell/StartKey.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -187,6 +189,73 @@ float Overview::ContentHeight(const MONITORINFO& info, float scale, float dockBe
     return std::min(workBottom, full - dockBelow);
 }
 
+void Overview::SafeInsets(const MONITORINFO& info, float scale, bool hasDock, float& left, float& top, float& right, float& bottom) {
+    const float workLeft = std::max(0.f, (info.rcWork.left - info.rcMonitor.left) / scale);
+    const float workTop = std::max(0.f, (info.rcWork.top - info.rcMonitor.top) / scale);
+    const float workRight = std::max(0.f, (info.rcMonitor.right - info.rcWork.right) / scale);
+    const float workBottom = std::max(0.f, (info.rcMonitor.bottom - info.rcWork.bottom) / scale);
+    const float sideBand = std::max(style::DockReserved(), (44.f + 24.f) * style::DockZoom());
+    const float dockLeft = hasDock && style::dockEdge == 0 ? sideBand : 0.f;
+    const float dockRight = hasDock && style::dockEdge == 2 ? sideBand : 0.f;
+    const float dockTop = hasDock ? (style::DockAtTop() ? style::DockReserved() : style::dockInset) : 0.f;
+    const float dockBottom = hasDock ? style::DockBelow() : 0.f;
+    left = std::max(workLeft, dockLeft);
+    top = std::max(workTop, dockTop);
+    right = std::max(workRight, dockRight);
+    bottom = std::max(workBottom, dockBottom);
+}
+
+void Overview::DrawBackdropPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, int mode) {
+    if (mode == 1) {
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(D2D1::ColorF(0x0B / 255.f, 0x0E / 255.f, 0x14 / 255.f, style::Day() ? .22f : .34f), brush.Put());
+        if (brush) context->FillRectangle(shape, brush.Get());
+        return;
+    }
+    if (mode == 2) {
+        Com<ID2D1Bitmap1> source;
+        if (wallpaper.picture) context->CreateBitmapFromWicBitmap(wallpaper.picture.Get(), nullptr, source.Put());
+        Com<ID2D1Bitmap> frosted;
+        if (source && !style::Light()) {
+            Com<ID2D1BitmapRenderTarget> target;
+            if (SUCCEEDED(context->CreateCompatibleRenderTarget(source->GetSize(), target.Put()))) {
+                if (auto draw = target.As<ID2D1DeviceContext>()) {
+                    constexpr CLSID gaussian = {0x1FEB6D69, 0x2FE6, 0x4AC9, {0x8C, 0x58, 0x1D, 0x7F, 0x93, 0xE7, 0xA6, 0xA5}};
+                    Com<ID2D1Effect> effect;
+                    if (SUCCEEDED(draw->CreateEffect(gaussian, effect.Put()))) {
+                        float deviation = 14.f;
+                        UINT32 hard = 1;
+                        effect->SetValue(0, D2D1_PROPERTY_TYPE_FLOAT, reinterpret_cast<const BYTE*>(&deviation), sizeof(deviation));
+                        effect->SetValue(2, D2D1_PROPERTY_TYPE_ENUM, reinterpret_cast<const BYTE*>(&hard), sizeof(hard));
+                        effect->SetInput(0, source.Get());
+                        target->SetDpi(96, 96);
+                        target->BeginDraw();
+                        target->Clear(D2D1::ColorF(0, 0));
+                        draw->DrawImage(effect.Get());
+                        if (SUCCEEDED(target->EndDraw())) target->GetBitmap(frosted.Put());
+                    }
+                }
+            }
+        }
+        ID2D1Bitmap* image = frosted ? frosted.Get() : static_cast<ID2D1Bitmap*>(source.Get());
+        if (image) {
+            context->DrawBitmap(image, shape, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        } else {
+            Com<ID2D1SolidColorBrush> fill;
+            context->CreateSolidColorBrush(D2D1::ColorF(GetRValue(wallpaper.average) / 255.f,
+                                                        GetGValue(wallpaper.average) / 255.f,
+                                                        GetBValue(wallpaper.average) / 255.f, 1.f),
+                                           fill.Put());
+            if (fill) context->FillRectangle(shape, fill.Get());
+        }
+        Com<ID2D1SolidColorBrush> scrim;
+        context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, style::Day() ? .18f : .36f), scrim.Put());
+        if (scrim) context->FillRectangle(shape, scrim.Get());
+        return;
+    }
+    material::GlassPlate(context, shape, 0, false, 1);
+}
+
 void Overview::Open() {
     style::Reload();
     if (prepare) prepare();
@@ -205,14 +274,34 @@ void Overview::Open() {
     leaving = false;
     hover = down = kNone;
     scrollStrip = 0;
+    const Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    const std::wstring dockMon = settings["DockMonitor"].String();
+    const bool hasDock = dockMon.empty() || display == style::DockMonitor();
+    const int bgMode = std::clamp(int(settings["OverviewBackground"].Number(0)), 0, 2);
     surface.Place(monitor.left, monitor.top, monitor.right - monitor.left, monitor.bottom - monitor.top);
     width = (monitor.right - monitor.left) / surface.Scale();
+    const float fullHeight = (monitor.bottom - monitor.top) / surface.Scale();
+    float insetBottom = 0.f;
+    SafeInsets(info, surface.Scale(), hasDock, insetLeft, insetTop, insetRight, insetBottom);
     // Keep glass edge to edge. The grid, footer and hit boxes share the
-    // usable height, so the last row cannot slide underneath the buttons.
-    height = ContentHeight(info, surface.Scale(), style::DockBelow());
-    D2D1_RECT_F shape = D2D1::RectF(0, 0, width, (monitor.bottom - monitor.top) / surface.Scale());
+    // usable safe area on all 4 edges, so controls never collide with any dock edge.
+    height = std::max(100.f, fullHeight - insetBottom);
+    D2D1_RECT_F shape = D2D1::RectF(0, 0, width, fullHeight);
     surface.SetGlassShape(shape, 0);
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, 0, false, 1); });
+    if (bgMode == 2) {
+        const ULONGLONG now = GetTickCount64();
+        if (!wallpaper.valid || !EqualRect(&wallpaperMonitor, &monitor) || now - wallpaperReadAt > 10000) {
+            wallpaper = Wallpaper::Read(monitor);
+            wallpaperMonitor = monitor;
+            wallpaperReadAt = now;
+        }
+        surface.SetBackdropHidden(true);
+    } else {
+        wallpaper = Wallpaper{};
+        surface.SetBackdropHidden(false);
+        surface.SetBackdropBlur(bgMode == 1 ? 20.f : -1.f);
+    }
+    surface.DrawPlate([&](ID2D1DeviceContext* context) { DrawBackdropPlate(context, shape, bgMode); });
     Arrange();
     elapsed = style::Animations() ? 0 : 1;
     Apply(style::Animations() ? 0 : 1);
@@ -331,8 +420,10 @@ void Overview::Arrange() {
     auto& windows = desktops[size_t(selected)].windows;
     windows.erase(std::remove_if(windows.begin(), windows.end(), [](const AppWindow& item) { return !IsWindow(item.handle); }), windows.end());
     if (pageStart >= int(windows.size())) pageStart = std::max(0, (int(windows.size()) - 1) / 12 * 12);
-    float left = 28 + 16, top = 18 + 132 + 8 + 16;
-    float w = width - 56 - 32, h = height - 18 - 24 - 132 - 48 - 20 - 32 - 42;
+    const float contentLeft = ContentLeft(), contentTop = ContentTop();
+    const float contentW = ContentWidth(), contentH = std::max(0.f, height - contentTop);
+    float left = contentLeft + 28 + 16, top = contentTop + 18 + 132 + 8 + 16;
+    float w = contentW - 56 - 32, h = contentH - 18 - 24 - 132 - 48 - 20 - 32 - 42;
     std::vector<float> aspects;
     for (size_t i = size_t(pageStart); i < windows.size() && i < size_t(pageStart) + 12; ++i) aspects.push_back(AspectOf(windows[i].handle));
     if (w < 50 || h < 40) return;
@@ -414,20 +505,23 @@ void Overview::HideNow() {
 
 void Overview::DrawOverviewCard(auto& page, ID2D1DeviceContext*& context, auto& fill, auto& button, auto& icon) {
     // The workspace: caption, window pages, cards.
-    float left = 28 + 16, top = 18 + 132 + 8 + 16;
+    const float contentLeft = ContentLeft(), contentRight = ContentRight(), contentTop = ContentTop();
+    float left = contentLeft + 28 + 16, top = contentTop + 18 + 132 + 8 + 16;
+    float rightEdge = contentRight - 28 - 16;
     int count = int(page.windows.size());
     draw::Label(context, page.name + L" · " + std::to_wstring(count) + L"개 창", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                D2D1::RectF(left, top, width / 2, top + 20), material::Text(), false);
+                D2D1::RectF(left, top, (contentLeft + contentRight) / 2, top + 20), material::Text(), false);
     if (count > 12) {
-        D2D1_RECT_F previous = D2D1::RectF(width - left - 66, top - 4, width - left - 36, top + 26);
-        D2D1_RECT_F next = D2D1::RectF(width - left - 30, top - 4, width - left, top + 26);
+        D2D1_RECT_F previous = D2D1::RectF(rightEdge - 66, top - 4, rightEdge - 36, top + 26);
+        D2D1_RECT_F next = D2D1::RectF(rightEdge - 30, top - 4, rightEdge, top + 26);
         button(kPrevious, previous, 15, pageStart > 0);
         glyphs::Draw(context, "previous", material::Text(pageStart > 0 ? 1.f : .4f), D2D1::Point2F(previous.left + 15, top + 11), 14);
         button(kNext, next, 15, pageStart + 12 < count);
         glyphs::Draw(context, "next", material::Text(pageStart + 12 < count ? 1.f : .4f), D2D1::Point2F(next.left + 15, top + 11), 14);
     }
     if (!count)
-        draw::Label(context, L"열려 있는 창이 없습니다", 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, height / 2 - 12, width, height / 2 + 30), material::Text(), false);
+        draw::Label(context, L"열려 있는 창이 없습니다", 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                    D2D1::RectF(contentLeft, (contentTop + height) / 2 - 12, contentRight, (contentTop + height) / 2 + 30), material::Text(), false);
     for (size_t i = 0; i < cards.size(); ++i) {
         const Card& card = cards[i];
         if (card.window >= page.windows.size()) continue;
@@ -486,15 +580,16 @@ void Overview::DrawWindowImage(ID2D1DeviceContext*& context, auto& brush, auto& 
 
 void Overview::DrawDesktopStrip(float& away, ID2D1DeviceContext*& context, auto& brush, auto& fill, auto& button, auto& icon) {
     // Header: previous, the desktops, new desktop.
-    float middle = 18 - away + 66;
-    D2D1_RECT_F back = D2D1::RectF(28 + 12, middle - 20, 28 + 52, middle + 20);
+    const float contentLeft = ContentLeft(), contentRight = ContentRight(), contentTop = ContentTop();
+    float middle = contentTop + 18 - away + 66;
+    D2D1_RECT_F back = D2D1::RectF(contentLeft + 28 + 12, middle - 20, contentLeft + 28 + 52, middle + 20);
     button(kBack, back, 20, selected > 0);
     glyphs::Draw(context, "previous", material::Text(selected > 0 ? 1.f : .4f), D2D1::Point2F(back.left + 20, middle), 18);
-    D2D1_RECT_F add = D2D1::RectF(width - 28 - 52, middle - 20, width - 28 - 12, middle + 20);
+    D2D1_RECT_F add = D2D1::RectF(contentRight - 28 - 52, middle - 20, contentRight - 28 - 12, middle + 20);
     button(kAdd, add, 20, true);
     draw::Label(context, L"+", 25, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, Offset(add, -2), material::Text(), false);
 
-    float stripLeft = 28 + 64, stripRight = width - 28 - 64, total = 0;
+    float stripLeft = contentLeft + 28 + 64, stripRight = contentRight - 28 - 64, total = 0;
     std::vector<float> widths;
     for (const auto& desktop : desktops) {
         auto picture = std::find_if(pictures.begin(), pictures.end(), [&](const Picture& p) { return IsEqualGUID(p.id, desktop.id); });
@@ -510,7 +605,7 @@ void Overview::DrawDesktopStrip(float& away, ID2D1DeviceContext*& context, auto&
         for (int i = 0; i < selected; ++i) before += widths[size_t(i)] + 8;
         x -= std::clamp(before + widths[size_t(selected)] / 2 - visible / 2, 0.f, total - visible);
     }
-    context->PushAxisAlignedClip(D2D1::RectF(stripLeft, 0, stripRight, 18 + 132 + 20), D2D1_ANTIALIAS_MODE_ALIASED);
+    context->PushAxisAlignedClip(D2D1::RectF(stripLeft, contentTop, stripRight, contentTop + 18 + 132 + 20), D2D1_ANTIALIAS_MODE_ALIASED);
     for (size_t i = 0; i < desktops.size(); ++i) {
         DrawWindowImage(context, brush, fill, icon, middle, stripLeft, stripRight, widths, x, i);
     }
@@ -519,11 +614,13 @@ void Overview::DrawDesktopStrip(float& away, ID2D1DeviceContext*& context, auto&
 
 void Overview::DrawOverviewAction(float& away, ID2D1DeviceContext*& context, auto& button) {
     // Footer: close desktop, switch, close.
+    const float contentLeft = ContentLeft(), contentRight = ContentRight();
     float low = height - 24 - 40 + away;
     auto action = [&](int id, float x0, const wchar_t* text, bool enabled) {
         float w = draw::TextWidth(text, 13, DWRITE_FONT_WEIGHT_NORMAL) + 36;
-        if (x0 < 0) x0 = width / 2 - w / 2;
-        else if (id == kDismiss) x0 = width - 28 - w;
+        if (x0 < 0) x0 = (contentLeft + contentRight) / 2 - w / 2;
+        else if (id == kDismiss) x0 = contentRight - 28 - w;
+        else x0 = contentLeft + x0;
         D2D1_RECT_F box = D2D1::RectF(x0, low, x0 + w, low + 36);
         button(id, box, 18, enabled);
         draw::Label(context, text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, material::Text(enabled ? 1.f : .4f), false);
