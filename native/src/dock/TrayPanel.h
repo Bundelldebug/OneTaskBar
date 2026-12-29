@@ -56,7 +56,8 @@ private:
     D2D1_COLOR_F artworkInk{};
     Com<IUnknown> artworkDevice;
     RECT anchor{};
-    bool under = false, opening = false, tracking = false, leaving = false;
+    bool under = false, opening = false, tracking = false, leaving = false, contextMenuOpen = false;
+    ULONGLONG contextMenuAt = 0;
     LPARAM generation = 0;
     int pendingClick = -1;
     int columns = 1, hover = -1, down = -1;

@@ -22,11 +22,16 @@ namespace otb {
 
 namespace {
 
-constexpr UINT kSessionMessage = WM_APP + 71, kOutsideMessage = WM_APP + 72;
+constexpr UINT kSessionMessage = WM_APP + 71, kOutsideMessage = WM_APP + 72, kResumeRefreshMessage = WM_APP + 73;
 constexpr UINT_PTR kRefreshTimer = 1, kHideTimer = 2, kClickTimer = 3;
 constexpr float kRadius = 28;
 TrayPanel* hooked = nullptr;
 HWND hookedWindow = nullptr;
+
+bool HideOverflowOnContext() {
+    Json settings;
+    return data::Load(L"settings.json", settings) && settings["TrayContextHideOverflow"].Bool(false);
+}
 
 // TrayPanelSizing.
 float Size() {
@@ -166,6 +171,8 @@ void TrayPanel::Animate(float to, bool out) {
 }
 
 void TrayPanel::Dismiss() {
+    contextMenuOpen = false;
+    contextMenuAt = 0;
     if (opening) {
         End();
         return;
@@ -183,7 +190,8 @@ void TrayPanel::Close() {
 }
 
 void TrayPanel::End() {
-    opening = leaving = tracking = false;
+    opening = leaving = tracking = contextMenuOpen = false;
+    contextMenuAt = 0;
     down = hover = -1;
     KillTimer(surface.Handle(), kRefreshTimer);
     KillTimer(surface.Handle(), kHideTimer);
@@ -270,7 +278,13 @@ bool TrayPanel::ReleaseSession(UINT& message, float& x, float& y, auto& react) {
     bool context = message == WM_RBUTTONUP;
     if (!leaving && pinned && at >= 0 && (context || at == down)) {
         pinned->Invoke(pinnedKeys[size_t(at)], context);
-        End();
+        if (context && HideOverflowOnContext()) {
+            Tip(-1);
+            contextMenuOpen = true;
+            contextMenuAt = GetTickCount64();
+        } else {
+            End();
+        }
     } else if (!leaving && session && at >= 0 && !context && at == down) {
         if (pendingClick == at) {
             KillTimer(surface.Handle(), kClickTimer);
@@ -284,10 +298,20 @@ bool TrayPanel::ReleaseSession(UINT& message, float& x, float& y, auto& react) {
             react();
         }
     } else if (!leaving && session && at >= 0 && context) {
-        // The panel goes at once; the session finishes the press and then closes the overflow.
+        KillTimer(surface.Handle(), kClickTimer);
         pendingClick = -1;
-        session->Invoke(size_t(at), context);
-        End();
+        Tip(-1);
+        if (HideOverflowOnContext()) {
+            // Keep our tray panel visible behind the app's context menu while Windows' overflow stays masked.
+            KillTimer(surface.Handle(), kRefreshTimer);
+            contextMenuOpen = true;
+            contextMenuAt = GetTickCount64();
+            session->Invoke(size_t(at), true);
+        } else {
+            // Legacy path: Windows' own overflow opens for the menu, so close our panel at once.
+            session->Invoke(size_t(at), true);
+            End();
+        }
     } else if (down >= 0) {
         presses[down].Up(false);
         react();
@@ -393,11 +417,21 @@ std::optional<bool> TrayPanel::HandleTrayUpdate(UINT& message, WPARAM& wParam, L
             bitmaps.clear();
             if (surface.Visible()) Render();
         } else if (wParam == TraySession::kGone) {
-            Dismiss();
+            if (!contextMenuOpen) Dismiss();
         }
         return true;
     case kOutsideMessage:
         Dismiss();
+        return true;
+    case kResumeRefreshMessage:
+        if (contextMenuOpen) {
+            contextMenuOpen = false;
+            contextMenuAt = 0;
+            if (session && surface.Visible() && !leaving) {
+                SetTimer(surface.Handle(), kRefreshTimer, 250, nullptr);
+                session->Refresh();
+            }
+        }
         return true;
     }
     return std::nullopt;
@@ -466,12 +500,28 @@ bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 LRESULT CALLBACK TrayPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_XBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
-        RECT window;
-        GetWindowRect(hookedWindow, &window);
-        // A press on the chevron closes it by Toggle.
-        if (!PtInRect(&window, data->pt) && !PtInRect(&hooked->anchor, data->pt)) PostMessageW(hookedWindow, kOutsideMessage, 0, 0);
+        if (hooked->contextMenuOpen) {
+            const ULONGLONG elapsed = GetTickCount64() - hooked->contextMenuAt;
+            const bool dismissUp =
+                ((w == WM_LBUTTONUP || w == WM_MBUTTONUP || w == WM_XBUTTONUP) && elapsed >= 80) ||
+                (w == WM_RBUTTONUP && elapsed >= 220);
+            if (dismissUp && !PtInRect(&hooked->anchor, data->pt)) {
+                HWND target = WindowFromPoint(data->pt);
+                HWND root = target ? GetAncestor(target, GA_ROOT) : nullptr;
+                if (target != hookedWindow && root != hookedWindow)
+                    PostMessageW(hookedWindow, kOutsideMessage, 0, 0);
+                else
+                    PostMessageW(hookedWindow, kResumeRefreshMessage, 0, 0);
+            }
+        } else if (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_XBUTTONDOWN) {
+            RECT window;
+            GetWindowRect(hookedWindow, &window);
+            // A press on the chevron closes it by Toggle.
+            if (!PtInRect(&window, data->pt) && !PtInRect(&hooked->anchor, data->pt))
+                PostMessageW(hookedWindow, kOutsideMessage, 0, 0);
+        }
     }
     return CallNextHookEx(nullptr, code, w, l);
 }

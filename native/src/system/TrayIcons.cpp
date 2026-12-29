@@ -20,7 +20,9 @@
 
 #include "core/Background.h"
 #include "core/Com.h"
+#include "core/Json.h"
 #include "core/Log.h"
+#include "shell/Pins.h"
 #include "shell/Takeover.h"
 
 namespace otb {
@@ -681,10 +683,19 @@ void TraySession::Invoke(size_t index, bool context, int times) {
         }
         IUIAutomationElement* element = shared->elements[index].Get();
         if (context) {
-            // The menu belongs to Explorer's overflow, so that is shown again for it.
+            const bool hideOverflow = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TrayContextHideOverflow"].Bool(false);
             shared->keep = true;
-            tray_detail::UnmaskOverflow();
-            if (SUCCEEDED(element->SetFocus())) tray_detail::ContextMenuKeys();
+            if (hideOverflow) {
+                tray_detail::MaskOverflow();
+                Com<IUIAutomationElement3> menu;
+                bool shown = SUCCEEDED(element->QueryInterface(__uuidof(IUIAutomationElement3), menu.PutVoid())) && menu &&
+                             SUCCEEDED(menu->ShowContextMenu());
+                if (!shown && SUCCEEDED(element->SetFocus())) tray_detail::ContextMenuKeys();
+            } else {
+                // Legacy path: show Explorer's overflow window behind the app's context menu.
+                tray_detail::UnmaskOverflow();
+                if (SUCCEEDED(element->SetFocus())) tray_detail::ContextMenuKeys();
+            }
         } else {
             AllowSetForegroundWindow(ASFW_ANY);
             for (int i = 0; i < std::max(1, times); ++i)
