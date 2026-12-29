@@ -90,7 +90,19 @@ MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio
 ./native/Build-Native.ps1          # -> native/out/OneTaskBarNative.exe (static C++ runtime, system DLLs only)
 ./native/Build-Native.ps1 -Clean
 ./native/Build-Native.ps1 -Version 9.5.15 -BuildCode A1A6 -OutputDirectory native/out/stable
+./native/Build-Native.ps1 -Architecture arm64   # -> native/out/arm64/OneTaskBarNative.exe (Windows on Arm)
 ```
+
+The ARM64 build is cross-compiled on an x64 PC with llvm-mingw (clang, libc++) in `../otb-toolchain/llvm-mingw-*` beside
+the checkout or on PATH, and Rust's `aarch64-pc-windows-gnullvm` target
+(`rustup target add aarch64-pc-windows-gnullvm --toolchain stable-x86_64-pc-windows-gnu`). An x64 PC cannot start it. To
+find what clang and libc++ change, build the same source for x64 with `x86_64-w64-mingw32-clang++` and run the probes on
+that; the `arm64` job of `windows-build.yml` runs the windowless checks on a real ARM64 machine. Rules that keep both
+building: include what you use (libc++ brings in less), use `__uuidof` rather than id libraries, no processor
+instructions outside `core/ProcessorTicks.h` and `custom/CrashLog.cpp`, and declare Windows interfaces with their real
+structure types by value (x64 forgives a pointer or an integer there, ARM64 does not).
+`packaging/Build-Package.ps1 -Architecture arm64` makes the ARM64 setup, zip and checksums under names of their own;
+`arch.rs` picks the right setup when updating.
 
 The native version is independent of the C# app. CMake generates both the PE resource and update metadata from the
 same version. Alt+Tab activation lives in `shell/WindowActivation.*`; `-Mode activation -Timeout 120` in the native

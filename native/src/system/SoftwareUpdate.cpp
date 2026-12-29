@@ -14,6 +14,7 @@
 
 #include "core/Json.h"
 #include "core/Log.h"
+#include "core/RustFeatures.h"
 
 #ifndef OTB_PRODUCT
 #define OTB_PRODUCT "0.0.0"
@@ -161,12 +162,16 @@ std::optional<Release> Read(const Json& entry) {
     std::wstring tag = entry["tag_name"].String();
     auto release = Parse(std::string(tag.begin(), tag.end()));
     if (!release) return release;
+    uint32_t best = 0;
     for (const auto& asset : entry["assets"].Items()) {
-        if (asset["name"].String() != L"OneTaskBar-Setup.exe") continue;
+        std::wstring name = asset["name"].String();
+        uint32_t rank = otb_setup_rank(name.data(), name.size());
+        if (rank <= best) continue;
         release->installer = true;
         std::wstring url = asset["browser_download_url"].String(), digest = asset["digest"].String();
         double size = asset["size"].Number(0);
         if (url.rfind(kDownloadPrefix, 0) != 0 || digest.rfind(L"sha256:", 0) != 0 || size <= 0 || size > double(kMaxSetup)) continue;
+        best = rank;
         std::string hex;
         for (size_t i = 7; i < digest.size(); ++i) hex += char(std::tolower(int(digest[i] & 0x7f)));
         release->setup = update::Offer{url, hex, static_cast<unsigned long long>(size)};
@@ -197,6 +202,13 @@ std::wstring Escape(const std::wstring& text) {
 
 std::wstring update::Current() { return Shown(Installed(), false); }
 std::wstring update::Detail() { return Shown(Installed(), true); }
+std::wstring update::Architecture() {
+#if defined(__aarch64__)
+    return L"ARM64";
+#else
+    return L"x64";
+#endif
+}
 bool update::Beta() { return OTB_BETA != 0; }
 bool update::FluidAvailable() { return Installed().version[0] >= 10; }
 int update::EffectiveUi(int requested) { return FluidAvailable() ? requested : std::min(requested, 95); }
@@ -207,7 +219,7 @@ std::wstring update::FeedbackAddress(int uiVersion) {
     auto version = reinterpret_cast<LONG(WINAPI*)(OSVERSIONINFOW*)>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
     if (version) version(&system);
     std::wstring body = L"## 무엇이 문제인가요?\n\n\n## 어떻게 하면 다시 나타나나요?\n\n\n## 기대한 동작\n\n\n---\n- One TaskBar: " + Detail() +
-                        (Beta() ? L" Beta" : L"") + L"\n- Windows: " + std::to_wstring(system.dwMajorVersion) + L"." + std::to_wstring(system.dwMinorVersion) + L"." +
+                        (Beta() ? L" Beta" : L"") + L" (" + Architecture() + L")\n- Windows: " + std::to_wstring(system.dwMajorVersion) + L"." + std::to_wstring(system.dwMinorVersion) + L"." +
                         std::to_wstring(system.dwBuildNumber) + L"\n- UI 버전: " + std::to_wstring(uiVersion) +
                         L"\n\n(스크린샷이나 영상에 개인 정보가 보이면 가려 주세요.)";
     return L"https://github.com/Bundelldebug/OneTaskBar/issues/new?title=" + Escape(L"[피드백] ") + L"&body=" + Escape(body);

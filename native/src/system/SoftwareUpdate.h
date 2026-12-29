@@ -13,6 +13,8 @@ std::wstring Current();
 // With the build code: "10.0.2 A1A1".
 std::wstring Detail();
 bool Beta();
+// What this program was built for: "x64" or "ARM64".
+std::wstring Architecture();
 // Availability follows the product major version; a saved Fluid choice survives a stable run unchanged.
 bool FluidAvailable();
 int EffectiveUi(int requested);

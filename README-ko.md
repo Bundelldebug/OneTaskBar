@@ -211,9 +211,9 @@ C++ · Rust · Win32 · DirectX
 
 ## 설치
 
-**필요한 것:** Windows 11 x64
+**필요한 것:** Windows 11이 설치된 x64 또는 ARM64(스냅드래곤 X 같은 Windows on Arm) PC
 
-1. [최신 릴리스](https://github.com/Bundelldebug/OneTaskBar/releases/latest)에서 `OneTaskBar-Setup.exe`를 받아 실행합니다.
+1. [최신 릴리스](https://github.com/Bundelldebug/OneTaskBar/releases/latest)에서 내 PC에 맞는 설치 파일을 받아 실행합니다. x64는 `OneTaskBar-Setup.exe`, ARM64는 `OneTaskBar-Setup-arm64.exe`입니다(10.0.1 A1A3부터 네이티브 지원).
 2. 현재 사용자에게만 설치합니다(`%LOCALAPPDATA%\OneTaskBar\App\Native`). 설치에는 관리자 권한이 필요 없습니다.
 
 > **서명되지 않은 빌드입니다.** Windows SmartScreen이나 조직 정책이 경고하거나 차단할 수 있습니다. 보안 기능을 끄지 마세요. 릴리스의 `SHA256SUMS`로 파일을 확인할 수 있습니다.

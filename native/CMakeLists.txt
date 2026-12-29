@@ -11,8 +11,16 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(OTB_VERSION "10.0.1" CACHE STRING "Native release version")
-set(OTB_BUILD_CODE "A1A2" CACHE STRING "Native release build code")
+set(OTB_BUILD_CODE "A1A3" CACHE STRING "Native release build code")
 option(OTB_BETA "Build as a beta prerelease" OFF)
+set(OTB_ARCHITECTURE "x64" CACHE STRING "x64 (GCC) or arm64 (llvm-mingw, cross-compiled)")
+if(OTB_ARCHITECTURE STREQUAL "arm64")
+  set(OTB_RUST_OUTPUT "target/aarch64-pc-windows-gnullvm/release")
+elseif(OTB_ARCHITECTURE STREQUAL "x64")
+  set(OTB_RUST_OUTPUT "target/release")
+else()
+  message(FATAL_ERROR "OTB_ARCHITECTURE must be x64 or arm64")
+endif()
 if(OTB_BETA)
   set(OTB_BETA_FLAG 1)
 else()
@@ -41,9 +49,12 @@ target_compile_options(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall 
 # No MinGW runtime DLLs next to the executable: everything the C++ runtime needs is linked in.
 target_link_options(OneTaskBarNative PRIVATE -static -static-libgcc -static-libstdc++ -municode)
 # WinLibs inserts its own manifest through GCC specs. Keep only our PerMonitorV2 manifest; never modify the toolchain.
+# Clang has no specs and adds no manifest.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 execute_process(COMMAND ${CMAKE_CXX_COMPILER} -dumpspecs OUTPUT_VARIABLE OTB_GCC_SPECS COMMAND_ERROR_IS_FATAL ANY)
 string(REPLACE "%{!shared:%:if-exists(default-manifest.o%s)}" "" OTB_GCC_SPECS "${OTB_GCC_SPECS}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/native-manifest.specs "${OTB_GCC_SPECS}")
 target_link_options(OneTaskBarNative PRIVATE "-specs=${CMAKE_CURRENT_BINARY_DIR}/native-manifest.specs")
-target_link_libraries(OneTaskBarNative PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/rust/otb_core/target/release/libotb_core.a synchronization ws2_32 userenv ntdll ole32 oleacc version comctl32 winhttp cfgmgr32 bthprops secur32 bcrypt d3d11 dxgi d2d1 dwrite dcomp windowscodecs dwmapi shcore ole32 oleaut32 uuid user32 gdi32 powrprof comdlg32 winmm
-  runtimeobject coremessaging setupapi pdh wlanapi iphlpapi shlwapi propsys crypt32 imm32 wbemuuid xmllite taskschd wininet)
+endif()
+target_link_libraries(OneTaskBarNative PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/rust/otb_core/${OTB_RUST_OUTPUT}/libotb_core.a synchronization ws2_32 userenv ntdll ole32 oleacc version comctl32 winhttp cfgmgr32 bthprops secur32 bcrypt d3d11 dxgi d2d1 dwrite dcomp windowscodecs dwmapi shcore ole32 oleaut32 uuid user32 gdi32 powrprof comdlg32 winmm
+  runtimeobject coremessaging setupapi pdh wlanapi iphlpapi shlwapi propsys crypt32 imm32 wbemuuid xmllite wininet)

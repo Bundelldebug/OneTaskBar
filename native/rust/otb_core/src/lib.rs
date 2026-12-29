@@ -10,6 +10,7 @@ pub mod access;
 pub mod alt_drag;
 pub mod answers;
 pub mod app_mute;
+pub mod arch;
 pub mod awake;
 pub mod battery;
 pub mod backup;

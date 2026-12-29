@@ -74,7 +74,7 @@ Com<ITaskFolder> Root() {
     Com<ITaskService> service;
     Com<ITaskFolder> root;
     VARIANT none{};
-    if (FAILED(CoCreateInstance(CLSID_TaskScheduler, nullptr, CLSCTX_INPROC_SERVER, IID_ITaskService, service.PutVoid()))) return root;
+    if (FAILED(CoCreateInstance(__uuidof(TaskScheduler), nullptr, CLSCTX_INPROC_SERVER, __uuidof(ITaskService), service.PutVoid()))) return root;
     if (FAILED(service->Connect(none, none, none, none))) return root;
     Bstr path(L"\\");
     if (FAILED(service->GetFolder(path.value, root.Put()))) root.Reset();

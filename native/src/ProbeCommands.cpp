@@ -1148,15 +1148,18 @@ int ProbeApps() {
 }
 
 // --update-check: asks GitHub for the newest release, stable and beta, and logs the lines the window would show.
+// Fails when either answer could not be read.
 int ProbeUpdateCheck() {
+    bool read = true;
     for (bool betas : {false, true}) {
         std::wstring line = update::Check(betas);
+        read = read && line.find(L"못했습니다") == std::wstring::npos;
         int length = WideCharToMultiByte(CP_UTF8, 0, line.c_str(), int(line.size()), nullptr, 0, nullptr, nullptr);
         std::string utf8(size_t(length), '\0');
         WideCharToMultiByte(CP_UTF8, 0, line.c_str(), int(line.size()), utf8.data(), length, nullptr, nullptr);
         Log("update", utf8);
     }
-    return 0;
+    return read ? 0 : 1;
 }
 
 // --download-test: the update download's checks, on a test data folder only.

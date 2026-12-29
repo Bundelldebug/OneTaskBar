@@ -19,6 +19,11 @@ foreach ($entry in $payload.files) {
     if (-not $file.StartsWith($sourcePrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid payload path.' }
     if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash -ne $entry.sha256) { throw ('Payload verification failed: ' + $entry.path) }
 }
+# Windows' own architecture, from the registry: a PowerShell started by an emulated x64 setup may be told AMD64 on ARM64.
+$machine = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name 'PROCESSOR_ARCHITECTURE').PROCESSOR_ARCHITECTURE
+if ($payload.architecture -eq 'arm64' -and $machine -ne 'ARM64' -and -not $StagingOnly) {
+    throw 'This setup is for Windows on Arm (ARM64) PCs. Use OneTaskBar-Setup.exe on this PC.'
+}
 $local = [Environment]::GetFolderPath('LocalApplicationData')
 $base = Join-Path $local 'OneTaskBar'
 $app = Join-Path $base 'App'
@@ -54,7 +59,7 @@ function Stop-Installed([string]$path) {
     return $true
 }
 if (-not $StagingOnly) {
-    if ([Environment]::OSVersion.Version.Build -lt 22000 -or -not [Environment]::Is64BitOperatingSystem) { throw 'Windows 11 x64 is required.' }
+    if ([Environment]::OSVersion.Version.Build -lt 22000 -or -not [Environment]::Is64BitOperatingSystem) { throw 'Windows 11 (x64 or ARM64) is required.' }
     $backup = Join-Path $base ('Backups\native-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     New-Item -ItemType Directory -Path $backup -Force | Out-Null
     $data = Join-Path $base 'Data'

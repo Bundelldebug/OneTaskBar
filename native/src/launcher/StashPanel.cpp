@@ -4,6 +4,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "activity/OrielActivities.h"
 #include "core/RustFeatures.h"

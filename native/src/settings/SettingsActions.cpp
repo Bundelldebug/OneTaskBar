@@ -66,7 +66,7 @@ std::wstring Preview(const char* fileKey) {
 // What the app says about itself in a report: its version, the screens, and the switches and numbers of its settings.
 // Texts of the settings (places, names, files) stay out.
 std::wstring SaveFaultReport() {
-    std::string head = "One TaskBar " + Narrow(update::Detail()) + "\r\n";
+    std::string head = "One TaskBar " + Narrow(update::Detail() + L" " + update::Architecture()) + "\r\n";
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM target) -> BOOL {
         MONITORINFO info{sizeof(info)};
         UINT dpi = 96, same = 96;

@@ -1,10 +1,10 @@
 # One TaskBar
 
-Windows 11 x64용 독, 시작·검색·앱 화면, 빠른 설정, 알림, 위젯 앱입니다. Win32 + DirectX(C++)로 만들었습니다.
+Windows 11(x64, ARM64)용 독, 시작·검색·앱 화면, 빠른 설정, 알림, 위젯 앱입니다. Win32 + DirectX(C++)로 만들었습니다.
 
 ## 설치
 
-`OneTaskBar-Setup.exe`를 실행합니다. 현재 사용자에게 `%LOCALAPPDATA%\OneTaskBar\App\Native`에 설치하며 관리자 권한은 필요하지 않습니다.
+x64 PC에서는 `OneTaskBar-Setup.exe`, ARM64(Windows on Arm) PC에서는 `OneTaskBar-Setup-arm64.exe`를 실행합니다. 현재 사용자에게 `%LOCALAPPDATA%\OneTaskBar\App\Native`에 설치하며 관리자 권한은 필요하지 않습니다.
 이전 C# 버전을 쓰고 있었다면 설정·고정 앱·위젯을 그대로 이어 씁니다. 설치할 때 데이터는 `%LOCALAPPDATA%\OneTaskBar\Backups`에 백업합니다.
 
 - Windows 알림 연결은 선택 항목이며 관리자 승인이 한 번 필요합니다. 설치 후에도 알림센터의 `Windows 알림 연결` 버튼이나 설정 → 패널 선택에서 다시 연결할 수 있습니다.
@@ -18,7 +18,8 @@ Windows 11 x64용 독, 시작·검색·앱 화면, 빠른 설정, 알림, 위젯
 
 ## English
 
-One TaskBar for Windows 11 x64, written in C++. Run `OneTaskBar-Setup.exe`; it installs for the current user and keeps
+One TaskBar for Windows 11 (x64 and ARM64), written in C++. Run `OneTaskBar-Setup.exe`, or `OneTaskBar-Setup-arm64.exe`
+on a Windows on Arm PC; it installs for the current user and keeps
 the settings of an earlier C# installation. The build is unsigned, so Windows may warn about or block it. Connecting
 Windows notifications is optional, asks for administrator approval once, and can be done again later from the
 notification centre or the settings. The earlier C# version can be removed during setup or from the About settings page.

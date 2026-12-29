@@ -28,6 +28,9 @@ OtbAnswer otb_answer(const wchar_t* query, size_t len, int32_t lang);
 OtbText otb_answer_number(double value);
 OtbText otb_answer_example(size_t index, int32_t lang);
 
+// src/arch.rs: 0 when the release file `name` is not a setup for this PC (x64 or ARM64), else the higher the better
+uint32_t otb_setup_rank(const wchar_t* name, size_t len);
+
 // src/power_plan.rs: an act (0 shut down, 1 restart, 2 sleep, 3 lock, 4 screen off, 5 pause what plays) done later
 void otb_power_run(int32_t act, int32_t lang);
 void otb_power_cancel();

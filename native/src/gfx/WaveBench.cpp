@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/Log.h"
+#include "core/ProcessorTicks.h"
 #include "gfx/Animations.h"
 #include "gfx/FrameClock.h"
 #include "gfx/Surface.h"
@@ -56,7 +57,7 @@ void RunCompositorBench() {
         LARGE_INTEGER a{}, b{}, frequency{};
         QueryPerformanceFrequency(&frequency);
         Cycles(own, dwm);
-        const auto ticks = __builtin_ia32_rdtsc();
+        const auto ticks = ProcessorTicks();
         QueryPerformanceCounter(&a);
         int pictures = 0;
         for (;;) {
@@ -69,7 +70,7 @@ void RunCompositorBench() {
             }
             RunMessagesFor(unsigned(each * 1000));
         }
-        const double whole = double(__builtin_ia32_rdtsc() - ticks);
+        const double whole = double(ProcessorTicks() - ticks);
         Cycles(own2, dwm2);
         char text[200];
         std::snprintf(text, sizeof(text), "%-34s own %.2f %%  dwm %.2f %%  (%d pictures in 5 s)", name, 100 * (own2 - own) / whole, 100 * (dwm2 - dwm) / whole, pictures);

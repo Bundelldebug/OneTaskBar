@@ -1,14 +1,16 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A2',
+    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A3',
     [switch]$Beta,
+    [ValidateSet('x64','arm64')][string]$Architecture = 'x64',
     [string]$Executable = '',
     [string]$ExpectedSha256 = '',
     [Parameter(Mandatory)][string]$Output
 )
 # Builds the native exe, the portable zip, the setup program and their checksums into $Output, then checks that the
-# setup and the zip carry the same files.
+# setup and the zip carry the same files. The ARM64 files have names of their own, so one release can hold both. The
+# setup program itself stays x64 (.NET Framework 4) and runs under Windows' emulation; what it installs is native.
 $ErrorActionPreference = 'Stop'
 $native = Split-Path -Parent $PSScriptRoot
 $root = Split-Path -Parent $native
@@ -18,16 +20,23 @@ $payload = Join-Path $Output 'payload'
 if (Test-Path -LiteralPath $Output) { throw 'Choose a new output directory.' }
 New-Item -ItemType Directory -Path $release, (Join-Path $payload 'assets') -Force | Out-Null
 $channel = if ($Beta) { 'beta' } else { 'stable' }
+$arm = $Architecture -eq 'arm64'
+# The machine field of a PE file: what the program really was built for.
+function Get-Machine([string]$file) {
+    $bytes = [IO.File]::ReadAllBytes($file)
+    switch ([BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)) { 0x8664 { 'x64' } 0xAA64 { 'arm64' } default { 'unknown' } }
+}
 if ($Executable) {
     $exe = (Resolve-Path -LiteralPath $Executable).Path
     if (-not $ExpectedSha256 -or (Get-FileHash -LiteralPath $exe).Hash -ne $ExpectedSha256) { throw 'Reused executable must match the explicitly verified SHA256' }
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ne "$Version $BuildCode") { throw 'Verified executable version does not match this package' }
 } else {
-    $built = Join-Path $native ('out\package-' + $channel)
-    & (Join-Path $native 'Build-Native.ps1') -Version $Version -BuildCode $BuildCode -Beta:$Beta -OutputDirectory $built `
-        -BuildDirectory (Join-Path $native ('.build/package-' + $channel)) | Out-Null
+    $built = Join-Path $native ('out\package-' + $channel + $(if ($arm) { '-arm64' }))
+    & (Join-Path $native 'Build-Native.ps1') -Version $Version -BuildCode $BuildCode -Beta:$Beta -Architecture $Architecture -OutputDirectory $built `
+        -BuildDirectory (Join-Path $native ('.build/package-' + $channel + $(if ($arm) { '-arm64' }))) | Out-Null
     $exe = Join-Path $built 'OneTaskBarNative.exe'
 }
+if ((Get-Machine $exe) -ne $Architecture) { throw "The executable is not built for $Architecture" }
 $product = $Version + ' ' + $BuildCode + $(if ($Beta) { ' Beta' } else { '' })
 
 $sources = [ordered]@{
@@ -54,17 +63,24 @@ $files = foreach ($name in $sources.Keys) {
     # Windows PowerShell 5.1 reads a script without a byte order mark as ANSI.
     if ($name -like '*.ps1') {
         [IO.File]::WriteAllText($target, [IO.File]::ReadAllText($source), (New-Object Text.UTF8Encoding $true))
+    } elseif ($arm -and $name -eq 'Package.appxmanifest') {
+        # The identity package holds no program of its own. Neutral lets it take the place of an x64 registration made
+        # by an emulated installation and stand for the ARM64 program.
+        $text = [IO.File]::ReadAllText($source)
+        $neutral = $text.Replace('ProcessorArchitecture="x64"', 'ProcessorArchitecture="neutral"')
+        if ($neutral -eq $text) { throw 'The package manifest names no x64 architecture to replace' }
+        [IO.File]::WriteAllText($target, $neutral, (New-Object Text.UTF8Encoding $false))
     } else {
         Copy-Item -LiteralPath $source -Destination $target
     }
     [ordered]@{ path = $name; sha256 = (Get-FileHash -LiteralPath $target).Hash }
 }
-$description = [ordered]@{ flavor = 'native-cpp'; version = $product; files = @($files) } | ConvertTo-Json -Depth 4
+$description = [ordered]@{ flavor = 'native-cpp'; version = $product; architecture = $Architecture; files = @($files) } | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText((Join-Path $payload 'payload.json'), $description, (New-Object Text.UTF8Encoding $false))
 $names = @($sources.Keys) + 'payload.json'
 
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-$zip = Join-Path $release 'OneTaskBar-Portable-x64.zip'
+$zip = Join-Path $release "OneTaskBar-Portable-$Architecture.zip"
 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
 try {
     foreach ($name in $names) {
@@ -84,7 +100,7 @@ using System.Reflection;
 [assembly: AssemblyInformationalVersion("$product")]
 "@, (New-Object Text.UTF8Encoding $true))
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$setup = Join-Path $release 'OneTaskBar-Setup.exe'
+$setup = Join-Path $release $(if ($arm) { 'OneTaskBar-Setup-arm64.exe' } else { 'OneTaskBar-Setup.exe' })
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /define:NATIVE_APP `
     /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
     /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll `
@@ -93,7 +109,7 @@ $setup = Join-Path $release 'OneTaskBar-Setup.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
 
 $lines = foreach ($file in $setup, $zip) { (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() + '  ' + (Split-Path -Leaf $file) }
-[IO.File]::WriteAllLines((Join-Path $release 'SHA256SUMS.txt'), [string[]]$lines, [Text.Encoding]::ASCII)
+[IO.File]::WriteAllLines((Join-Path $release $(if ($arm) { 'SHA256SUMS-arm64.txt' } else { 'SHA256SUMS.txt' })), [string[]]$lines, [Text.Encoding]::ASCII)
 
 # The setup's own extraction must give exactly the payload that was listed.
 $extracted = Join-Path $Output 'verified'
@@ -106,7 +122,7 @@ foreach ($name in $names) {
     if ((Get-FileHash -LiteralPath (Join-Path $extracted $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $payload $name)).Hash) { throw ('Staged file mismatch: ' + $name) }
 }
 $report = [ordered]@{
-    passed = $true; product = $product; files = $names.Count
+    passed = $true; product = $product; architecture = $Architecture; files = $names.Count
     exeSha256 = (Get-FileHash -LiteralPath $exe).Hash
     setupSha256 = (Get-FileHash -LiteralPath $setup).Hash
     zipSha256 = (Get-FileHash -LiteralPath $zip).Hash

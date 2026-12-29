@@ -38,6 +38,7 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
 
 ```powershell
 ./native/Build-Native.ps1                                   # -> native/out/OneTaskBarNative.exe
+./native/Build-Native.ps1 -Architecture arm64               # -> native/out/arm64/OneTaskBarNative.exe (Windows on Arm; cannot start on this PC)
 ./native/tools/Apply-Native.ps1                             # stop, copy to %LOCALAPPDATA%\OneTaskBar\App\Native, restart, print hash
 ./native/tools/Test-Panels.ps1 -Data .qa-data/native-data   # --panel-probe on a data copy, then restarts the installed app
 ./native/tools/Shot-Settings.ps1 -Data .qa-data/native-data -Out .qa-data/page.png -Page 12
@@ -48,6 +49,8 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
 - `Test-All.ps1 -Report .qa-data/<new>` runs every isolated check and the sessions on one frozen exe (about 25 minutes); one mode: `Test-NativeProbe.ps1 -Mode features -UIVersion 95 -Executable native/out/OneTaskBarNative.exe -Report .qa-data/<new>`. Do not build or run another check that shows windows meanwhile.
 - `Measure-Work.ps1 -Report .qa-data/<new> [-Music]`: processor by cycles, private memory and what the time goes to.
 - The compiler and Rust's GNU toolchain are at `F:/AI/otb-toolchain/mingw64/bin` (`Build-Native.ps1` finds it). `cargo +stable-x86_64-pc-windows-gnu test --offline --release` in `rust/otb_core` runs the Rust tests.
+- Every release has both x64 and ARM64: `packaging/Build-Package.ps1` once per `-Architecture`, all six files in one GitHub release.
+  The ARM64 compiler is `F:/AI/otb-toolchain/llvm-mingw-*`; what to mind in the code is in `README.md`, Build.
 - From bash, unset `PSModulePath` before starting Windows PowerShell 5.1, or its own cmdlets are missing.
 - The build code (A1D4) stands in `Build-Native.ps1`, `CMakeLists.txt`, `packaging/Build-Package.ps1` and `.github/workflows/windows-build.yml`.
 - Make the data copy from the `*.json` files in `%LOCALAPPDATA%\OneTaskBar\Data`, under the ignored `.qa-data/`.

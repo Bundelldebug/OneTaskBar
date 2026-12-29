@@ -209,9 +209,9 @@ A status bar at the top and a full-width taskbar at the bottom. Choose it under 
 
 ## Install
 
-**Requires:** Windows 11 x64
+**Requires:** Windows 11 on an x64 or ARM64 (Windows on Arm, such as Snapdragon X) PC
 
-1. Download `OneTaskBar-Setup.exe` from the [latest release](https://github.com/Bundelldebug/OneTaskBar/releases/latest) and run it.
+1. Download the setup for your PC from the [latest release](https://github.com/Bundelldebug/OneTaskBar/releases/latest) and run it: `OneTaskBar-Setup.exe` for x64, `OneTaskBar-Setup-arm64.exe` for ARM64 (native, from 10.0.1 A1A3 on).
 2. It installs for the current user (`%LOCALAPPDATA%\OneTaskBar\App\Native`) without administrator rights.
 
 > **The builds are unsigned.** Windows SmartScreen or an organization policy may warn about or block them. Do not turn off security features. You can check the files against the release's `SHA256SUMS`.

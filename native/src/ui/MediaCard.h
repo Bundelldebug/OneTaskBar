@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "core/Com.h"
 #include "gfx/Graphics.h"

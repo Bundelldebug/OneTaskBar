@@ -31,22 +31,39 @@ std::string Where(DWORD64 address) {
     return text;
 }
 
+// The instruction the context stands at, and the step out of a function without unwind data (a leaf).
+#if defined(__aarch64__)
+DWORD64& Instruction(CONTEXT& context) { return context.Pc; }
+bool LeaveLeaf(CONTEXT& context) {
+    // A leaf leaves its return address in the link register; the same address again would go round for ever.
+    if (!context.Lr || context.Pc == context.Lr) return false;
+    context.Pc = context.Lr;
+    return true;
+}
+#else
+DWORD64& Instruction(CONTEXT& context) { return context.Rip; }
+bool LeaveLeaf(CONTEXT& context) {
+    if (!context.Rsp) return false;
+    context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
+    context.Rsp += 8;
+    return true;
+}
+#endif
+
 // The call stack from `context` (the unwind data: no symbols needed).
 std::string Stack(CONTEXT context) {
     std::string stack;
-    for (int frame = 0; frame < 24 && context.Rip; ++frame) {
-        stack += (frame ? " < " : "") + Where(context.Rip);
+    for (int frame = 0; frame < 24 && Instruction(context); ++frame) {
+        stack += (frame ? " < " : "") + Where(Instruction(context));
         DWORD64 base = 0;
-        PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &base, nullptr);
+        PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(Instruction(context), &base, nullptr);
         if (!function) {
-            if (!context.Rsp) break;
-            context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
-            context.Rsp += 8;
+            if (!LeaveLeaf(context)) break;
             continue;
         }
         void* handler = nullptr;
         DWORD64 establisher = 0;
-        RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, function, &context, &handler, &establisher, nullptr);
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, Instruction(context), function, &context, &handler, &establisher, nullptr);
     }
     return stack;
 }

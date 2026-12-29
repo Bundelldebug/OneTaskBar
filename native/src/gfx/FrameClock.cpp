@@ -11,6 +11,7 @@
 #include <string>
 
 #include "core/Log.h"
+#include "core/ProcessorTicks.h"
 #include "core/RustFeatures.h"
 #include "core/WorkProfile.h"
 #include "gfx/FramePacer.h"
@@ -239,14 +240,14 @@ struct LoopCost {
 void Account(const std::string& key, double microseconds, double cycles) {
     static std::map<std::string, LoopCost> costs;
     static ULONGLONG reported = GetTickCount64();
-    static unsigned long long ticks = __builtin_ia32_rdtsc();
+    static unsigned long long ticks = ProcessorTicks();
     auto& cost = costs[key];
     cost.microseconds += microseconds;
     cost.cycles += cycles;
     ++cost.count;
     const ULONGLONG now = GetTickCount64();
     if (now - reported < 30000) return;
-    const unsigned long long counted = __builtin_ia32_rdtsc();
+    const unsigned long long counted = ProcessorTicks();
     const double perMs = double(counted - ticks) / double(now - reported);
     ticks = counted;
     reported = now;

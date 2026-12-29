@@ -4,6 +4,7 @@
 #include <imm.h>
 
 #include <algorithm>
+#include <vector>
 
 #include "ui/Text.h"
 
