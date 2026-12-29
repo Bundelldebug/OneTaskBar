@@ -165,6 +165,10 @@ jobs:
           - architecture: x64
             runner: windows-2025
             program: x64.exe
+          # Build 20348 with the desktop of Windows 10: the nearest hosted machine to it.
+          - architecture: x64-windows10
+            runner: windows-2022
+            program: x64.exe
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -209,3 +213,56 @@ jobs:
           path: ${{ runner.temp }}/windows/
           if-no-files-found: warn
           retention-days: 14
+
+  # A real installation and its removal, on machines that are thrown away afterwards.
+  install:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-candidate
+          path: candidate
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Install, start, remove
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'OneTaskBar\App\Native'
+          $exe = Join-Path $app 'OneTaskBarNative.exe'
+          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OneTaskBarNative'
+          function Get-App { @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }
+          'Windows build ' + [Environment]::OSVersion.Version.Build
+          $setup = Start-Process -FilePath ./candidate/OneTaskBar-Setup.exe -ArgumentList '--quiet' -PassThru
+          if (-not $setup.WaitForExit(180000)) { throw 'The setup did not end' }
+          $log = Join-Path $env:TEMP 'OneTaskBar-setup-error.log'
+          if (Test-Path $log) { Get-Content $log }
+          if ($setup.ExitCode) { throw "The setup ended with $($setup.ExitCode)" }
+          Start-Sleep 15
+          'running after the setup: ' + (Get-App).Count
+          if (-not (Get-App).Count) { throw 'The app is not running after the setup' }
+          # The registration for notifications, which needs an administrator: the hosted account is one.
+          & (Join-Path $app 'Register-Identity.ps1') -OwnerSid ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -ErrorAction Continue
+          'registration: ' + (Get-AppxPackage -Name OneTaskBar.Desktop).Version
+          # The very command the Windows app list runs, without its closing message.
+          $command = (Get-ItemProperty $entry).QuietUninstallString
+          $program, $arguments = $command.Substring(1) -split '" ', 2
+          $removal = Start-Process -FilePath $program -ArgumentList $arguments -PassThru -NoNewWindow
+          if (-not $removal.WaitForExit(120000)) { throw 'The removal did not end' }
+          'removal ' + $removal.ExitCode
+          $left = @()
+          if ((Get-App).Count) { $left += 'a running program' }
+          if (Test-Path $app) { $left += 'program files: ' + ((Get-ChildItem $app -Recurse).Name -join ', ') }
+          if (Test-Path $entry) { $left += 'the entry in the app list' }
+          if (Get-AppxPackage -Name OneTaskBar.Desktop) { $left += 'the notification registration' }
+          if (Get-ScheduledTask -TaskName 'OneTaskBar.Native' -ErrorAction SilentlyContinue) { $left += 'the sign-in task' }
+          foreach ($folder in 'Desktop', 'Programs') { if (Test-Path (Join-Path ([Environment]::GetFolderPath($folder)) 'One TaskBar.lnk')) { $left += "the shortcut in $folder" } }
+          if ($left) { throw ('Left behind: ' + ($left -join '; ')) }
+          'nothing left behind; settings kept: ' + (Test-Path (Join-Path $env:LOCALAPPDATA 'OneTaskBar\Data'))
