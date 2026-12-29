@@ -1,5 +1,15 @@
 # Validation
 
+## Native 10.0.1 A1A3 release checks, 2026-12-29
+
+Reports in `.qa-data/a1a3`.
+- `full` (x64 E81655DD): 111 of 111 checks and the three sessions passed.
+- `ship-check` (x64 FF28C3B5, the one shipped; it differs from E81655DD only in one check's waiting): 13 of 13 runs of nine areas and the three sessions passed. The full suite was not run on it.
+- One run each, the owner using the PC, A1A2 against E81655DD: at rest 2.51 and 2.10 % of one core by cycles, 169 and 172 MiB private; with music 1.81 and 1.65 %, 202 and 209 MiB, 37.7 pictures a second both. The shipped one with music 1.64 %, 198 MiB. No difference established.
+- ARM64, GitHub run 52466759546 on `windows-11-arm`, built there from 55b2c5f (same source, not the shipped bytes): Rust 158 passed, four windowless checks passed. Of 14 areas with windows 9 passed; the eight failing lines (no pinned apps, small screen, other windows, a scale change) fail on GitHub's x64 machine too and pass on this PC. Pictures looked at: quick settings, dock, calendar, notification centre, settings with "ARM64", island, widgets.
+- On the way: the runner's first-start privacy page and then its Start menu lay over every window (runs 52460374323, 52464609835: 7 of 14 areas failed). `the charge limit is chosen on the page` failed on ARM64 in three runs of four: it gave a worker a fixed 0.4 s. It waits now and took 0.25 s on ARM64, 0.5 s on x64.
+- Packages: 16 files each, setup and zip agree, not signed, Defender found nothing. Not run: a real install or update, on either.
+
 ## Native 10.0.1 A1A3 development, 2026-12-29
 
 Code a85d9f4 (built just before the commit), reports in `.qa-data/a1a3`. Rust 158 passed, 4 ignored on x64 (`rust.log`).
