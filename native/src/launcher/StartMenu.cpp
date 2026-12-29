@@ -70,6 +70,17 @@ StartMenu::StartMenu() : AdaptiveLauncher(L"One TaskBar · start menu", kRadius)
         if (closeFolder) openFolder.clear();
         ReloadTiles();
     };
+    dragging.turnPage = [this](int delta) {
+        Json settings;
+        data::Load(L"settings.json", settings);
+        if (!settings["StartDragPageFlip"].Bool(true)) return false;
+        int pages = int(Current().size() + kPerPage - 1) / kPerPage;
+        int next = std::clamp(page + delta, 0, std::max(0, pages - 1));
+        if (next == page) return false;
+        page = next;
+        Render();
+        return true;
+    };
     drag.Bind(surface.Handle(), std::move(dragging));
     folderName.redraw = [this] {
         if (surface.Visible()) Render();
@@ -319,9 +330,11 @@ void StartMenu::DrawUserFooter(ID2D1DeviceContext*& context, float& right) {
 void StartMenu::DrawStartPage(ID2D1DeviceContext*& context, float& right, float& y, auto& list) {
     if (!moreRecent) y += kGridGap;
     float cell = (right - mainLeft) / kColumns;
-    drag.Begin(L"start-pins.json", openFolder, D2D1::RectF(mainLeft, y, right, y + (kPerPage / kColumns) * kTileHeight),
-               openFolder.empty() ? D2D1::RectF() : D2D1::RectF(mainLeft, y - kGridGap - 40, right, y - kGridGap));
     int first = page * kPerPage;
+    int shown = std::min<int>(kPerPage, std::max(0, int(list.size()) - first));
+    int shownRows = std::max(1, (shown + kColumns - 1) / kColumns);
+    drag.Begin(L"start-pins.json", openFolder, D2D1::RectF(mainLeft, y, right, y + shownRows * kTileHeight),
+               openFolder.empty() ? D2D1::RectF() : D2D1::RectF(mainLeft, y - kGridGap - 40, right, y - kGridGap));
     for (int i = first; i < int(list.size()) && i < first + kPerPage; ++i) {
         int slot = i - first;
         float x = mainLeft + (slot % kColumns) * cell, top = y + (slot / kColumns) * kTileHeight;
@@ -333,7 +346,6 @@ void StartMenu::DrawStartPage(ID2D1DeviceContext*& context, float& right, float&
         Label(context, L"앱을 우클릭해 시작 화면에 고정해 보세요.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
               D2D1::RectF(mainLeft, y, right, y + 40), material::Muted(), true, true);
     if (list.empty() && !moreRecent) y += 44;
-    int shown = std::min<int>(kPerPage, int(list.size()) - first);
     y += ((std::max(0, shown) + kColumns - 1) / kColumns) * kTileHeight;
     if (list.size() > size_t(kPerPage)) {
         int pages = int(list.size() + kPerPage - 1) / kPerPage;
@@ -589,8 +601,8 @@ bool StartMenu::Back() {
 }
 
 void StartMenu::Wheel(int delta) {
-    if (drag.Dragging()) return;
     if (moreRecent) {
+        if (drag.Dragging()) return;
         int rows = int(recent.size() + 1) / 2;
         int first = std::clamp(recentRow + (delta < 0 ? 1 : -1), 0, std::max(0, rows - recentRows));
         if (first == recentRow) return;
@@ -598,12 +610,18 @@ void StartMenu::Wheel(int delta) {
         Render();
         return;
     }
-    // Pages of pins, like the C# pager arrows.
+    if (drag.Dragging()) {
+        Json settings;
+        data::Load(L"settings.json", settings);
+        if (!settings["StartDragPageFlip"].Bool(true)) return;
+    }
+    // Pages of pins, like the C# pager arrows (also works while dragging a tile across pages).
     int pages = int(Current().size() + kPerPage - 1) / kPerPage;
     int next = std::clamp(page + (delta < 0 ? 1 : -1), 0, std::max(0, pages - 1));
     if (next == page) return;
     page = next;
     Render();
+    if (drag.Dragging()) drag.Refresh();
 }
 
 bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {

@@ -966,6 +966,12 @@ Section Launcher(const Writer& w) {
     rows.push_back(Heading(L"앱 정리"));
     rows.push_back(Pref(w, L"Windows 시작 메뉴 폴더로 정리", L"앱 화면에서 Windows 시작 메뉴의 폴더별로 앱을 모읍니다", "GroupAppsByStartMenu", false));
     rows.push_back(Pref(w, L"앱 자동 폴더 정리", L"앱 화면에서 브라우저·게임·미디어처럼 비슷한 앱을 큰 폴더로 자동으로 묶습니다", "AutoFolderApps", false));
+    rows.push_back(Pref(w, L"시작 화면 드래그 중 페이지 넘김", L"고정 앱을 끌면서 위·아래 가장자리에 머물거나 휠을 돌려 다른 페이지로 옮깁니다",
+                        "StartDragPageFlip", true));
+    rows.push_back(Chips(L"드래그 이동·폴더 묶기 감도", {L"차분하게", L"보통", L"빠르게"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("DragGroupingSpeed", 2), 0, 2); },
+                         [w](int value) { w.Set("DragGroupingSpeed", value); }));
+    rows.back().detail = L"시작 화면·모든 앱·독에서 아이콘을 옮기거나 폴더로 묶을 때의 반응 속도와 홀드 시간을 정합니다";
     MaterialBlocks(rows, w, false);
     return {L"시작과 검색", "search", std::move(rows)};
 }

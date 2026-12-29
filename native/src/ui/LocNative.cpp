@@ -852,6 +852,12 @@ extern const Word kNative[] = {
     {L"창의 아무 곳이나 끌어 옮기고, 오른쪽 버튼으로 끌면 크기를 바꿉니다. Alt와 마우스를 직접 쓰는 프로그램에서는 그 동작을 쓸 수 없게 됩니다", L"Drag any part of a window to move it, or drag with the right button to resize it. Programs that use Alt with the mouse themselves lose that action", L"ウィンドウのどこをドラッグしても移動でき、右ボタンでドラッグするとサイズを変えられます。Alt とマウスを使うプログラムでは、その操作が使えなくなります", L"拖动窗口任意位置即可移动，用右键拖动可调整大小。自身使用 Alt 加鼠标的程序将无法使用该操作"},
     {L"빠른 설정 높이 자동 맞춤", L"Auto-fit Quick Settings height", L"クイック設定の高さを自動調整", L"自动调整快捷设置高度"},
     {L"배치된 위젯 행 수에 맞춰 빠른 설정 창 높이를 자동으로 조절합니다", L"Automatically fit Quick Settings height to the placed widget rows", L"配置されたウィジェットの行数に合わせてクイック設定の高さを自動調整します", L"根据已放置的小组件行数自动调整快捷设置面板高度"},
+    {L"시작 화면 드래그 중 페이지 넘김", L"Flip Start pages while dragging", L"スタート画面のドラッグ中にページ送り", L"开始屏幕拖动时自动翻页"},
+    {L"고정 앱을 끌면서 위·아래 가장자리에 머물거나 휠을 돌려 다른 페이지로 옮깁니다", L"Hold near the top or bottom edge or scroll the wheel while dragging pinned apps to move them across pages", L"ピン留めアプリをドラッグしながら上下端で止めるかホイールを回して別ページへ移動します", L"拖动固定应用时停留在上下边缘或滚动滚轮，即可跨页移动"},
+    {L"드래그 이동·폴더 묶기 감도", L"Drag reorder & folder grouping speed", L"ドラッグ移動・フォルダー化の感度", L"拖动排序与文件夹合并灵敏度"},
+    {L"차분하게", L"Calm", L"ゆっくり", L"稳重"},
+    {L"빠르게", L"Fast", L"速く", L"快速"},
+    {L"시작 화면·모든 앱·독에서 아이콘을 옮기거나 폴더로 묶을 때의 반응 속도와 홀드 시간을 정합니다", L"Set reorder animation speed and folder-grouping hold delay for Start, All Apps, and the dock", L"スタート・すべてのアプリ・ドックでアイコン移動やフォルダー化の反応速度とホールド時間を設定します", L"设置开始屏幕、所有应用和程序坞中图标拖动排序速度与合并文件夹停留时间"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);
