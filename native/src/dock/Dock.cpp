@@ -2347,12 +2347,27 @@ bool Dock::RefreshVisibleApps() {
     return loadingTimer;
 }
 
+void Dock::ShowDockMenu() {
+    std::vector<GlassMenuItem> entries;
+    entries.push_back({1, L"작업 관리자", "task-manager"});
+    if (openAppSettings) entries.push_back({2, L"One TaskBar 설정", "settings"});
+    POINT at;
+    input::PointerPosition(&at);
+    menuOpen = true;
+    int choice = glass_menu::Run(entries, at);
+    menuOpen = false;
+    if (choice == 1) ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    else if (choice == 2 && openAppSettings) openAppSettings();
+}
+
 bool Dock::UpdatePreviewItems(LPARAM& lParam, LRESULT& result) {
     previews.Close();
     KillTimer(apps.Handle(), kTipTimer);
     HideTip();
     int at = HitItem(Along(lParam));
     if (at >= 0 && at < int(items.size())) AppMenu(items[at]);
+    else if (at == kDexStartSlot) OpenStartMenu();
+    else ShowDockMenu();
     result = 0;
     return true;
 }

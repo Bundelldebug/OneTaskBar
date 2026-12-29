@@ -428,8 +428,9 @@ private:
     DockDrop preview;
     std::map<std::wstring, Tween> slides;
     std::unique_ptr<Surface> ghost;
-    // WindowPicker.Menu: the right-click menu of an app.
+    // WindowPicker.Menu: the right-click menu of an app, and the taskbar menu on non-app dock areas.
     void AppMenu(Item item);
+    void ShowDockMenu();
     void NameRunningApp(const Item& item, data::AppRef& ref);
     void ScheduleClock();
     void Reserve(int heightPixels);
