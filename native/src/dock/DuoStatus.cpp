@@ -95,30 +95,43 @@ void DrawDuoStatus(ID2D1DeviceContext* context, D2D1_POINT_2F corner, const DuoS
     context->SetTransform(D2D1::Matrix3x2F::Translation(corner.x, corner.y) * outer);
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(state.ink, brush.Put());
-    if (brush && state.level >= 0) {
-        D2D1_COLOR_F warning = Rgb(0xDA3345);
-        D2D1_COLOR_F colour = state.powered ? Rgb(state.darkDock ? 0x74E5B0 : 0x15875A) : state.low ? warning : state.ink;
-        auto track = Gauge(1);
-        brush->SetColor(Faded(state.ink, .22f));
-        context->DrawGeometry(track.Get(), brush.Get(), 1.9f, RoundCaps());
-        bool pulsing = phase >= 0;
-        float growth = pulsing ? std::min(1.f, phase / .75f) : 1;
-        auto fill = Gauge(std::max(0, state.level) / 100.f * growth);
-        brush->SetColor(colour);
-        context->DrawGeometry(fill.Get(), brush.Get(), 1.9f, RoundCaps());
-        if (pulsing) {
-            Pulse(context, brush.Get(), state, phase, growth, fill.Get());
-        } else {
-            draw::Label(context, std::to_wstring(std::min(100, state.level)), 8.5f, DWRITE_FONT_WEIGHT_BOLD, Align::Center,
-                        D2D1::RectF(6, 0, 26, 10.6f), state.low ? warning : state.ink, false);
+    if (state.level >= 0) {
+        if (brush) {
+            D2D1_COLOR_F warning = Rgb(0xDA3345);
+            D2D1_COLOR_F colour = state.powered ? Rgb(state.darkDock ? 0x74E5B0 : 0x15875A) : state.low ? warning : state.ink;
+            auto track = Gauge(1);
+            brush->SetColor(Faded(state.ink, .22f));
+            context->DrawGeometry(track.Get(), brush.Get(), 1.9f, RoundCaps());
+            bool pulsing = phase >= 0;
+            float growth = pulsing ? std::min(1.f, phase / .75f) : 1;
+            auto fill = Gauge(std::max(0, state.level) / 100.f * growth);
+            brush->SetColor(colour);
+            context->DrawGeometry(fill.Get(), brush.Get(), 1.9f, RoundCaps());
+            if (pulsing) {
+                Pulse(context, brush.Get(), state, phase, growth, fill.Get());
+            } else {
+                draw::Label(context, std::to_wstring(std::min(100, state.level)), 8.5f, DWRITE_FONT_WEIGHT_BOLD, Align::Center,
+                            D2D1::RectF(6, 0, 26, 10.6f), state.low ? warning : state.ink, false);
+            }
         }
-    }
-    if (!state.network.empty())
-        glyphs::Draw(context, state.network, Faded(state.ink, state.networkAlpha), kCentre, 16, &state.mark);
-    if (brush) {
-        for (int i = 0; i < 4; ++i) {
-            brush->SetColor(Faded(state.ink, i < state.dots ? 1.f : .24f));
-            context->FillEllipse(D2D1::Ellipse(At(120 - i * 20.f), 1.5f, 1.5f), brush.Get());
+        if (!state.network.empty())
+            glyphs::Draw(context, state.network, Faded(state.ink, state.networkAlpha), kCentre, 16, &state.mark);
+        if (brush) {
+            for (int i = 0; i < 4; ++i) {
+                brush->SetColor(Faded(state.ink, i < state.dots ? 1.f : .24f));
+                context->FillEllipse(D2D1::Ellipse(At(120 - i * 20.f), 1.5f, 1.5f), brush.Get());
+            }
+        }
+    } else {
+        // Without a battery gauge, use the full 32 x 34 box instead of leaving the upper ring area empty.
+        if (!state.network.empty())
+            glyphs::Draw(context, state.network, Faded(state.ink, state.networkAlpha), D2D1::Point2F(16, 12.5f), 24, &state.mark);
+        if (brush) {
+            const float dotY = state.network.empty() ? 17.f : 28.f;
+            for (int i = 0; i < 4; ++i) {
+                brush->SetColor(Faded(state.ink, i < state.dots ? 1.f : .24f));
+                context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(5.5f + i * 7.f, dotY), 2.f, 2.f), brush.Get());
+            }
         }
     }
     context->SetTransform(outer);

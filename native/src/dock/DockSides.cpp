@@ -12,6 +12,28 @@
 
 namespace otb {
 
+namespace {
+
+constexpr float kSideExtraStep = 26.f;
+constexpr float kSideTextWidth = 38.f;
+constexpr float kSideBadgeHeight = 22.f;
+
+bool SideHasAmPm() {
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    wchar_t ampm[20] = L"";
+    return GetTimeFormatEx(loc::Locale(), 0, &now, L"tt", ampm, ARRAYSIZE(ampm)) > 1 && ampm[0] != 0;
+}
+
+float FitSideText(const std::wstring& text, float preferred, float minimum, DWRITE_FONT_WEIGHT weight) {
+    float size = preferred;
+    while (size > minimum + .01f && draw::TextWidth(text, size, weight) > kSideTextWidth)
+        size -= .5f;
+    return std::max(minimum, size);
+}
+
+}  // namespace
+
 int Dock::Along(LPARAM point) const {
     return style::DockVertical() ? GET_Y_LPARAM(point) : GET_X_LPARAM(point);
 }
@@ -80,16 +102,19 @@ void Dock::LayoutSide(const MONITORINFO& info) {
     bool connected = false;
     bool battery = ReadBattery(connected) >= 0;
     powerWidth = !duoStatus && (battery || desktopWatts > 0) ? 22.f : 0.f;
-    updateWidth = winupdate::RestartPending() ? 24.f : 0.f;
-    float baseStatus = 2 + 22 + updateWidth + 34 + powerWidth + float(extras.size()) * 24 + 50;
+    updateWidth = winupdate::RestartPending() ? 26.f : 0.f;
+    const float quickHeight = duoStatus ? 38.f : (network.present ? 52.f : 30.f);
+    const float badgeHeight = (noticeBadge && noticeCount > 0) ? kSideBadgeHeight : 0.f;
+    const bool hasAmPm = clockMode != 2 && SideHasAmPm();
+    clockWidth = badgeHeight + (clockMode == 2 ? 28.f : clockMode == 1 ? (hasAmPm ? 42.f : 28.f) : (hasAmPm ? 57.f : 43.f));
+    float baseStatus = 24.f + updateWidth + quickHeight + powerWidth + float(extras.size()) * kSideExtraStep + clockWidth + 2.f;
     float pinned = pinnedTray.Layout(24, std::max(24.f, std::min(240.f, length - baseStatus - 250)), true);
-    updateX = 24 + pinned;
+    updateX = 24.f + pinned;
     quickX = updateX + updateWidth;
-    powerX = 2 + 22 + updateWidth + 34 + pinned;
+    powerX = quickX + quickHeight;
     extrasX = powerX + powerWidth;
-    clockX = extrasX + float(extras.size()) * 24;
-    clockWidth = clockMode == 1 ? 34.f : clockMode == 2 ? 20.f : 48.f;
-    statusWidth = clockX + clockWidth + 2;
+    clockX = extrasX + float(extras.size()) * kSideExtraStep;
+    statusWidth = clockX + clockWidth + 2.f;
     PlaceSideDock(info, scale, length);
     start.SetGlassShape(D2D1::RectF(0, 0, 40, 40), 20);
     status.SetGlassShape(D2D1::RectF(0, 0, 44, statusWidth), 22);
@@ -115,49 +140,91 @@ int Dock::SideStatusHit(float dip) const {
     if (dip < extrasX)
         return kPower;
     if (dip < clockX)
-        return kExtra + int((dip - extrasX) / 24);
+        return kExtra + int((dip - extrasX) / kSideExtraStep);
     return kClock;
 }
 
 void Dock::DrawSideClock(ID2D1DeviceContext*& context, auto& ink, auto& part) {
     part(kClock, clockX + clockWidth / 2, [&] {
-    SYSTEMTIME now{};
-    GetLocalTime(&now);
-    wchar_t time[40], date[40];
-    GetTimeFormatEx(loc::Locale(), 0, &now, seconds ? L"tt\nh:mm:ss" : L"tt\nh:mm", time, 40);
-    GetDateFormatEx(loc::Locale(), 0, &now, L"MM-dd", date, 40, nullptr);
-    std::wstring text = clockMode == 1 ? std::wstring(time) : clockMode == 2 ? std::wstring(date) : std::wstring(time) + L"\n" + date;
-    draw::Label(context, text, 8.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
-                D2D1::RectF(1, clockX, 43, clockX + clockWidth), ink(), false);
-    if (noticeBadge && noticeCount > 0) {
-        Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0xEF4C4C), brush.Put());
-        D2D1_RECT_F badge = D2D1::RectF(29, clockX, 43, clockX + 14);
-        if (brush)
-            context->FillRoundedRectangle(D2D1::RoundedRect(badge, 7, 7), brush.Get());
-        draw::Label(context, noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount), 8, DWRITE_FONT_WEIGHT_BOLD, Align::Center,
-                    badge, D2D1::ColorF(1, 1, 1), false);
-    }
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        float y = clockX + 3.f;
+        if (clockMode != 2) {
+            wchar_t ampm[20] = L"", hms[24] = L"";
+            GetTimeFormatEx(loc::Locale(), 0, &now, L"tt", ampm, ARRAYSIZE(ampm));
+            GetTimeFormatEx(loc::Locale(), 0, &now, seconds ? L"h:mm:ss" : L"h:mm", hms, ARRAYSIZE(hms));
+            if (ampm[0]) {
+                const std::wstring text(ampm);
+                const float size = FitSideText(text, 10.f, 8.f, DWRITE_FONT_WEIGHT_NORMAL);
+                draw::Label(context, text, size, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                            D2D1::RectF(2, y, 42, y + 14.f), ink(), false);
+                y += 14.f;
+            }
+            const std::wstring text(hms);
+            const float size = FitSideText(text, 12.f, 8.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            draw::Label(context, text, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                        D2D1::RectF(2, y, 42, y + 16.f), ink(), false);
+            y += 16.f;
+        }
+        if (clockMode != 1) {
+            wchar_t date[24] = L"";
+            GetDateFormatEx(loc::Locale(), 0, &now, L"MM-dd", date, ARRAYSIZE(date), nullptr);
+            const std::wstring text(date);
+            const float size = FitSideText(text, 10.5f, 8.5f, DWRITE_FONT_WEIGHT_NORMAL);
+            draw::Label(context, text, size, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                        D2D1::RectF(2, y, 42, y + 15.f), ink(), false);
+            y += 15.f;
+        }
+        if (noticeBadge && noticeCount > 0) {
+            Com<ID2D1SolidColorBrush> brush;
+            context->CreateSolidColorBrush(D2D1::ColorF(0xEF4C4C), brush.Put());
+            const std::wstring count = noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount);
+            const float badgeW = noticeCount > 9 ? 22.f : 16.f;
+            const float top = y + 4.f;
+            const D2D1_RECT_F badge = D2D1::RectF(22.f - badgeW / 2, top, 22.f + badgeW / 2, top + 15.f);
+            if (brush)
+                context->FillRoundedRectangle(D2D1::RoundedRect(badge, 7.5f, 7.5f), brush.Get());
+            draw::Label(context, count, 9.5f, DWRITE_FONT_WEIGHT_BOLD, Align::Center,
+                        badge, D2D1::ColorF(1, 1, 1), false);
+        }
     });
 }
 
 void Dock::DrawSideWifi(ID2D1DeviceContext*& context, auto& ink, auto& part, float& quickOffset) {
-    part(kQuick, 41 + quickOffset, [&] {
-    if (duoStatus) {
-        bool connected = false;
-        DuoState state;
-        state.level = ReadBattery(connected);
-        state.powered = connected;
-        state.low = state.level >= 0 && state.level <= 20 && !connected;
-        state.ink = ink();
-        state.network = network.connected ? "wifi" : "wifi-disconnected";
-        state.dots = muted || volume <= 0 ? 0 : std::min(4, (volume + 24) / 25);
-        DrawDuoStatus(context, D2D1::Point2F(6, 24 + quickOffset), state, duoPhase);
-    } else {
-        if (network.present)
-            glyphs::Draw(context, network.connected ? "wifi" : "wifi-disconnected", ink(), D2D1::Point2F(12, 41 + quickOffset), 18);
-        glyphs::Draw(context, muted || volume <= 0 ? "mute" : "volume", ink(), D2D1::Point2F(32, 41 + quickOffset), 16);
-    }
+    (void)quickOffset;
+    part(kQuick, (quickX + powerX) / 2, [&] {
+        WifiMark mark{};
+        if (network.present) {
+            const int signal = network.quality;
+            mark.bars = signal < 0 ? 3 : signal >= 75 ? 3 : signal >= 40 ? 2 : signal > 0 ? 1 : 0;
+            mark.generation = network.generation;
+            mark.traffic = traffic;
+        }
+        if (duoStatus) {
+            bool connected = false;
+            DuoState state;
+            state.level = ReadBattery(connected);
+            state.powered = connected;
+            state.low = state.level >= 0 && state.level <= 20 && !connected;
+            state.ink = ink();
+            state.darkDock = !darkInk[2];
+            if (network.present) {
+                state.network = network.connected ? "wifi" : "wifi-disconnected";
+                state.mark = mark;
+                state.networkAlpha = network.connected ? 1.f : .55f;
+            }
+            state.dots = muted || volume <= 0 ? 0 : std::min(4, (volume + 24) / 25);
+            DrawDuoStatus(context, D2D1::Point2F(6, quickX + 2.f), state, duoPhase);
+        } else {
+            const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
+            if (network.present) {
+                glyphs::Draw(context, network.connected ? "wifi" : "wifi-disconnected", ink(network.connected ? 1.f : .55f),
+                             D2D1::Point2F(22, quickX + 13.f), 22, &mark);
+                glyphs::Draw(context, sound, ink(), D2D1::Point2F(22, quickX + 38.f), 20);
+            } else {
+                glyphs::Draw(context, sound, ink(), D2D1::Point2F(22, quickX + 15.f), 20);
+            }
+        }
     });
 }
 
@@ -165,7 +232,7 @@ void Dock::DrawSideBluetooth(ID2D1DeviceContext*& context, auto& ink, bool& quic
     float quickOffset = pinnedTray.Length() + updateWidth;
     if (updateWidth > 0) {
         part(kUpdate, updateX + updateWidth / 2, [&] {
-            glyphs::Draw(context, "windows-update", ink(), D2D1::Point2F(22, updateX + updateWidth / 2), 18);
+            glyphs::Draw(context, "windows-update", ink(), D2D1::Point2F(22, updateX + updateWidth / 2), 20);
         });
     }
     if (!quickTaken) {
@@ -188,14 +255,14 @@ void Dock::DrawSideBluetooth(ID2D1DeviceContext*& context, auto& ink, bool& quic
         static const std::vector<std::pair<std::wstring, const char*>> kinds{
             {L"bluetooth", "bluetooth"}, {L"buds", "earbuds"}, {L"calendar", "calendar"}, {L"capture", "screenshot"},
             {L"manager", "task-manager"}, {L"settings", "home"}, {L"touch-keyboard", "keyboard"}, {L"cast", "cast"}, {L"desktop", "show-desktop"}};
-        part(kExtra + int(i), extrasX + (i + .5f) * 24, [&] {
+        part(kExtra + int(i), extrasX + (i + .5f) * kSideExtraStep, [&] {
             if (IsMeter(extras[i])) {
-                DrawMeter(context, extras[i], D2D1::Point2F(22, extrasX + (i + .5f) * 24), ink(), true);
+                DrawMeter(context, extras[i], D2D1::Point2F(22, extrasX + (i + .5f) * kSideExtraStep), ink(), true);
                 return;
             }
             for (const auto& kind : kinds)
                 if (kind.first == extras[i])
-                    glyphs::Draw(context, kind.second, ink(), D2D1::Point2F(22, extrasX + (i + .5f) * 24), 17);
+                    glyphs::Draw(context, kind.second, ink(), D2D1::Point2F(22, extrasX + (i + .5f) * kSideExtraStep), 20);
         });
     }
 }
@@ -206,7 +273,7 @@ void Dock::DrawSideStatus() {
             return darkInk[2] ? D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, a) : D2D1::ColorF(1, 1, 1, a);
         };
         bool quickTaken = false, clockTaken = false;  // nothing gives way
-        float gap = (quickTaken ? 34 : clockTaken ? clockWidth : 0) * takenK;
+        float gap = (quickTaken ? (powerX - quickX) : clockTaken ? clockWidth : 0) * takenK;
         material::DockPlate(c, D2D1::RectF(0, quickTaken ? gap : 0, 44, statusWidth - (clockTaken ? gap : 0)), 22);
         auto part = [&](int id, float y, const std::function<void()>& draw) {
             const ButtonPress& press = statusPress[id];
@@ -223,12 +290,12 @@ void Dock::DrawSideStatus() {
             c->PopLayer();
             c->SetTransform(before);
         };
-        part(kTray, 13 + (quickTaken ? gap : 0), [&] {
-            D2D1_POINT_2F center = D2D1::Point2F(22, 13 + (quickTaken ? gap : 0));
+        part(kTray, 14 + (quickTaken ? gap : 0), [&] {
+            D2D1_POINT_2F center = D2D1::Point2F(22, 14 + (quickTaken ? gap : 0));
             D2D1_MATRIX_3X2_F before;
             c->GetTransform(&before);
             c->SetTransform(D2D1::Matrix3x2F::Rotation(style::dockEdge == 0 ? 90.f : -90.f, center) * before);
-            glyphs::Draw(c, "up", ink(), center, 14);
+            glyphs::Draw(c, "up", ink(), center, 19);
             c->SetTransform(before);
         });
         pinnedTray.Draw(c, ink(), quickTaken ? gap : 0);

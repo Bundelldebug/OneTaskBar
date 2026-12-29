@@ -3124,8 +3124,10 @@ void Dock::ApplySettings() {
 
 void Dock::SetNoticeCount(int count) {
     if (count == noticeCount) return;
+    const bool resize = style::DockVertical() && displayStatus && noticeBadge && ((noticeCount > 0) != (count > 0));
     noticeCount = count;
-    DrawStatus();
+    if (resize && status.Handle()) Layout();
+    else DrawStatus();
     if (noticeMirror) noticeMirror(count);
 }
 
