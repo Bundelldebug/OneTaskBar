@@ -261,7 +261,7 @@ int TrayPanel::HitTest(float x, float y) const {
 
 // The button's name, as its tooltip.
 void TrayPanel::Tip(int index) {
-    if (index < 0 || index >= int(items.size())) ui::HideTip(surface.Handle());
+    if (index < 0 || index >= int(items.size()) || items[size_t(index)].name.empty()) ui::HideTip(surface.Handle());
     else ui::ShowTip(surface.Handle(), items[size_t(index)].name);
 }
 

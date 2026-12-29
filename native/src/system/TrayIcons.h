@@ -21,6 +21,7 @@ struct TrayIconImage {
 struct TrayIconItem {
     std::wstring name, executable;
     TrayIconImage image;
+    std::wstring id;
 };
 
 // NativeTrayOverflow: Windows' own overflow is opened (or closed when it is already open) and left alone.
