@@ -1088,6 +1088,7 @@ extern const Word kNative[] = {
     {L"독에서 앱을 켜거나 복원할 때 펼쳐지는 플루이드 실행 효과를 표시합니다. 끄면 지연 없이 바로 창을 엽니다", L"Show the Fluid launch sheet when opening or restoring an app from the dock. Turn off to open immediately without delay", L"ドックからアプリを起動・復元するときに広がるフルイド起動効果を表示します。オフにすると遅延なくすぐ開きます", L"从程序坞打开或还原应用时显示流体展开动效。关闭后将无延迟直接打开窗口"},
     {L"알림 팝업 표시 시간", L"Notification popup duration", L"通知ポップアップの表示時間", L"通知弹窗显示时长"},
     {L"알림 팝업이 자동으로 사라지기까지 머무는 시간입니다. 마우스를 올리면 잠시 유지됩니다", L"How long notification popups stay before closing automatically. Hovering keeps them open briefly", L"通知ポップアップが自動で閉じるまでの時間です。カーソルを合わせると少し延長されます", L"通知弹窗自动消失前的停留时间，鼠标悬停时会短暂延长"},
+    {L"이전 크기로 복원", L"Restore down", L"元のサイズに戻す", L"向下还原"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

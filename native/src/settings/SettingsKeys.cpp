@@ -70,7 +70,7 @@ void SettingsWindow::PressKey(Key key) {
 
 // The page moves so that what the keyboard is on is whole; true when it moved.
 bool SettingsWindow::ScrollPage(float by) {
-    const float limit = std::max(0.f, pageExtent - (kBodyBottom - kBody)), next = std::clamp(pageScroll.value + by, 0.f, limit);
+    const float limit = std::max(0.f, pageExtent - (BodyBottom() - kBody)), next = std::clamp(pageScroll.value + by, 0.f, limit);
     if (std::abs(next - pageScroll.value) < 1) return false;
     pageScroll = Tween{};
     pageScroll.value = pageScroll.from = pageScroll.to = next;
@@ -79,7 +79,8 @@ bool SettingsWindow::ScrollPage(float by) {
 }
 
 void SettingsWindow::StepKeyed(int by) {
-    const auto onPage = [](const Spot* spot) { return spot->rect.left >= kPageLeft - 2 && spot->rect.top >= kBody - 2 && spot->rect.bottom <= kBodyBottom + 2; };
+    const float bodyBottom = BodyBottom();
+    const auto onPage = [bodyBottom](const Spot* spot) { return spot->rect.left >= kPageLeft - 2 && spot->rect.top >= kBody - 2 && spot->rect.bottom <= bodyBottom + 2; };
     auto stops = Stops();
     if (stops.empty()) return;
     const auto find = [&] { return std::find_if(stops.begin(), stops.end(), [this](const Spot* spot) { return spot->key == keyed; }); };
@@ -88,7 +89,7 @@ void SettingsWindow::StepKeyed(int by) {
     if (!view.combo && at != stops.end() && onPage(*at)) {
         const auto next = by > 0 ? std::next(at) : at == stops.begin() ? stops.end() : std::prev(at);
         // Not so far that the control it is on leaves the page: what comes after it would be passed over.
-        const float room = by > 0 ? (*at)->rect.top - kBody - 8 : kBodyBottom - (*at)->rect.bottom - 8;
+        const float room = by > 0 ? (*at)->rect.top - kBody - 8 : bodyBottom - (*at)->rect.bottom - 8;
         if ((next == stops.end() || !onPage(*next)) && ScrollPage(float(by) * std::clamp(room, 40.f, 220.f))) {
             stops = Stops();
             at = find();
@@ -121,7 +122,7 @@ void SettingsWindow::StepKeyed(int by) {
     stops = Stops();
     at = find();
     if (!view.combo && at != stops.end() && onPage(*at)) {
-        if ((*at)->rect.bottom > kBodyBottom - 3) ScrollPage(56);
+        if ((*at)->rect.bottom > bodyBottom - 3) ScrollPage(56);
         else if ((*at)->rect.top < kBody + 3) ScrollPage(-56);
         stops = Stops();
         at = find();

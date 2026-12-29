@@ -21,14 +21,15 @@ void SettingsWindow::PreparePlate() {
         return;
     plateDirty = false;
     bool fluid = style::Fluid();
+    const float w = windowWidth, h = windowHeight, corner = CornerRadius();
     surface.SetBackdropHidden(!fluid);
-    surface.DrawPlate([fluid](ID2D1DeviceContext* context) {
+    surface.DrawPlate([fluid, w, h, corner](ID2D1DeviceContext* context) {
         if (!fluid)
             return;
-        auto all = D2D1::RectF(0, 0, kWidth, kHeight);
-        Fill(context, all, 28, style::Day() ? Rgb(0xF3F1F0, .78f) : Rgb(0x181B27, .88f));
-        fluid_look::Field(context, all, all, 28, fluid_look::FieldAlpha(2));
-        fluid_look::Rim(context, D2D1::RectF(.7f, .7f, kWidth - .7f, kHeight - .7f), 28, 1.2f, .16f, .85f);
+        auto all = D2D1::RectF(0, 0, w, h);
+        Fill(context, all, corner, style::Day() ? Rgb(0xF3F1F0, .78f) : Rgb(0x181B27, .88f));
+        fluid_look::Field(context, all, all, corner, fluid_look::FieldAlpha(2));
+        fluid_look::Rim(context, D2D1::RectF(.7f, .7f, w - .7f, h - .7f), corner, 1.2f, .16f, .85f);
     });
 }
 

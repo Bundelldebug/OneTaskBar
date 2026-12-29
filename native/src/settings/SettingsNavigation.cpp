@@ -251,7 +251,7 @@ void SettingsWindow::DrawPaletteSearch(ID2D1DeviceContext*& context) {
     glyphs::Draw(context, "search", palette.muted, D2D1::Point2F(pill.left + 30, mid), 18);
     search.Draw(context, D2D1::RectF(77, mid - 10, query.empty() ? 310.f : 284.f, mid + 11), 15, palette.text,
                 L"설정 검색 (Ctrl+F)", palette.muted);
-    BlockPainter foot(context, palette, view, spots, D2D1::RectF(0, 0, kWidth, kHeight));
+    BlockPainter foot(context, palette, view, spots, D2D1::RectF(0, 0, windowWidth, windowHeight));
     Spot spot{pill, {&kSearchKey, 1}, nullptr};
     spot.field = &search;
     spot.name = loc::T(L"설정 검색 (Ctrl+F)");
@@ -267,8 +267,9 @@ void SettingsWindow::DrawPaletteSearch(ID2D1DeviceContext*& context) {
 }
 
 void SettingsWindow::Left(ID2D1DeviceContext* context) {
-    D2D1_RECT_F area = D2D1::RectF(kLeft, kListTop, kListRight + 2, kListBottom);
-    float right = listExtent > kListBottom - kListTop ? 319.f : 323.f;
+    const float listBottom = ListBottom();
+    D2D1_RECT_F area = D2D1::RectF(kLeft, kListTop, kListRight + 2, listBottom);
+    float right = listExtent > listBottom - kListTop ? 319.f : 323.f;
     context->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     BlockPainter painter(context, palette, view, spots, area);
     float y = kListTop - listScroll.value;
@@ -302,7 +303,7 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
     }
     listExtent = y + listScroll.value - kListTop;
     context->PopAxisAlignedClip();
-    Edges(context, D2D1::RectF(kLeft, kListTop, right, kListBottom), listScroll.value, listExtent);
+    Edges(context, D2D1::RectF(kLeft, kListTop, right, listBottom), listScroll.value, listExtent);
 
     DrawPaletteSearch(context);
 }
@@ -349,7 +350,7 @@ float SettingsWindow::Destinations(ID2D1DeviceContext* context, const Section& s
     const auto visible = [this](int item) { return SectionShown(item); };
     const auto count = std::count_if(section.destinations.begin(), section.destinations.end(), visible);
     if (!count) return y;
-    const auto area = D2D1::RectF(kPageLeft, kBody, right, kBodyBottom);
+    const auto area = D2D1::RectF(kPageLeft, kBody, right, BodyBottom());
     const auto box = D2D1::RectF(kPageLeft, y, right, y + float(count) * rowHeight + 12);
     const auto end = box.bottom + 16;
     if (box.bottom < area.top || box.top > area.bottom) return end;
@@ -369,7 +370,7 @@ float SettingsWindow::Destinations(ID2D1DeviceContext* context, const Section& s
 }
 
 float SettingsWindow::VersionPicker(ID2D1DeviceContext* context, float y, float right, std::vector<Spot>& into) {
-    const auto area = D2D1::RectF(kPageLeft, kBody, right, kBodyBottom);
+    const auto area = D2D1::RectF(kPageLeft, kBody, right, BodyBottom());
     BlockPainter painter(context, palette, view, into, area);
     int version = update::EffectiveUi(prefs.Int("UIVersion", 85));
     int chosen = VersionIndex(version);

@@ -50,6 +50,18 @@ public:
 private:
     static bool CheckMotion();
     void Place();
+    void LoadSavedSize();
+    void SaveWindowSize();
+    void ApplyWindowBounds(const RECT& bounds, bool isMaximized);
+    void ToggleMaximize();
+    int ResizeEdgeAt(float x, float y) const;
+    void UpdateResize();
+    float BodyBottom() const { return windowHeight - 20.f; }
+    float ListBottom() const { return windowHeight - 20.f; }
+    float ContentRight(bool hasScroll) const { return windowWidth - (hasScroll ? 37.f : 33.f); }
+    float CornerRadius() const { return maximized ? 0.f : 28.f; }
+    D2D1_RECT_F CloseRect() const { return D2D1::RectF(windowWidth - 65.f, 41.f, windowWidth - 29.f, 77.f); }
+    D2D1_RECT_F MaximizeRect() const { return D2D1::RectF(windowWidth - 109.f, 41.f, windowWidth - 73.f, 77.f); }
     void Render();
     void Left(ID2D1DeviceContext* context);
     void Right(ID2D1DeviceContext* context);
@@ -145,6 +157,13 @@ private:
     bool plateDirty = true;
     double opening = 1, closing = -1;
     float shownOpacity = -1, closeFrom = 1;
+    float windowWidth = 1000.f, windowHeight = 740.f;
+    bool maximized = false;
+    RECT restoreRect{};
+    float restoreWidth = 1000.f, restoreHeight = 740.f;
+    int resizeEdge = 0;
+    POINT resizeAnchor{};
+    RECT resizeStart{};
 
     static void CheckMotionSpeed(auto& fixture, bool& passed, auto& frames, auto& record, auto& window, bool& fluid,
         auto& capture);
