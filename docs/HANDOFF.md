@@ -1,7 +1,7 @@
 # Shared handoff
 
 ## 10.0.1 A1A2 stable, 2026-12-28
-Owner: put it on GitHub. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.1-A1A2 (unsigned), code a24023c, SHA256 701AD8477F0253509B2E38687B12964CDC9379942473608C7B06FEB12035ECA2, also installed here (`.qa-data/release-1001-a1a2/applied`). Only the tag was pushed, neither this branch nor `main`. No task pending, no loop.
+Owner: put it on GitHub. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.1-A1A2 (unsigned), code a24023c, SHA256 701AD8477F0253509B2E38687B12964CDC9379942473608C7B06FEB12035ECA2, also installed here (`.qa-data/release-1001-a1a2/applied`). The tag was pushed first; on 2026-12-29 the owner had `main` fast-forwarded to it (a07c246), so GitHub shows GPL 3.0 and the current README. This branch is not pushed. No task pending, no loop.
 - Added on request before publishing: in the headline island the first letter of a long title is whole while it rests; letters fade only at an end where the title goes on (`Island::FeatherWing`).
 - Checks, the failures on the way and measurements in [VALIDATION.md](../VALIDATION.md). When a check fails, look at its picture first: the owner's pointer or windows can be over it.
 
