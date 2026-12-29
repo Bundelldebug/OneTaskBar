@@ -5,9 +5,14 @@ on:
     branches: [main, codex/ui-9-5-beta]
   pull_request:
   workflow_dispatch:
+    inputs:
+      from_run:
+        description: Run the checks again on the programs of this earlier run instead of building
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 # Builds and packages the C++ app in native/ for x64 and ARM64. The checks that need a real desktop stay on a PC; the
 # ARM64 program, which an x64 PC cannot start, runs its windowless checks on an ARM64 machine.
@@ -23,6 +28,7 @@ env:
 
 jobs:
   build:
+    if: ${{ !inputs.from_run }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -112,6 +118,7 @@ jobs:
 
   arm64:
     needs: build
+    if: ${{ !cancelled() && needs.build.result != 'failure' }}
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
@@ -119,6 +126,8 @@ jobs:
         with:
           name: arm64-checks
           path: checks
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Rust tests on ARM64
         shell: pwsh
         run: |
@@ -145,6 +154,7 @@ jobs:
   # The same checks with windows on both, so that what a bare hosted machine fails can be told from what ARM64 fails.
   windows:
     needs: build
+    if: ${{ !cancelled() && needs.build.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -162,10 +172,22 @@ jobs:
         with:
           name: arm64-checks
           path: checks
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Checks with windows
         # The runner has no graphics card and a bare desktop, so a failure here is looked at, not fatal.
         shell: pwsh
         run: |
+          # A hosted Windows 11 can still stand at its first-start privacy page, which lies over every window.
+          Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'OOBE|WWAHost|CloudExperience' } | Format-Table Name, Id, MainWindowTitle | Out-String
+          Get-Process -Name 'WWAHost', 'UserOOBEBroker', 'CloudExperienceHost*', 'msoobe' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 5
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object Drawing.Bitmap $size.Width, $size.Height
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'windows') | Out-Null
+          $picture.Save((Join-Path $env:RUNNER_TEMP 'windows/desktop.png'))
           $exe = (Resolve-Path "./checks/${{ matrix.program }}").Path
           foreach ($mode in 'render-quality', 'icons', 'options', 'features', 'reference-ui', 'dock-edges', 'dock-row-motion', 'bar-widgets', 'widgets', 'live-cards', 'island-reference', 'notice', 'recent-apps', 'work-area') {
             $report = Join-Path $env:RUNNER_TEMP "windows/$mode"
