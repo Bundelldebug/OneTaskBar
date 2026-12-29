@@ -182,6 +182,9 @@ jobs:
           Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'OOBE|WWAHost|CloudExperience' } | Format-Table Name, Id, MainWindowTitle | Out-String
           Get-Process -Name 'WWAHost', 'UserOOBEBroker', 'CloudExperienceHost*', 'msoobe' -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 5
+          # Windows opens its Start menu once that page is gone; the host starts again, closed.
+          Get-Process -Name 'StartMenuExperienceHost', 'wsl' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 5
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
           $picture = New-Object Drawing.Bitmap $size.Width, $size.Height
