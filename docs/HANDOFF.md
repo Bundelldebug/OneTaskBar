@@ -1,5 +1,11 @@
 # Shared handoff
 
+## GitHub issues and an audit, 2026-12-29
+Owner gave the agent the management of the GitHub repository and asked to close the issues already solved; no source changes until they say so.
+- 34 of 38 open issues closed, each with a short note. #26 and #28 as "not planned": fixed in their time, but the top bar no longer takes a window's colour since GoogleBook became Dex.
+- Left open: #11 (Windows 10: the setup refuses anything below Windows 11), #15 (previews on a click are there; "새로 열기" still stands at the top of the menu, far from the pointer), #31 (widgets in English still show "+ 추가", "눌러서 ... 추가", "AI 사용량", "2026년"), #39 (uninstall changed in A1A2, never tried on a real installation).
+- The audit found an animation in the installed app that never settles (`[clock] animating for` in native.log, daily since 2026-12-24) and 8.6 to 21 % of one core with music, against 1.6 % recorded under other settings. Cause not known. Six check modes (`band`, `drop`, `hud`, `island`, `launch`, `chips`) can only fail by crashing, and `Test-All.ps1` leaves out `companion`, which fails one line. Nothing of this is fixed yet. Private data in `.qa-data/audit-1229`.
+
 ## 10.0.1 A1A3 stable: native Windows on Arm, 2026-12-29
 Owner: next version, native Windows on Arm support, nothing else; publish once the checks are through. https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.1-A1A3 (unsigned, x64 and ARM64 files in one release). Code a85d9f4, last source commit 55b2c5f (a check only). x64 SHA256 FF28C3B5A3DA0557E319D7A6DE137D9A1C72997B5DC8B5F86C63A66434B54E9F, also installed here (`.qa-data/a1a3/applied-ship`); ARM64 SHA256 D5C80615D45C5C9C95CCDD371472CD07B03EAC77673CFFEA2EDE4FD453965706. This branch is pushed, and the owner had `main` fast-forwarded to it, so GitHub's front page names ARM64. No task pending.
 - `Build-Native.ps1 -Architecture arm64` with llvm-mingw 20261215 in `F:/AI/otb-toolchain` and Rust's `aarch64-pc-windows-gnullvm`. `Build-Package.ps1 -Architecture arm64` makes `OneTaskBar-Setup-arm64.exe`, `OneTaskBar-Portable-arm64.zip` and `SHA256SUMS-arm64.txt`. The setup program itself is x64 and runs under emulation; what it installs is native.
