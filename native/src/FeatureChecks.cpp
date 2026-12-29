@@ -953,7 +953,10 @@ void FeatureChecks::Power(auto& check, auto& capture) {
         Pump(400);
         check(state->selected == 3 && page.samsungState.selected == 3 && !page.changingSamsung, "a Samsung mode is chosen on the page");
         page.Pressed(DetailPanel::kLimits + 4);
-        Pump(400);
+        // The page reads the power settings again on a worker, which a slow PC does not finish in a fixed time.
+        const ULONGLONG pressed = GetTickCount64();
+        while (page.samsungState.protection.limit != 90 && GetTickCount64() - pressed < 5000) Pump(50);
+        Log("features", "the charge limit arrived after " + std::to_string(GetTickCount64() - pressed) + " ms");
         check(page.samsungState.protection.limit == 90, "the charge limit is chosen on the page");
         page.Pressed(DetailPanel::kProtect);
         Pump(400);
