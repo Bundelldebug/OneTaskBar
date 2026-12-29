@@ -1,5 +1,14 @@
 # Validation
 
+## Native 10.0.1 A1A3 development, 2026-12-29
+
+Code a85d9f4 (built just before the commit), reports in `.qa-data/a1a3`. Rust 158 passed, 4 ignored on x64 (`rust.log`).
+- ARM64 7343FF0B: compiles and links, machine type ARM64, imports Windows' own DLLs only. **Not run**, there is no ARM64 machine here.
+- `llvm`: the same source for x64 with the ARM64 build's compiler and library (D909D7C5): 111 of 111 isolated checks passed. It shows what clang and libc++ change, not what the processor does.
+- `x64` (GCC, 2DE49213): 14 of 14 runs of ten areas. `final` (E81655DD, the installed one): 9 of 9 runs of six areas. Not run on it: the other areas, the three sessions, CPU and memory.
+- `update-old`: a build numbered 10.0.0 was offered the real A1A2 setup on the stable path but read nothing with betas on, a mistake of this change that `update-check` had passed. Repaired (`update-b`); the check now fails on it (`update-c`, exit 1).
+- `final-package-x64`, `final-package-arm64`: 16 files each, setup and zip agree, not signed. Both identity packages build (not registered). Defender was not run. No real install.
+
 ## Native 10.0.1 A1A2 development, 2026-12-28
 
 Release, code a24023c, SHA256 701AD8477F0253509B2E38687B12964CDC9379942473608C7B06FEB12035ECA2, reports in `.qa-data/release-1001-a1a2`:
