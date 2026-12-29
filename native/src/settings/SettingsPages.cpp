@@ -934,6 +934,10 @@ Section Panels(const Writer& w) {
     rows.push_back(link);
     rows.push_back(Heading(L"패널과 창 전환"));
     rows.push_back(Choice(w, L"빠른 설정", L"Wi-Fi·소리·배터리 버튼에서 열 화면", "NativeQuickSettings", false));
+    rows.push_back(Toggle(L"빠른 설정 높이 자동 맞춤", L"배치된 위젯 행 수에 맞춰 빠른 설정 창 높이를 자동으로 조절합니다",
+                          [w] { return w.prefs().Flag("QuickAutoHeight", w.prefs().Int("UIVersion", 85) == 95) ? 1 : 0; },
+                          [w](int value) { w.Set("QuickAutoHeight", value != 0); }));
+    rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) >= 90 && !w.prefs().Flag("NativeQuickSettings", false); };
     rows.push_back(Choice(w, L"데스크톱 전환", L"독 버튼과 Win+Tab에서 열 화면", "NativeTaskView", false));
     rows.push_back(Choice(w, L"숨겨진 트레이 아이콘", L"상태 영역의 화살표에서 열 화면", "NativeTrayOverflow", false));
     rows.push_back(Pref(w, L"8.5에서 주변 기기 연결 대신 Galaxy Buds 열기", L"Galaxy Buds 앱 설치가 필요합니다", "QuickGalaxyBuds", false));

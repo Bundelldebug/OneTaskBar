@@ -850,6 +850,8 @@ extern const Word kNative[] = {
     {L"지금 쓰는 창의 가장자리를 파란색으로 표시합니다. 빠른 설정에도 추가할 수 있습니다", L"Marks the edge of the window in use in blue. It can be added to quick settings", L"使用中のウィンドウの縁を青で表示します。クイック設定にも追加できます", L"以蓝色标出当前窗口的边缘。也可添加到快速设置"},
     {L"Alt를 누르고 끌어 창 옮기기", L"Move windows with Alt and drag", L"Alt を押しながらドラッグでウィンドウを移動", L"按住 Alt 拖动窗口"},
     {L"창의 아무 곳이나 끌어 옮기고, 오른쪽 버튼으로 끌면 크기를 바꿉니다. Alt와 마우스를 직접 쓰는 프로그램에서는 그 동작을 쓸 수 없게 됩니다", L"Drag any part of a window to move it, or drag with the right button to resize it. Programs that use Alt with the mouse themselves lose that action", L"ウィンドウのどこをドラッグしても移動でき、右ボタンでドラッグするとサイズを変えられます。Alt とマウスを使うプログラムでは、その操作が使えなくなります", L"拖动窗口任意位置即可移动，用右键拖动可调整大小。自身使用 Alt 加鼠标的程序将无法使用该操作"},
+    {L"빠른 설정 높이 자동 맞춤", L"Auto-fit Quick Settings height", L"クイック設定の高さを自動調整", L"自动调整快捷设置高度"},
+    {L"배치된 위젯 행 수에 맞춰 빠른 설정 창 높이를 자동으로 조절합니다", L"Automatically fit Quick Settings height to the placed widget rows", L"配置されたウィジェットの行数に合わせてクイック設定の高さを自動調整します", L"根据已放置的小组件行数自动调整快捷设置面板高度"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);
