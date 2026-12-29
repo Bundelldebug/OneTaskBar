@@ -37,6 +37,14 @@ constexpr float kRadius = 27;
 // The Fluid UI's popup is a rounder white pill.
 float Radius() { return style::Fluid() ? 38.f : kRadius; }
 constexpr UINT_PTR kExpiryTimer = 1;
+constexpr UINT kExpiryCheckMs = 200;
+
+ULONGLONG PopupLifetimeMs() {
+    Json settings;
+    if (!data::Load(L"settings.json", settings)) return 7000;
+    const int seconds = std::clamp(int(settings["NotificationPopupSeconds"].Number(7)), 2, 10);
+    return ULONGLONG(seconds) * 1000ULL;
+}
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
@@ -255,10 +263,11 @@ void NoticeBanners::Show(const NotificationFeed::Item& item,bool audible) {
     bool connect = IsGalaxyConnect(item);
     if(inlineHome && inlineHome(item))return;
     if (!connect && ((buds && buds(item)) || (island && island(item)))) return;
+    const ULONGLONG lifetime = PopupLifetimeMs();
     for (auto& banner : visible)
         if (!banner->closing && AppKey(banner->Entry()) == AppKey(item)) {
             banner->entries.insert(banner->entries.begin(), item);
-            banner->expires = GetTickCount64() + 7000;
+            banner->expires = GetTickCount64() + lifetime;
             return;
         }
     while (visible.size() >= 3) Close(visible.front().get(), false);
@@ -266,13 +275,13 @@ void NoticeBanners::Show(const NotificationFeed::Item& item,bool audible) {
     Banner* banner = made.get();
     banner->entries.push_back(item);
     banner->compact = connect;
-    banner->expires = GetTickCount64() + 7000;
+    banner->expires = GetTickCount64() + lifetime;
     banner->surface.OnMessage([this, banner](UINT message, WPARAM w, LPARAM l, LRESULT& result) -> bool {
         float s = banner->surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
         return PrepareBanner(banner, message, w, result, x, y);
     });
     visible.push_back(std::move(made));
-    SetTimer(banner->surface.Handle(), kExpiryTimer, 500, nullptr);
+    SetTimer(banner->surface.Handle(), kExpiryTimer, kExpiryCheckMs, nullptr);
     Log("notifications", "popup");
 }
 

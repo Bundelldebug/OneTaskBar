@@ -928,6 +928,9 @@ Section Panels(const Writer& w) {
     rows.push_back(Choice(w, L"알림센터", L"시계와 알림 버튼에서 열 화면", "NativeNotifications", false));
     rows.push_back(Pref(w, L"One Taskbar 알림 팝업", L"Windows 알림을 둥근 블러 카드로 표시합니다. 방해 금지와 앱별 배너 설정을 따릅니다",
                         "NotificationPopups", true));
+    rows.push_back(PrefSlider(w, L"알림 팝업 표시 시간", "notification", "NotificationPopupSeconds", 7, 2, 10, 1, L"초"));
+    rows.back().detail = L"알림 팝업이 자동으로 사라지기까지 머무는 시간입니다. 마우스를 올리면 잠시 유지됩니다";
+    rows.back().visible = [w] { return w.prefs().Flag("NotificationPopups", true); };
     rows.push_back(Pref(w, L"알림 표시 점", L"독의 시계 위에 받은 알림 수를 작은 점으로 표시합니다. 알림센터를 열면 사라집니다", "NotificationBadge", true));
     rows.push_back(Pref(w, L"사용자 알림음", L"새 알림 팝업에 선택한 소리를 재생합니다. Windows 알림음은 Windows 설정에서 끌 수 있습니다",
                         "NotificationSoundEnabled", false));
