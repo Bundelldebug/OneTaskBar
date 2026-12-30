@@ -175,6 +175,9 @@ protected:
     // The ring's frame stays round OrbTarget's element after the arrival, and goes over to the next one when FocusKey
     // changes (another output device, another app's volume).
     virtual bool KeepsFocus() const { return false; }
+    // The window when what is drawn in `box` shows as it is: nothing of the panel's own motion, focus frame or key
+    // names lies over it (MediaCard::Hooks::over).
+    Surface* Unveiled(const D2D1_RECT_F& box);
     virtual int FocusKey() const { return 0; }
     // The content is a new one (another list in the same panel): the ring makes it again, starting at `from`.
     void Recreate(D2D1_POINT_2F from);

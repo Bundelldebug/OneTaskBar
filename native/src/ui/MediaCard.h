@@ -33,6 +33,10 @@ public:
     struct Hooks {
         std::function<void(int id, const D2D1_RECT_F& rect, const std::function<void()>& body)> press;
         std::function<void(int id, const D2D1_RECT_F& rect)> spot;
+        // The window, while the card stands in it at full strength with nothing drawn over it, cut or fading: what never
+        // rests in the card (the wave, a running title) is then a picture of its own that moves with the display's
+        // frames, and the window is drawn again only for what else changes.
+        Surface* over = nullptr;
     };
 
     MediaCard(Ids ids, UINT_PTR timer) : ids(ids), timer(timer) {}
@@ -46,6 +50,7 @@ public:
     // The host hides: the timer goes, and the next Update starts it afresh.
     void Stop(HWND window);
     // The timer: steps the wave; true when the host should draw again.
+    bool Lifted() const { return lifted; }
     bool Tick(HWND window, bool shown, const MediaSession::State& media);
     // A fresh opening: the wave starts flat, and in the Fluid UI the card arrives `delay` seconds from now.
     void Reset(double delay = 0);
@@ -55,6 +60,7 @@ public:
     // --panel-probe: the C# media9 check's sample track.
     static MediaSession::State Sample();
     static bool CheckArtwork();
+    static void CheckPictures(auto& record);
     // The keys: true for those the playing app allows; Run carries out shuffle / previous / play / next.
     bool Enabled(int id, const MediaSession::State& media) const;
     // ArtworkButton works with a playing app known and its cover shown.
@@ -95,6 +101,13 @@ private:
     void PrepareArtwork(ID2D1DeviceContext* context, const MediaSession::State& media);
     void ClearArtwork();
     void DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, double value, bool enabled);
+    void DrawMoving(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, double value, bool enabled);
+    // How often the timer comes: not at all, at the pace a card has that is drawn with its window, or each frame.
+    enum class Pace { Still, Slow, Quick, Frames };
+    void Run(Pace next);
+    bool StepPictures(const MediaSession::State& media);  // false: no picture could be made
+    void Rejoin();
+    std::wstring Elapsed(const MediaSession::State& media, double value) const;
 
     Ids ids;
     UINT_PTR timer;
@@ -115,13 +128,23 @@ private:
     D2D1_COLOR_F oldTone{};
     void DrawArtworkSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, ID2D1Bitmap* bitmap, D2D1_COLOR_F tone);
     void DrawRippleSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, float opacity);
-    bool waveRunning = false, seeking = false;
+    Pace pace = Pace::Still;
+    bool seeking = false;
+    // The wave and the titles as pictures over `carrier`, where the last drawing left room for them.
+    Sprite wavePicture;
+    Surface* carrier = nullptr;
+    Surface::Spot stageSpot, pictureSpot;
+    D2D1_RECT_F pictureBar{};
+    std::shared_ptr<std::function<void()>> gone;
+    bool lifted = false, seekable = false;
+    int rested = 0;  // slow steps since the card last stood elsewhere
+    std::wstring drawnTime;
     double waveStrength = 0, waveFrom = 0, waveTarget = 0, waveAt = 0;
     double waveStart = 0;
     ULONGLONG seekUntil = 0;
     D2D1_RECT_F seekRect{};
     double seekShown = 0;
-    float posterEdge = 0;
+    float posterEdge = 0, pictureScale = 0;
     bool posterSurface = true;
     // The long titles that scroll; they share the wave's timer.
     Marquee titleLine, artistLine;

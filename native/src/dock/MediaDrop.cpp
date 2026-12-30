@@ -62,6 +62,7 @@ void MediaDrop::Content(ID2D1DeviceContext* context) {
     MediaCard::Hooks hooks{[this, context](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {
                               LauncherPanel::Press(context, id, rect, body);
                           }, [this](int id, const D2D1_RECT_F& rect) { Spot(id, rect); }};
+    hooks.over = Unveiled(D2D1::RectF(0, 0, width, height));
     player.Draw(context, D2D1::RectF(0, 0, width, height), radius, state, device, surface.Scale(), hooks);
 }
 

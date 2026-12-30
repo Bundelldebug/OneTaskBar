@@ -441,6 +441,7 @@ void NoticePanel::DrawNoticeTone(ID2D1DeviceContext*& context, D2D1_RECT_F& box)
     MediaCard::Hooks hooks;
     hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) { Press(context, id, rect, body); };
     hooks.spot = [&](int id, const D2D1_RECT_F& rect) { Spot(id, rect); };
+    if (viewer.Whole(box)) hooks.over = Unveiled(box);
     player.Draw(context, box, 28, media, audio ? audio->DeviceName() : L"", surface.Scale(), hooks);
     }, false);
 }

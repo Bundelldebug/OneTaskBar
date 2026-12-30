@@ -287,6 +287,7 @@ void TopBar::DrawHomeFrame(const float& scale, ID2D1DeviceContext*& context, aut
             context->SetTransform(D2D1::Matrix3x2F::Scale(sc,sc)*D2D1::Matrix3x2F::Translation(box.left,box.top)*old);
             referencePlayer.SetPoster(poster);
             referencePlayer.SetRippleOrigin({-1,-1});
+            if(opacity>=1 && enabled && !referenceHome.moving && referenceScroll==0) hooks.over=glance.get();
             referencePlayer.Draw(context,{0,0,width/sc,(box.bottom-box.top)/sc},now_player::radius,track,companionOutput,scale*sc,hooks);
             context->SetTransform(old);context->PopLayer();
         });

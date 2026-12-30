@@ -677,6 +677,7 @@ void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect)
         MediaCard::Hooks hooks;
         hooks.press = [&](int id, const D2D1_RECT_F& box, const std::function<void()>& body) { Press(context, id, box, body); };
         hooks.spot = [&](int id, const D2D1_RECT_F& box) { Spot(id, box); };
+        if (!editing && drag.key.empty() && viewer.Whole(rect)) hooks.over = Unveiled(rect);
         player.Draw(context, rect, std::min(32.f, std::min(w, h) / 2), media, audio ? audio->DeviceName() : L"", surface.Scale(), hooks);
         return;
     }

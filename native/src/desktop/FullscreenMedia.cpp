@@ -302,6 +302,7 @@ void FullscreenMedia::DrawZoomLayer(float& openProgress, ID2D1DeviceContext*& co
     };
     hooks.spot = spot;
     player.SetPoster(poster ? kPlayerCover : 0, false);
+    if (openProgress >= 1 && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&since)) hooks.over = surface.get();
     player.Draw(context, D2D1::RectF(0, 0, kPlayerWidth, tall), kPlayerRound, media, device, surface->Scale() * zoom, hooks);
     context->SetTransform(before);
     context->PopLayer();

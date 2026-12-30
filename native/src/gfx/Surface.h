@@ -2,7 +2,9 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
@@ -102,8 +104,20 @@ public:
     bool Visible() const { return shown; }
     int PixelWidth() const { return pixelWidth; }
     int PixelHeight() const { return pixelHeight; }
-    // Where a Sprite hangs its pictures.
+    // Where a Sprite hangs its pictures: over everything, or in the drawn layer, whose motion, opacity and clip it shares.
     Com<wc::C::IContainerVisual> Root() const { return root; }
+    Com<wc::C::IContainerVisual> Content() const { return content.visual.As<wc::C::IContainerVisual>(); }
+    // How the drawing under way has moved its context from the window's DIPs. False when it is not this window's own
+    // picture that `context` draws on, or when it is turned or stretched.
+    struct Spot {
+        float scale = 1, x = 0, y = 0;
+        bool operator==(const Spot&) const = default;
+        D2D1_RECT_F Of(const D2D1_RECT_F& box) const { return {box.left * scale + x, box.top * scale + y, box.right * scale + x, box.bottom * scale + y}; }
+    };
+    bool Where(ID2D1DeviceContext* context, Spot& spot) const;
+    // For something shown over the drawn layer that belongs to what is drawn: each whole drawing has to claim it again,
+    // or `*gone` runs as that drawing ends. It is forgotten with its owner.
+    void Claim(const std::shared_ptr<std::function<void()>>& gone);
     static void Failed(const char* step, HRESULT hr);
     static inline unsigned drawings = 0;  // of any window's picture, whole or in part (checks)
 
@@ -120,6 +134,10 @@ private:
     void ApplyInputRegion();
     void ApplyGlassClip(ID2D1Geometry* pixels);
     void Paint(Layer& layer, const DrawFn& draw, const RECT* part = nullptr);
+    ID2D1DeviceContext* painting = nullptr;
+    D2D1_MATRIX_3X2_F paintBase{};
+    struct Claimed { std::weak_ptr<std::function<void()>> gone; bool again; };
+    std::vector<Claimed> claims;
 
     HWND window = nullptr;
     float scale = 1.f, zoom = 1.f;

@@ -293,6 +293,14 @@ void LauncherPanel::Replace() {
     Render();
 }
 
+Surface* LauncherPanel::Unveiled(const D2D1_RECT_F& box) {
+    if (closing || inert || Arrived() < 100 || rise >= 0 || (reference && referencePhase.Moving()) || access::Asked()) return nullptr;
+    if (ringActive || focusMove >= 0) return nullptr;
+    const bool framed = KeepsFocus() && focusBox.right > focusBox.left && focusBox.left < box.right && focusBox.right > box.left &&
+                        focusBox.top < box.bottom && focusBox.bottom > box.top;
+    return framed ? nullptr : &surface;
+}
+
 void LauncherPanel::RenderSoon() {
     FrameClock::Instance().Soon(&drawSoon, [this] {
         if (surface.Visible()) Render();

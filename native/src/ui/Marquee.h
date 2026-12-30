@@ -7,6 +7,7 @@
 #include <string>
 #include "core/Com.h"
 #include "gfx/Sprite.h"
+#include "gfx/Surface.h"
 
 namespace otb {
 
@@ -24,7 +25,9 @@ public:
     float After() const { return after; }
     // The scrolling title of the last drawing as a picture that is only moved; it stands over the content of `host` from
     // then on and drawings leave it out. False when it does not scroll now.
-    bool Step(Surface& host);
+    bool Step(Surface& host) { return Step(host, {}, false); }
+    // The same for a title drawn at `spot` of the window, moving `within` the window's drawn layer.
+    bool Step(Surface& host, const Surface::Spot& spot, bool within);
     bool Lifted() const { return picture.Shown(); }
     void Lower() { picture.Show(false); }
     // The title is no longer shown: the next drawing starts from the beginning.
@@ -56,6 +59,7 @@ private:
     D2D1_RECT_F place{}, pictureBox{};
     D2D1_COLOR_F ink{}, pictureInk{};
     float pictureScale = 0;
+    Surface::Spot pictureSpot;
     // Where a title this much too wide stands now; sets `moving`.
     double Along(double distance);
     unsigned layouts = 0, brushes = 0;

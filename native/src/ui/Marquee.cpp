@@ -27,7 +27,7 @@ double Marquee::Along(double distance) {
                        : phase < 2.4 + travel ? distance : std::max(0.0, distance - (phase - 2.4 - travel) * 25);
 }
 
-bool Marquee::Step(Surface& host) {
+bool Marquee::Step(Surface& host, const Surface::Spot& spot, bool within) {
     const double distance = natural - room;
     if (!layout || distance <= .5) {
         Lower();
@@ -38,20 +38,26 @@ bool Marquee::Step(Surface& host) {
         Lower();
         return false;
     }
-    const float scale = host.Scale();
-    const LONG left = LONG(std::floor(place.left * scale)), top = LONG(std::floor(place.top * scale));
-    const RECT box{left, top, LONG(std::ceil(place.right * scale)), LONG(std::ceil(place.bottom * scale))};
-    if (!pictured || !picture.Made() || pictureScale != scale || std::memcmp(&pictureBox, &place, sizeof(place)) || std::memcmp(&pictureInk, &ink, sizeof(ink))) {
+    const float scale = host.Scale() * spot.scale;  // the title's own DIPs to pixels
+    const auto on = spot.Of(place);
+    const LONG left = LONG(std::floor(on.left * host.Scale())), top = LONG(std::floor(on.top * host.Scale()));
+    const RECT box{left, top, LONG(std::ceil(on.right * host.Scale())), LONG(std::ceil(on.bottom * host.Scale()))};
+    if (!pictured || !picture.Made() || pictureScale != scale || !(pictureSpot == spot) || std::memcmp(&pictureBox, &place, sizeof(place)) || std::memcmp(&pictureInk, &ink, sizeof(ink))) {
         const int width = int(std::ceil((natural + 3) * scale)) + 2, high = int(box.bottom - box.top);
-        if (width > 8192 || !picture.Make(host, width, high)) return false;
+        if (width > 8192 || !picture.Make(host, width, high, 1, within)) return false;
         picture.Draw(0, {0, 0, width, high}, [&](ID2D1DeviceContext* context) {
             Com<ID2D1SolidColorBrush> words;
             context->CreateSolidColorBrush(ink, words.Put());
-            if (words) context->DrawTextLayout(D2D1::Point2F(place.left - left / scale, place.top - top / scale), layout.Get(), words.Get());
+            D2D1_MATRIX_3X2_F base{};
+            context->GetTransform(&base);
+            context->SetTransform(D2D1::Matrix3x2F::Scale(spot.scale, spot.scale) * base);
+            if (words) context->DrawTextLayout(D2D1::Point2F((on.left - left / host.Scale()) / spot.scale, (on.top - top / host.Scale()) / spot.scale), layout.Get(), words.Get());
+            context->SetTransform(base);
         });
         picture.Window(box);
         pictured = true;
         pictureScale = scale;
+        pictureSpot = spot;
         pictureBox = place;
         pictureInk = ink;
     }

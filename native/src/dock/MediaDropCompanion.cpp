@@ -21,6 +21,7 @@ void MediaDrop::CompanionContent(ID2D1DeviceContext* c) {
         [&](int id,const D2D1_RECT_F& r,const std::function<void()>& paint){LauncherPanel::Press(c,id,r,paint);},
         [&](int id,const D2D1_RECT_F& r){Spot(id,r);}
     };
+    hooks.over=Unveiled({0,0,width,height-34});
     player.Draw(c,{0,0,width,height-34},24,state,device,surface.Scale(),hooks);
     const D2D1_RECT_F theater{12,height-33,width-12,height-1};
     LauncherPanel::Press(c,kTheater,theater,[&]{

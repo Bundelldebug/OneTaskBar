@@ -52,6 +52,7 @@ void StartMenu::DrawPlayback(ID2D1DeviceContext* context, const D2D1_RECT_F& car
         Press(context, id, area, paint);
     };
     hooks.spot = [&](int id, const D2D1_RECT_F& area) { Spot(id, area); };
+    hooks.over = Unveiled(card);
     player.Draw(context, card, sideRadius, track, audio ? audio->DeviceName() : L"", surface.Scale(), hooks, true);
     ClipSpots(first, D2D1::RectF(0, 0, width, height));
 }

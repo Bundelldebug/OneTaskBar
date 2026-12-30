@@ -33,7 +33,7 @@ void Sprite::Close() {
     shown = false;
 }
 
-bool Sprite::Make(Surface& host, int wide, int high, int pictures) {
+bool Sprite::Make(Surface& host, int wide, int high, int pictures, bool within) {
     if (parent && wide == width && high == height && pictures == count && scale == host.Scale()) return true;
     Close();
     if (wide <= 0 || high <= 0 || pictures < 1 || pictures > kMost) return false;
@@ -54,7 +54,7 @@ bool Sprite::Make(Surface& host, int wide, int high, int pictures) {
         if (auto children = Children(frame.Get())) children->InsertAtTop(AsVisual(visuals[i]).Get());
     }
     AsVisual(frame)->put_IsVisible(false);
-    parent = host.Root();
+    parent = within ? host.Content() : host.Root();
     if (auto children = Children(parent.Get())) children->InsertAtTop(AsVisual(frame).Get());
     width = wide;
     height = high;

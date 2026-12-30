@@ -1005,6 +1005,7 @@ void NowBar::ApplyShapeClip(const float& swapEase, const float& compactBlur, con
         hooks.spot = [&](int id, const D2D1_RECT_F& rect) {
             if (expanded) spots.push_back(Spot{rect, id});
         };
+        if (expanded && !moving && playerFade >= 1 && playerBlur <= 0) hooks.over = surface.get();
         player.SetRippleOrigin(D2D1::Point2F(-1, -1));  // the card's wave from its left middle
         blur_in::Draw(context, card, playerBlur, [&](ID2D1DeviceContext* context) { player.Draw(context, card, kRadius, media, device, scale, hooks); });
         context->PopLayer();

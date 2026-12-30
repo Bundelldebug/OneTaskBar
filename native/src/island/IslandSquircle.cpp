@@ -2,6 +2,7 @@
 // or the activity's tile and its words at the right, slivers beside it for the activities before and after, a split
 // into two blobs when it changes, and a card that drops below, turns to the cover's dark glass and fills in.
 #include "island/Island.h"
+#include "gfx/FrameClock.h"
 #include "ui/MediaCard.h"
 #include "ui/LiveActivityView.h"
 
@@ -344,6 +345,8 @@ void Island::SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     };
     const float height = CardHeight(Source::Media);
     headlinePlayer.SetPoster(height > 178 ? height - 178 : 0);
+    // Its words are in and the shape has come to rest.
+    if (!FrameClock::Instance().Running(this) && !DeckMotion()) hooks.over = &surface;
     headlinePlayer.Draw(context, box, 22, media, audio ? audio->DeviceName() : L"", surface.Scale(), hooks);
 }
 

@@ -409,7 +409,12 @@ void Surface::Paint(Layer& layer, const DrawFn& draw, const RECT* part) {
     // The surface may be part of an atlas, hence the offset; the drawing itself works in DIPs.
     context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
     context->Clear(D2D1::ColorF(0, 0, 0, 0));
+    if (&layer == &content) {
+        painting = context.Get();
+        context->GetTransform(&paintBase);
+    }
     draw(context.Get());
+    painting = nullptr;
     if (part) context->PopAxisAlignedClip();
     // A drawing error loses the whole picture: say so.
     hr = drawing->EndDraw();
@@ -421,7 +426,33 @@ void Surface::Failed(const char* step, HRESULT hr) {
     if (recovery::DeviceGone(hr) || Graphics::Instance().Lost()) recovery::DeviceLost(hr);
 }
 
-void Surface::Draw(const DrawFn& draw) { Paint(content, draw); }
+void Surface::Draw(const DrawFn& draw) {
+    for (auto& claim : claims) claim.again = false;
+    Paint(content, draw);
+    std::vector<std::shared_ptr<std::function<void()>>> left;
+    for (const auto& claim : claims)
+        if (auto gone = claim.gone.lock(); gone && !claim.again) left.push_back(std::move(gone));
+    std::erase_if(claims, [](const Claimed& claim) { return !claim.again || claim.gone.expired(); });
+    for (const auto& gone : left) (*gone)();
+}
+
+void Surface::Claim(const std::shared_ptr<std::function<void()>>& gone) {
+    for (auto& claim : claims)
+        if (claim.gone.lock() == gone) {
+            claim.again = true;
+            return;
+        }
+    claims.push_back({gone, true});
+}
+
+bool Surface::Where(ID2D1DeviceContext* context, Spot& spot) const {
+    if (!painting || context != painting) return false;
+    D2D1_MATRIX_3X2_F now{};
+    context->GetTransform(&now);
+    if (now._12 != 0 || now._21 != 0 || now._11 != now._22 || now._11 <= 0) return false;
+    spot = {now._11 / paintBase._11, (now._31 - paintBase._31) / paintBase._11, (now._32 - paintBase._32) / paintBase._22};
+    return true;
+}
 
 void Surface::DrawPart(const D2D1_RECT_F& part, const DrawFn& draw) {
     const RECT pixels{std::max(0L, LONG(std::floor(part.left * scale))), std::max(0L, LONG(std::floor(part.top * scale))),

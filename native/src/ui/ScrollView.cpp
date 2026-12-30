@@ -20,7 +20,7 @@ void ScrollView::Begin(ID2D1DeviceContext* context, const D2D1_RECT_F& area, flo
     bool above = range > 1 && offset > 1, below = range > 1 && range - offset > 1;
     layered = false;
     if ((above || below) && height > 0) {
-        float feather = std::min(.10f, 18.f / std::max(1.f, height));
+        float feather = Feather() / height;
         D2D1_GRADIENT_STOP stops[4] = {{0, D2D1::ColorF(0, 0, 0, above ? 0.f : 1.f)},
                                        {feather, D2D1::ColorF(0, 0, 0, 1)},
                                        {1 - feather, D2D1::ColorF(0, 0, 0, 1)},
@@ -37,6 +37,13 @@ void ScrollView::Begin(ID2D1DeviceContext* context, const D2D1_RECT_F& area, flo
         }
     }
     if (!layered) context->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_ALIASED);
+}
+
+float ScrollView::Feather() const { return std::min(.10f * (view.bottom - view.top), 18.f); }
+
+bool ScrollView::Whole(const D2D1_RECT_F& box) const {
+    const float edge = range > 1 ? Feather() : 0;
+    return box.top >= view.top + (offset > 1 ? edge : 0) && box.bottom <= view.bottom - (range - offset > 1 ? edge : 0);
 }
 
 void ScrollView::End(ID2D1DeviceContext* context) {

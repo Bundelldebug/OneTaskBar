@@ -1,6 +1,8 @@
 #include "ui/MediaCard.h"
 #include "shell/SamsungSelect.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
+#include "gfx/Surface.h"
 #include "ui/TouchInput.h"
 #include "dock/Dock.h"
 #include "ui/Style.h"
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 #include "shell/Icons.h"
@@ -97,9 +100,60 @@ void MediaCard::Reset(double delay) {
     scrolls = false;
 }
 
-// The pace this card has always had (ms), while it arrives and while its wave runs. Every step draws the whole panel it
-// is in, 8 to 12 ms of work in Start: at the display's own rate the panel would miss frames of its other motion.
+// The pace (ms) of a card that is drawn with its window, while it arrives and while its wave runs: every step draws the
+// whole panel, 8 to 12 ms of work in Start, and at the display's own rate the panel would miss frames of its other motion.
+// A card at rest has pictures of its own instead (Hooks::over).
 static constexpr UINT kArriveMs = 16, kWaveMs = 33;
+constexpr int kRestedSteps = 2;  // slow steps in one place before the pictures are made
+
+void MediaCard::Run(Pace next) {
+    if (next == pace || !host) return;
+    if (pace == Pace::Frames) frame_timer::Stop(host, timer);
+    if (next == Pace::Frames || next == Pace::Still) KillTimer(host, timer);
+    if (next == Pace::Frames) frame_timer::Start(host, timer);
+    if (next == Pace::Slow || next == Pace::Quick) SetTimer(host, timer, next == Pace::Quick ? kArriveMs : kWaveMs, nullptr);
+    if (pace == Pace::Still && !waveStart) waveStart = FrameClock::Milliseconds();
+    pace = next;
+}
+
+void MediaCard::Rejoin() {
+    rested = 0;
+    if (!lifted) return;
+    lifted = false;
+    wavePicture.Show(false);
+    titleLine.Lower();
+    artistLine.Lower();
+    if (pace == Pace::Frames) Run(Pace::Slow);
+}
+
+std::wstring MediaCard::Elapsed(const MediaSession::State& media, double value) const {
+    return media.duration > 0 ? Clock(value * media.duration) : L"실시간";
+}
+
+bool MediaCard::StepPictures(const MediaSession::State& media) {
+    constexpr float kRound = 4;  // DIP the dot's glow reaches past the bar
+    const auto area = stageSpot.Of(D2D1::RectF(seekRect.left - kRound, seekRect.top - kRound, seekRect.right + kRound, seekRect.bottom + kRound));
+    const float scale = carrier->Scale();
+    const RECT box{LONG(std::floor(area.left * scale)), LONG(std::floor(area.top * scale)), LONG(std::ceil(area.right * scale)), LONG(std::ceil(area.bottom * scale))};
+    const int width = box.right - box.left, high = box.bottom - box.top;
+    if (!wavePicture.Make(*carrier, width, high, 1, true)) return false;
+    wavePicture.Draw(0, {0, 0, width, high}, [&](ID2D1DeviceContext* context) {
+        D2D1_MATRIX_3X2_F base{};
+        context->GetTransform(&base);
+        context->SetTransform(D2D1::Matrix3x2F::Scale(stageSpot.scale, stageSpot.scale) *
+                              D2D1::Matrix3x2F::Translation(stageSpot.x - box.left / scale, stageSpot.y - box.top / scale) * base);
+        DrawMoving(context, seekRect, SeekValue(media), seekable);
+        context->SetTransform(base);
+    });
+    if (!lifted || pictureScale != scale) wavePicture.Window(box);
+    pictureScale = scale;
+    wavePicture.Show(true);
+    if (titleLine.Moving()) titleLine.Step(*carrier, stageSpot, true);
+    if (artistLine.Moving()) artistLine.Step(*carrier, stageSpot, true);
+    pictureBar = seekRect;
+    pictureSpot = stageSpot;
+    return true;
+}
 void MediaCard::Update(HWND window, bool shown, const MediaSession::State& media) {
     double now = FrameClock::Milliseconds() / 1000.0;
     bool playing = shown && media.active && media.playing && media.duration > 0;
@@ -117,19 +171,17 @@ void MediaCard::Update(HWND window, bool shown, const MediaSession::State& media
         fast = false;
     }
     bool needed = playing || waveStrength > .001 || scrolls || fast;
-    if (needed && !waveRunning) {
-        if (!waveStart) waveStart = FrameClock::Milliseconds();
-        SetTimer(window, timer, kWaveMs, nullptr);
-        waveRunning = true;
-    } else if (!needed && waveRunning) {
-        KillTimer(window, timer);
-        waveRunning = false;
-    }
+    if (needed && pace == Pace::Still) Run(Pace::Slow);
+    else if (!needed) Run(Pace::Still);
 }
 
 void MediaCard::Stop(HWND window) {
-    KillTimer(window, timer);
-    waveRunning = fast = scrolls = seeking = false;
+    host = window;
+    Run(Pace::Still);
+    Rejoin();
+    wavePicture.Close();
+    carrier = nullptr;
+    fast = scrolls = seeking = false;
     waveStrength = waveFrom = waveTarget = 0;
     titleLine.Rest();
     artistLine.Rest();
@@ -142,7 +194,26 @@ bool MediaCard::Tick(HWND window, bool shown, const MediaSession::State& media) 
     Update(window, shown, media);
     double t = std::min(1.0, (FrameClock::Milliseconds() / 1000.0 - waveAt) / .26);
     waveStrength = waveFrom + (waveTarget - waveFrom) * t * t * (3 - 2 * t);
-    return shown && media.active;
+    if (!shown || !media.active) return false;
+    if (pace == Pace::Still) {
+        // It rests from now on: drawn with the window again.
+        Rejoin();
+        return true;
+    }
+    if (!carrier) return true;
+    if (!lifted) {
+        if (++rested < kRestedSteps || !StepPictures(media)) return true;
+        lifted = true;
+        Run(Pace::Frames);
+        return true;
+    }
+    const bool titles = titleLine.Lifted(), artists = artistLine.Lifted();
+    if (!StepPictures(media)) {
+        Rejoin();
+        return true;
+    }
+    scrolls = titleLine.Moving() || artistLine.Moving();
+    return titles != titleLine.Lifted() || artists != artistLine.Lifted() || drawnTime != Elapsed(media, SeekValue(media));
 }
 
 namespace {
@@ -283,11 +354,21 @@ void MediaCard::DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, do
     constexpr float kInset = 12;
     float width = bar.right - bar.left, height = bar.bottom - bar.top;
     float y = bar.top + std::max(6.f, height - 7), span = std::max(0.f, width - 2 * kInset);
-    float length = span * float(std::clamp(value, 0.0, 1.0)), x = bar.left + kInset + length;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(Argb(0x60, 0x8E, 0x96, 0x95), brush.Put());
     context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left + kInset, y - 1.6f, bar.left + kInset + span, y + 1.6f), 1.6f, 1.6f), brush.Get());
+    if (!lifted) DrawMoving(context, bar, value, enabled);
+}
+
+// What goes on moving in the bar: the wave, the elapsed part and the dot.
+void MediaCard::DrawMoving(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, double value, bool enabled) {
+    constexpr float kInset = 12;
+    const float y = bar.top + std::max(6.f, bar.bottom - bar.top - 7), span = std::max(0.f, bar.right - bar.left - 2 * kInset);
+    const float length = span * float(std::clamp(value, 0.0, 1.0)), x = bar.left + kInset + length;
+    Com<ID2D1SolidColorBrush> brush;
     D2D1_COLOR_F accent = progressColor;
+    context->CreateSolidColorBrush(accent, brush.Put());
+    if (!brush) return;
     if (waveStrength > .001 && length > 0) {
         ++wavesDrawn;
         double phase = (FrameClock::Milliseconds() - waveStart) / 1000.0 * 2.7;
@@ -351,16 +432,10 @@ void MediaCard::DrawCoverSymbol(ID2D1DeviceContext*& context, auto& media, D2D1_
 void MediaCard::PrepareWave(bool& arriving) {
     if (host && arriving != fast) {
         fast = arriving;
-        if (!waveStart) waveStart = FrameClock::Milliseconds();
-        SetTimer(host, timer, arriving ? kArriveMs : kWaveMs, nullptr);
-        waveRunning = true;
+        Run(arriving ? Pace::Quick : Pace::Slow);
     }
     scrolls = titleLine.Moving() || artistLine.Moving();
-    if (scrolls && host && !waveRunning) {
-        if (!waveStart) waveStart = FrameClock::Milliseconds();
-        SetTimer(host, timer, kWaveMs, nullptr);
-        waveRunning = true;
-    }
+    if (scrolls && pace == Pace::Still) Run(Pace::Slow);
 }
 
 void MediaCard::DrawTimelineLeg(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, double& since, auto& stage, float& centerY,
@@ -633,11 +708,17 @@ void MediaCard::DrawOutputAndTimeline(PlayerFrame& frame, PlayerRows& rows, cons
     }
     if (!rows.poster && ids.fold) foldKey = D2D1::RectF(rows.right - 28, rows.lineTop, rows.right, rows.lineTop + 28);
     MeasureTimeline(frame, rows, foldKey);
-    bool seekable = frame.media.canSeek && frame.media.duration > 0;
+    seekable = frame.media.canSeek && frame.media.duration > 0;
+    if (std::memcmp(&pictureBar, &seekRect, sizeof(seekRect)) || !(pictureSpot == stageSpot)) {
+        // It stands elsewhere: drawn with the window until it has come to rest.
+        Rejoin();
+        pictureBar = seekRect;
+        pictureSpot = stageSpot;
+    }
     if (seekable) frame.hooks.spot(ids.seek, seekRect);
     double value = SeekValue(frame.media);
     revealed(seekRect, ringed ? .24 : .26, [&] { DrawWave(frame.context, seekRect, value, seekable); });
-    std::wstring elapsed = frame.media.duration > 0 ? Clock(value * frame.media.duration) : L"실시간";
+    std::wstring elapsed = drawnTime = Elapsed(frame.media, value);
     std::wstring total = frame.media.duration > 0 ? Clock(frame.media.duration) : L"";
     float timesTop = rows.timeTop + rows.timeHeight - rows.labelHeight;
     DrawTimeLabels(frame.context, stage, frame.ink, rows.left, rows.width, rows.right, born, elapsed, total, timesTop);
@@ -744,6 +825,11 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         if (arriving) fluid_look::Reveal(context, area, stage(from, .45), body);
         else body();
     };
+    carrier = hooks.over;
+    if (!carrier || arriving || Rippling() || pace == Pace::Still || !carrier->Where(context, stageSpot)) carrier = nullptr;
+    if (!carrier) Rejoin();
+    if (!gone) gone = std::make_shared<std::function<void()>>([this] { Rejoin(); carrier = nullptr; });
+    if (carrier) carrier->Claim(gone);
     (void)dpiScale;  // The live context includes host DPI and every enclosing transform.
     PlayerFrame frame{context, rect, media, hooks, height, corner, since, arriving, ControlWhite(), column && height >= 400};
     PaintPlayerRows(frame, deviceName, stage, revealed);

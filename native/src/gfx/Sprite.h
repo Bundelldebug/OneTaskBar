@@ -18,8 +18,9 @@ public:
     Sprite(const Sprite&) = delete;
     Sprite& operator=(const Sprite&) = delete;
 
-    // `pictures` pictures of this size, over the content of `host`; false when they cannot be made. Unchanged: kept.
-    bool Make(Surface& host, int width, int height, int pictures = 1);
+    // `pictures` pictures of this size, over the content of `host` or `within` it (moving and fading with it); false when
+    // they cannot be made. Unchanged: kept.
+    bool Make(Surface& host, int width, int height, int pictures = 1, bool within = false);
     bool Made() const { return bool(parent); }
     // Draws into `part` of one of them; the context works in the window's DIPs with (0, 0) at that picture's corner.
     void Draw(int picture, const RECT& part, const std::function<void(ID2D1DeviceContext*)>& draw);
