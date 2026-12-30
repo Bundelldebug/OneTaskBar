@@ -204,6 +204,46 @@ fn box_blur_v(src: &[u32], dst: &mut [u32], w: usize, h: usize, radius: usize) {
     }
 }
 
+/// Two rounds of the box blur over the whole picture.
+fn soften(src: &[u32], w: usize, h: usize, radius: usize) -> Vec<u32> {
+    let mut b1 = vec![0u32; w * h];
+    let mut b2 = vec![0u32; w * h];
+    box_blur_h(src, &mut b1, w, h, radius);
+    box_blur_v(&b1, &mut b2, w, h, radius);
+    box_blur_h(&b2, &mut b1, w, h, radius);
+    box_blur_v(&b1, &mut b2, w, h, radius);
+    b2
+}
+
+/// The same outside `hole` (left, top, right, bottom), which is left empty: four strips around it, each blurred with
+/// the pixels that reach into it (two rounds of `radius`), so what is kept is the same to the bit.
+fn soften_around(src: &[u32], w: usize, h: usize, radius: usize, hole: (usize, usize, usize, usize)) -> Vec<u32> {
+    let (left, top, right, bottom) = hole;
+    let reach = radius * 2;
+    if left + reach * 2 >= right || top + reach * 2 >= bottom || right > w || bottom > h {
+        return soften(src, w, h, radius);
+    }
+    let mut out = vec![0u32; w * h];
+    for (x0, y0, x1, y1) in [(0, 0, w, top), (0, bottom, w, h), (0, top, left, bottom), (right, top, w, bottom)] {
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
+        let (fx, fy) = (x0.saturating_sub(reach), y0.saturating_sub(reach));
+        let (tx, ty) = ((x1 + reach).min(w), (y1 + reach).min(h));
+        let wide = tx - fx;
+        let mut strip = Vec::with_capacity(wide * (ty - fy));
+        for y in fy..ty {
+            strip.extend_from_slice(&src[y * w + fx..y * w + tx]);
+        }
+        let soft = soften(&strip, wide, ty - fy, radius);
+        for y in y0..y1 {
+            let from = (y - fy) * wide + (x0 - fx);
+            out[y * w + x0..y * w + x1].copy_from_slice(&soft[from..from + x1 - x0]);
+        }
+    }
+    out
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn otb_refraction_render(
     screen: *const u32,
@@ -229,14 +269,23 @@ pub unsafe extern "C" fn otb_refraction_render(
     let hu = h as usize;
     let soft = soft_radius.max(1) as usize;
     let src = slice::from_raw_parts(screen, awu * ahu);
-    let mut b1 = vec![0u32; awu * ahu];
-    let mut b2 = vec![0u32; awu * ahu];
-    box_blur_h(src, &mut b1, awu, ahu, soft);
-    box_blur_v(&b1, &mut b2, awu, ahu, soft);
-    box_blur_h(&b2, &mut b1, awu, ahu, soft);
-    box_blur_v(&b1, &mut b2, awu, ahu, soft);
-
+    // A rim leaves the middle of the panel out, and its pixels look outwards from where they are: only the blur of the
+    // band is read. The pixel beside is read too, and one more is rounding.
+    let band = (K_EDGE * scale as f64).ceil() as i32 + 2;
+    let hole = (off_x + band, off_y + band, off_x + w - band, off_y + h - band);
+    let b2 = if rim != 0 && hole.0 >= 0 && hole.1 >= 0 && hole.2 > hole.0 && hole.3 > hole.1 {
+        soften_around(src, awu, ahu, soft, (hole.0 as usize, hole.1 as usize, hole.2 as usize, hole.3 as usize))
+    } else {
+        soften(src, awu, ahu, soft)
+    };
     let out = slice::from_raw_parts_mut(out_pbgra, wu * hu * 4);
+    bend(&b2, aw, ah, off_x, off_y, w, h, radius, scale, dark, rim, out);
+}
+
+/// The softened screen seen through the glass of a panel.
+#[allow(clippy::too_many_arguments)]
+fn bend(b2: &[u32], aw: i32, ah: i32, off_x: i32, off_y: i32, w: i32, h: i32, radius: f32, scale: f32, dark: i32, rim: i32, out: &mut [u8]) {
+    let (awu, ahu, wu) = (aw as usize, ah as usize, w as usize);
     out.fill(0);
 
     let s = scale as f64;
@@ -1246,4 +1295,45 @@ pub unsafe extern "C" fn otb_wallpaper_average_rgb(
     *out_g = (g / n) as u8;
     *out_b = (b / n) as u8;
     1
+}
+
+#[cfg(test)]
+mod refraction_tests {
+    use super::*;
+
+    #[test]
+    fn a_rim_blurs_only_its_band_and_looks_the_same() {
+        let mut seed = 0x1234_5678u32;
+        for (w, h, scale, corner) in [(420, 640, 1.0f32, 34.0f32), (700, 180, 1.25, 28.0), (380, 900, 2.0, 60.0), (61, 300, 1.0, 20.0), (57, 58, 1.0, 5.0), (300, 300, 1.5, 150.0)] {
+            // The screen may end beside the panel: nothing, or less than the margin, is around it.
+            for (left, top, right, bottom) in [(31, 31, 31, 31), (0, 0, 31, 31), (62, 5, 0, 62)] {
+                let (aw, ah) = (w + left + right, h + top + bottom);
+                let screen: Vec<u32> = (0..aw * ah).map(|_| { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); seed >> 8 }).collect();
+                let soft = (2.0 * scale).round().max(1.0) as usize;
+                let mut expected = vec![0u8; (w * h * 4) as usize];
+                let mut got = expected.clone();
+                bend(&soften(&screen, aw as usize, ah as usize, soft), aw, ah, left, top, w, h, corner, scale, 1, 1, &mut expected);
+                unsafe { otb_refraction_render(screen.as_ptr(), aw, ah, left, top, w, h, corner, scale, 1, 1, soft as i32, got.as_mut_ptr()) };
+                assert!(expected.iter().any(|&v| v != 0));
+                assert!(expected == got, "{w}x{h} at {scale}, {left} {top} {right} {bottom}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "timing"]
+    fn rim_time() {
+        let (w, h) = (700, 900);
+        let (aw, ah) = (w + 62, h + 62);
+        let screen: Vec<u32> = (0..(aw * ah) as u32).map(|i| i.wrapping_mul(2654435761) >> 8).collect();
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            for _ in 0..20 { std::hint::black_box(soften(&screen, aw as usize, ah as usize, 2)); }
+            let whole = t.elapsed() / 20;
+            let t = std::time::Instant::now();
+            for _ in 0..20 { unsafe { otb_refraction_render(screen.as_ptr(), aw, ah, 31, 31, w, h, 34.0, 1.0, 1, 1, 2, out.as_mut_ptr()) }; }
+            println!("whole blur alone {whole:?}, rim with its blur {:?}", t.elapsed() / 20);
+        }
+    }
 }

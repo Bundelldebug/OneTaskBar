@@ -34,13 +34,15 @@
 **`Measure-Work.ps1`과 `Test-All.ps1`의 기본값은 가장 불리한 조건이 아닙니다.** `-Music` 없이 재면 쉬는 상태이고, 둘 다 UI 95와 닫힌 패널로 잽니다. 그 값만으로 최적화나 배포를 판단하지 않습니다.
 
 ```powershell
+# 가장 불리한 조건: 바꾸기 전과 후를 번갈아 세 번(약 30분). 앱을 잠시 바꿔 끼웠다가 되돌립니다.
+pwsh -File native/tools/Measure-Worst.ps1 -Programs <옛 파일 폴더>,<새 파일 폴더> -Report .qa-data/<새 폴더>
 # 부하: 가장 무거운 UI, 패널을 모두 쓴 뒤, 위젯과 음악
 ./native/tools/Test-NativeSession.ps1 -Mode Runtime -Scenario Used -UIVersion 100 -DesktopProfile Desktop -WidgetProfile Primary -MediaProfile Reference -Seconds 60 -Executable native/out/OneTaskBarNative.exe -Report .qa-data/<새 폴더>
 # 움직임: 늦은 프레임, 가장 긴 프레임, 잃은 시간
 ./native/tools/Measure-Motions.ps1 -UIVersion 100 -Report .qa-data/<새 폴더>
 ```
 
-- 이 명령도 메인 지침의 불리한 조건을 다 만들지는 못합니다. 빠진 조건은 따로 만들어 재거나 "못 잼"으로 적습니다.
+- `Measure-Worst.ps1`도 메인 지침의 불리한 조건을 다 만들지는 못합니다. 빠진 조건은 끝에 `not measured`로 나옵니다. "못 잼"으로 옮겨 적습니다. `answer`는 누른 뒤 첫 시계 신호까지라서, 움직임이 없는 장면(`quick-edit`, `popup-second`, `rest-*`)에서는 반응 시간이 아니라 다음 1초 신호까지의 시간입니다. 그때는 `motion-scenes.json`의 `callMs`를 봅니다.
 - `Test-NativeSession.ps1`에 주는 파일 이름은 `OneTaskBarNative.exe`여야 합니다. 비교할 파일은 이름을 바꾸지 말고 폴더로 나눕니다.
 - 프로세서는 사이클로 센 `cyclesOneCorePercent`로 비교합니다. `cpuOneCorePercent`는 약 16 ms 단위라 짧은 측정에서 크게 흔들립니다.
 - `[loop]`, `[work]`, `[stall]`, `[clock]` 줄로 시간이 어디에 쓰였는지 찾은 뒤에 고칩니다.
@@ -51,6 +53,9 @@
 - 파일마다 LF와 CRLF가 다릅니다. 그대로 유지하고, 스크립트로 고쳤으면 실제로 바뀌었는지 봅니다. heredoc과 `perl -e`는 역슬래시를 반으로 줄이곤 합니다.
 - `FrameClock::Tick`은 단계 목록을 복사하므로 `mutable` 람다의 상태가 사라집니다. 상태는 멤버에 두고, 애니메이션마다 열쇠를 하나씩 씁니다.
 - 끝나지 않는 움직임은 `SetTimer` 대신 `frame_timer`(`gfx/FrameTimer.h`)로 화면 주사율에 맞추고, 시각은 `FrameClock::Milliseconds()`에서 읽습니다. `GetTickCount64`는 약 16 ms씩 뛰어 초당 64번만 움직입니다. 매번 큰 패널 전체를 그리는 것은 예외입니다(`ui/MediaCard.cpp`).
+- 색은 `gfx/Colours.h`에 이름을 붙여 한 번만 적습니다(`native/tools/Test-Colours.ps1`이 확인). 그러데이션의 색 표는 `CreateGradientStopCollection` 대신 `gradient::Stops`(`gfx/GradientStops.h`)로 받습니다. 매번 만들면 패널 그리기의 3분의 1 이상을 씁니다.
+- 화면을 한 번 읽을 때마다 크기와 상관없이 약 6 ms를 기다립니다. 여러 곳을 볼 때는 한 번에 읽고, 움직이는 동안에는 `dock_look::RunSample`로 화면 스레드 밖에서 읽습니다.
+- 끝나야 하는 움직임이 20초 넘게 돌면 `native.log`의 `[clock] animating for` 줄에 시작한 함수 이름이 나옵니다. 창을 숨길 때 그 창의 움직임을 모두 멈춥니다.
 - 바뀌지 않은 갱신은 메모리를 새로 잡거나 애니메이션을 다시 시작하지 않습니다. 타이머, 배경, 이미지 캐시는 주인이 사라질 때 놓습니다.
 - 앞으로 건너뛰는 픽셀 반복은 소수 경계에서도 반드시 나아가야 합니다.
 - 자체 어두운 배경이 있는 면(Now Bar, 커버 색 카드)은 모든 모드에서 밝은 글자를 씁니다. `material::Text()`는 플루이드 밝은 모드에서 어두워집니다.
