@@ -106,6 +106,8 @@ public:
     int PixelHeight() const { return pixelHeight; }
     // Where a Sprite hangs its pictures: over everything, or in the drawn layer, whose motion, opacity and clip it shares.
     Com<wc::C::IContainerVisual> Root() const { return root; }
+    // Where a MovingPicture hangs, over all of that; made when first asked for. It does not follow the window's own motion.
+    Com<IDCompositionVisual2> Over();
     Com<wc::C::IContainerVisual> Content() const { return content.visual.As<wc::C::IContainerVisual>(); }
     // How the drawing under way has moved its context from the window's DIPs. False when it is not this window's own
     // picture that `context` draws on, or when it is turned or stretched.
@@ -160,6 +162,8 @@ private:
     void ApplyRootOpacity();
     bool sceneInput = true;
     Com<wc::C::ICompositionTarget> target;
+    Com<IDCompositionTarget> overTarget;
+    Com<IDCompositionVisual2> over;
     Com<wc::C::IContainerVisual> stage, root, inkViewport;
     float anchorX = 0, anchorY = 0;
     void HoldAnchor();

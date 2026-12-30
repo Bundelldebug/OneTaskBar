@@ -10,13 +10,14 @@
 #include <string>
 #include <vector>
 
-#include "gfx/Sprite.h"
+#include "gfx/RunningLight.h"
 #include "activity/Activities.h"
 #include "custom/Rubber.h"
 #include "ui/Marquee.h"
 
 namespace otb {
 namespace activity { struct NotificationChecks; }
+float LightAt(float track, double milliseconds);
 
 class Surface;
 
@@ -145,7 +146,8 @@ private:
     // What moves for minutes on chips at rest, the light along an answering assistant's chip and a turning record, is a
     // picture over them that is only moved (Lifted). While chips come, go, open or are dragged they draw it themselves.
     struct Lift {
-        Sprite picture;
+        RunningLight light;
+        MovingPicture picture;  // the record
         bool disc = false;
     };
     std::map<std::wstring, std::unique_ptr<Lift>> lifts;
@@ -338,6 +340,7 @@ private:
         auto& press);
     static LPARAM CheckClockBox(auto& view, int& id, bool& up);
     static void CheckClockRelease(auto& check, auto& pump);
+    static void CheckLight(auto& check, auto& pump);
     static void CheckHoldRelease(auto& check, auto& pump, ActivityChips& view, auto& press, const int& opened);
     std::optional<bool> HandleChipPress(UINT& message, LPARAM& lParam, LRESULT& result, float& scale, float& x, auto& hit);
     std::optional<bool> HandleChipMove(UINT& message, WPARAM& wParam, LPARAM& lParam, float& scale);

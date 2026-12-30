@@ -11,7 +11,9 @@ param(
     [ValidateSet('Full','Stress','Folders','Fresh','Used')][string]$Scenario = 'Full',
     [ValidateRange(5,60)][int]$Seconds = 30,
     # Everything the app can show at once (Worst-Data.ps1), with live activities and many notifications.
-    [switch]$Crowd
+    [switch]$Crowd,
+    # An assistant that answers the whole time: sample activities, of which the third is the assistant.
+    [switch]$Answering
 )
 $ErrorActionPreference = 'Stop'
 if (($Mode -eq 'Runtime') -ne ($Scenario -in @('Fresh','Used'))) { throw 'Runtime requires Fresh or Used; other checks require Full, Stress or Folders' }
@@ -68,6 +70,7 @@ if ($WidgetProfile -eq 'Primary') {
     $settings.DesktopWidgets = $true
     $settings.NativeWidgetDisplays = @()
 }
+if ($Answering) { $settings.NowBarDummy = 3 }
 $settings.WeatherAutoLocation = $false
 $settings.WeatherPlace = $null
 $settings.EmergencyExit = $false

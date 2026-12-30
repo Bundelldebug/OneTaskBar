@@ -50,6 +50,14 @@ struct ICompositor5 : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE Slot15() = 0;
     virtual HRESULT STDMETHODCALLTYPE CreatePathGeometry(IUnknown** result) = 0;
     virtual HRESULT STDMETHODCALLTYPE CreatePathGeometryWithPath(IUnknown* path, IUnknown** result) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Slot18() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Slot19() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Slot20() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Slot21() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Slot22() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Slot23() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Slot24() = 0;
+    virtual HRESULT STDMETHODCALLTYPE RequestCommitAsync(IUnknown** action) = 0;
 };
 // {7A38B2BD-CEC8-4EEB-830F-D8D07AEDEBC3}
 struct ICompositor6 : IInspectable {
@@ -83,6 +91,8 @@ public:
     C::ICompositor* Get() const { return compositor.Get(); }
     C::ICompositionGraphicsDevice* Device() const { return device.Get(); }
     // Gives back what the compositor keeps for drawing surfaces that are no longer being drawn.
+    // Hands what was drawn and moved so far to the desktop compositor without waiting for the message loop.
+    void CommitNow();
     void Trim();
     // A brush that blurs whatever is behind the window (the system host backdrop), or null where unsupported.
     // It only blurs when used directly on a visual: inside a mask brush it shows the backdrop unblurred.

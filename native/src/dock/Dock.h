@@ -12,7 +12,7 @@
 #include "dock/DexLayout.h"
 #include "dock/PinnedTrayView.h"
 #include "dock/WindowPreview.h"
-#include "gfx/Sprite.h"
+#include "gfx/MovingPicture.h"
 #include "gfx/Surface.h"
 #include "launcher/FluidUnfold.h"
 #include "shell/AppGroups.h"
@@ -545,7 +545,7 @@ private:
     bool loadingTimer = false;
     // The running part of the bar under a busy app: a picture that is only moved, one for each such app.
     struct Runner {
-        Sprite picture;
+        MovingPicture picture;
         D2D1_RECT_F at{};
     };
     std::map<std::wstring, std::unique_ptr<Runner>> runners;

@@ -115,6 +115,15 @@ void Compositor::Create() {
     Check(interop->CreateGraphicsDevice(Graphics::Instance().D2D(), device.Put()), "CreateGraphicsDevice");
 }
 
+void Compositor::CommitNow() {
+    if (!compositor) return;
+    Com<ICompositor5> fifth;
+    Com<IUnknown> action;
+    HRESULT hr = compositor->QueryInterface(IID_Compositor5, fifth.PutVoid());
+    if (SUCCEEDED(hr)) hr = fifth->RequestCommitAsync(action.Put());
+    if (FAILED(hr)) Log("composition", "RequestCommitAsync hr=" + std::to_string(long(hr)));
+}
+
 void Compositor::Trim() {
     graphics3::ICompositionGraphicsDevice3* three = nullptr;
     if (device && SUCCEEDED(device->QueryInterface(graphics3::kDevice3, reinterpret_cast<void**>(&three))) && three) {
