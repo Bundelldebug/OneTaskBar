@@ -1,5 +1,17 @@
 # Validation
 
+## Native 10.0.1 A1A4 development, the light on an answering assistant's chip, 2026-12-30
+
+Code 1502261, installed 9C1AEB73, before 03BA3870. Reports in `.qa-data/rest-1230`. Judged by the rules the owner relaxed the same day: daily use, and what a person can perceive.
+- UI 95, the owner's settings on a copy, 20 s, in turn, before / after, % of one core by cycles (`live2`). One assistant's chip with its light (a real answer going on): 2.04, 2.04, 2.07 / 1.30, 1.34, 1.35. Three sample activities as well (the assistant folded to a round, no light): 3.80, 9.36, 9.93 / 3.60, 3.49, 3.56. With music, the bar's reference style and used panels: 5.14, 10.65, 5.03 / 5.11, 5.01, 4.95. **The values of 9 to 11 are not a saving:** one came with a new build too (`live1`, 10.81); cause not known.
+- The compositor (DWM, 12 s of each run), same order: 9.73, 9.76, 9.72 / 9.09, 9.03, 8.99; 0.65, 0.88, 0.93 / 0.65, 0.66, 0.68; 10.03, 9.45, 9.79 / 9.90, 9.07, 9.17. Private memory 175 to 177 MiB with one chip, both.
+- 181 pictures a second before and after wherever a light or a wave is seen; none where nothing moves (181 before).
+- **The first try cost more** (`live1`, D947C7B5): 2.09, 2.07, 2.05 / 2.81, 2.79, 2.79 with one chip. The pictures of the light's ends were drawn anew in 514 of 913 frames, 71 us a commit; drawn once as a strip, 5.5 us.
+- What changed on the screen: when the window takes the light over or gives it away, one frame may show both or neither, in 5 to 8 of 120 handovers, never two frames in a row (`re3`; a sprite none). The ends stand in steps of 1/16 pixel. Against Direct2D's own drawing in 252 places the light is off by 83.8 a place, at most 51 of 255; the sprite before by 154.4, at most 51.
+- New checks fail on code broken on purpose: the handover sent at once (6 wrong frames in a row), a picture that does not fade with its window (140 and 127 for 82 and 0), frames asked for by a round. The fade check could not fail as first written and was changed.
+- `full2` (9C1AEB73): 111 of 111 and the three sessions; with music 2.39 %, 194 MiB private.
+- Not measured: late and longest frames of the light, rest without any chip, battery, several monitors, high scale.
+
 ## Native 10.0.1 A1A4 development, processor and memory at rest, 2026-12-30
 
 Code 2608f7e, installed 5B9DBD95, before 03BA3870, tried and taken back CB779EB8 (8dd2a6e). Reports in `.qa-data/rest-1230`.
