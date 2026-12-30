@@ -2,6 +2,7 @@
 // window entries of its menu and the status readings. What they do is written in Rust (core/RustFeatures.h); here the
 // dock's items and pointer are handed over and the result is drawn.
 #include "dock/Dock.h"
+#include "gfx/Colours.h"
 
 #include <objbase.h>
 #include <shellapi.h>
@@ -386,7 +387,7 @@ void Dock::DrawMeter(ID2D1DeviceContext* context, const std::wstring& key, D2D1_
         label(L"↑" + text.substr(std::min(line + 1, text.size())), size, 20, 0, tall, ink);
         return;
     }
-    if (high) ink = D2D1::ColorF(style::DockDark() ? 0xFF6B63 : 0xD93025);
+    if (high) ink = D2D1::ColorF(style::DockDark() ? colour::kHighLoadDark : colour::kHighLoad);
     D2D1_COLOR_F faint = ink;
     faint.a *= .72f;
     label(key == L"cpu" ? L"CPU" : L"RAM", tight ? 7.5f : 8.5f, 16, tight ? -11 : -14, -2, faint);

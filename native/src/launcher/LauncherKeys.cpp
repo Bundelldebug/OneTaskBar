@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "launcher/LauncherPanel.h"
+#include "gfx/Colours.h"
 #include "ui/Access.h"
 #include "ui/Loc.h"
 #include "ui/Material.h"
@@ -108,10 +109,10 @@ void LauncherPanel::DrawKeyed(ID2D1DeviceContext* context) {
     const float round = std::min(14.f, std::min(box.right - box.left, box.bottom - box.top) / 2);
     Com<ID2D1SolidColorBrush> line;
     // A dark line under the light one keeps it visible on any face.
-    context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, .45f), line.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, .45f), line.Put());
     if (!line) return;
     context->DrawRoundedRectangle(D2D1::RoundedRect(box, round, round), line.Get(), 3.5f);
-    line->SetColor(D2D1::ColorF(0x6FB1FF));
+    line->SetColor(D2D1::ColorF(colour::kKeyFocus));
     context->DrawRoundedRectangle(D2D1::RoundedRect(box, round, round), line.Get(), 2);
 }
 

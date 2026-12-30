@@ -1,4 +1,5 @@
 #include "ui/MediaCard.h"
+#include "gfx/Colours.h"
 #include "shell/SamsungSelect.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FrameTimer.h"
@@ -31,8 +32,7 @@ using draw::TextWidth;
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
-D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
+D2D1_COLOR_F ControlWhite() { return D2D1::ColorF(colour::kControlWhite); }
 
 std::wstring Clock(double seconds) {
     // NowBar.Clock: m:ss, h:mm:ss from an hour.
@@ -355,7 +355,7 @@ void MediaCard::DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, do
     float width = bar.right - bar.left, height = bar.bottom - bar.top;
     float y = bar.top + std::max(6.f, height - 7), span = std::max(0.f, width - 2 * kInset);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(Argb(0x60, 0x8E, 0x96, 0x95), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWaveTrack, 0x60 / 255.f), brush.Put());
     context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left + kInset, y - 1.6f, bar.left + kInset + span, y + 1.6f), 1.6f, 1.6f), brush.Get());
     if (!lifted) DrawMoving(context, bar, value, enabled);
 }
@@ -373,7 +373,7 @@ void MediaCard::DrawMoving(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, 
         ++wavesDrawn;
         double phase = (FrameClock::Milliseconds() - waveStart) / 1000.0 * 2.7;
         D2D1_COLOR_F light = D2D1::ColorF((accent.r + 1) / 2, (accent.g + 1) / 2, (accent.b + 1) / 2, 112 / 255.f);
-        D2D1_COLOR_F layers[] = {light, Argb(144, 255, 255, 255), WithAlpha(accent, 144 / 255.f)};
+        D2D1_COLOR_F layers[] = {light, D2D1::ColorF(colour::kWhite, 144 / 255.f), WithAlpha(accent, 144 / 255.f)};
         for (int layer = 0; layer < 3; ++layer) {
             auto shape = WaveShape(bar.left + kInset, length, y, std::max(0.f, y - bar.top - 3) * (1 - layer * .14) * waveStrength, phase, layer);
             brush->SetColor(layers[layer]);
@@ -401,7 +401,7 @@ void MediaCard::DrawCoverSymbol(ID2D1DeviceContext*& context, auto& media, D2D1_
     Com<ID2D1RoundedRectangleGeometry> clip;
     Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(cover, 20, 20), clip.Put());
     context->PushLayer(D2D1::LayerParameters1(cover, clip.Get()), nullptr);
-    D2D1_GRADIENT_STOP shadeStops[] = {{0.f, Argb(0, 0, 0, 0)}, {1.f, Argb(225, 0, 0, 0)}};
+    D2D1_GRADIENT_STOP shadeStops[] = {{0.f, D2D1::ColorF(colour::kBlack, 0 / 255.f)}, {1.f, D2D1::ColorF(colour::kBlack, 225 / 255.f)}};
     Com<ID2D1GradientStopCollection> shadeCollection;
     Com<ID2D1LinearGradientBrush> shade;
     context->CreateGradientStopCollection(shadeStops, 2, shadeCollection.Put());
@@ -596,12 +596,12 @@ void MediaCard::SetRowPositions(const D2D1_RECT_F& rect, PlayerRows& rows) {
 void MediaCard::DrawTransportFace(ID2D1DeviceContext*& context, float& centerY, auto& face, float& centerX, float& size, bool& selected,
     bool& round, D2D1_RECT_F& box, float& alpha) {
     if (round) {
-        face->SetColor(Argb(0x24, 255, 255, 255));
+        face->SetColor(D2D1::ColorF(colour::kWhite, 0x24 / 255.f));
         face->SetOpacity(alpha);
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(centerX, centerY), size / 2, size / 2), face.Get());
         if (style::Fluid()) fluid_look::Rim(context, box, size / 2, 1, centerX * .004f, .6f * alpha);
     } else if (selected) {
-        face->SetColor(Argb(0x54, 255, 255, 255));
+        face->SetColor(D2D1::ColorF(colour::kWhite, 0x54 / 255.f));
         face->SetOpacity(alpha);
         context->FillRoundedRectangle(D2D1::RoundedRect(box, 13, 13), face.Get());
     }
@@ -654,7 +654,7 @@ void MediaCard::DrawPlaybackActions(PlayerFrame& frame, PlayerRows& rows, auto& 
     float shuffle = std::max(18.f, std::min(26.f, (rows.width - (small * 2 + big + gap * 2)) / 2));
     float mid = (rows.left + rows.right) / 2;
     Com<ID2D1SolidColorBrush> face;
-    frame.context->CreateSolidColorBrush(Argb(0x24, 255, 255, 255), face.Put());
+    frame.context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, 0x24 / 255.f), face.Put());
     auto key = [&](int id, const char* glyph, float cx, float size, float glyphSize, bool allowed, bool selected, bool round) {
         D2D1_RECT_F box = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
         frame.hooks.press(id, box, [&] {
@@ -919,7 +919,7 @@ void MediaCard::DrawRippleShape(ID2D1DeviceContext*& context, const D2D1_RECT_F&
     // The wave's edge: a soft light in Fluid, a faint line otherwise; it fades as it reaches the farthest corner.
     Com<ID2D1SolidColorBrush> edge;
     bool fluid = style::FluidMotion();
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (fluid ? .55f : .18f) * (1 - k)), edge.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, (fluid ? .55f : .18f) * (1 - k)), edge.Put());
     if (edge) {
         if (fluid)
             for (int i = 3; i >= 1; --i) {

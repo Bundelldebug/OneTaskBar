@@ -1,4 +1,5 @@
 #include "ui/FluidArrival.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 
@@ -108,7 +109,7 @@ void FluidArrival::Glass(Surface& surface, const D2D1_RECT_F& box, float radius,
         if (!outline) return;
         fluid_look::Field(context, sheet.box, outline.Get(), fluid_look::FieldAlpha(legibility));
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .75f : .1f), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, style::Day() ? .75f : .1f), line.Put());
         if (line) context->DrawGeometry(outline.Get(), line.Get(), .8f);
         // Sweeping iridescent contour shimmer + surface sheen as the membrane settles.
         float rim = Smooth(.14, .32, at) * (1 - Smooth(.34, kTotal, at));
@@ -143,7 +144,7 @@ void FluidArrival::Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
         const D2D1_RECT_F shape = Shape(box);
         float round = std::min({radius, (shape.right - shape.left) / 2, (shape.bottom - shape.top) / 2});
         float scale = (shape.right - shape.left) / std::max(1.f, box.right - box.left);
-        context->Clear(D2D1::ColorF(0, 0.f));
+        context->Clear(D2D1::ColorF(colour::kBlack, 0.f));
         Com<ID2D1RoundedRectangleGeometry> clip;
         Com<ID2D1Factory> factory;
         context->GetFactory(factory.Put());
@@ -159,7 +160,7 @@ void FluidArrival::Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
     }
     fluid_look::Sheet sheet = Outline(box, radius);
     float head = Head();
-    context->Clear(D2D1::ColorF(0, 0.f));
+    context->Clear(D2D1::ColorF(colour::kBlack, 0.f));
     if (head > 0) {
         DrawArrivalSheet(context, body, sheet, head);
     }

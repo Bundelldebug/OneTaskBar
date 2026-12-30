@@ -1,4 +1,5 @@
 #include "dock/FullscreenBand.h"
+#include "gfx/Colours.h"
 
 #include <shellscalingapi.h>
 
@@ -62,7 +63,7 @@ void FullscreenBand::Show(HWND over, float height, bool keep) {
     float scale = curtain->Scale();
     curtain->Draw([&](ID2D1DeviceContext* context) {
         Com<ID2D1SolidColorBrush> black;
-        context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), black.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack), black.Put());
         context->FillRectangle(D2D1::RectF(0, 0, width / scale, tall / scale), black.Get());
     });
     bool fresh = !active;

@@ -1,4 +1,5 @@
 #include "launcher/FluidUnfold.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -178,7 +179,7 @@ void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F
         fluid_look::Field(context, shape, geometry, fluid_look::FieldAlpha(legibility));
         Com<ID2D1SolidColorBrush> line;
         float lined = std::max(Smooth(.04, .12, at), Smooth(.2, .4, at));
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .75f : .1f) * lined), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, (style::Day() ? .75f : .1f) * lined), line.Put());
         if (line) context->DrawGeometry(geometry, line.Get(), .8f);
         // Liquid rim wave and subtle surface sheen during expansion settle.
         float settleRim = Smooth(.22, .38, at) * (1 - Smooth(.40, kTotal, at));
@@ -202,10 +203,10 @@ void FluidUnfold::DrawPlainSearchBar(ID2D1DeviceContext* context, double at, flo
         float bh = std::max(4.f, bar.bottom - bar.top);
         float br = std::min(22.f, bh * .5f);
         Com<ID2D1SolidColorBrush> brush;
-        D2D1_COLOR_F fillCol = style::Day() ? D2D1::ColorF(1, 1, 1, .72f * alpha) : D2D1::ColorF(1, 1, 1, .09f * alpha);
+        D2D1_COLOR_F fillCol = style::Day() ? D2D1::ColorF(colour::kWhite, .72f * alpha) : D2D1::ColorF(colour::kWhite, .09f * alpha);
         if (SUCCEEDED(context->CreateSolidColorBrush(fillCol, brush.Put()))) {
             context->FillRoundedRectangle(D2D1::RoundedRect(bar, br, br), brush.Get());
-            D2D1_COLOR_F rimCol = D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1.f, .65f * alpha);
+            D2D1_COLOR_F rimCol = D2D1::ColorF(colour::kFieldFocus, .65f * alpha);
             brush->SetColor(rimCol);
             context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(bar, .5f, .5f), std::max(1.f, br - .5f), std::max(1.f, br - .5f)), brush.Get(), 1.1f);
         }

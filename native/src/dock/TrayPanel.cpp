@@ -1,4 +1,5 @@
 #include "dock/TrayPanel.h"
+#include "gfx/Colours.h"
 #include "ui/Tip.h"
 #include "ui/TouchInput.h"
 #include "dock/PopupPlacement.h"
@@ -261,7 +262,7 @@ void TrayPanel::DrawTrayImages(ID2D1DeviceContext*& context) {
 void TrayPanel::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
         arrival.Content(context, D2D1::RectF(0, 0, width, height), kRadius, [&] {
-        context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        context->Clear(D2D1::ColorF(colour::kBlack, 0));
         DrawTrayImages(context);
         });
     });

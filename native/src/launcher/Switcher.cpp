@@ -1,4 +1,5 @@
 #include "launcher/Switcher.h"
+#include "gfx/Colours.h"
 
 #include "PanelProbe.h"
 
@@ -353,10 +354,10 @@ void WindowSwitcher::DrawSwitcherTile(ID2D1DeviceContext*& context, auto& brush,
         bool chosen = tile.index == selected;
         if (chosen) {
             // the chosen card's face, sliding over from the card chosen before.
-            brush->SetColor(D2D1::ColorF(0x59 / 255.f, 0x62 / 255.f, 0x5F / 255.f, 0x8A / 255.f));
+            brush->SetColor(D2D1::ColorF(colour::kSwitcherFace, 0x8A / 255.f));
             context->FillRoundedRectangle(D2D1::RoundedRect(Frame(), kCardRadius, kCardRadius), brush.Get());
         }
-        brush->SetColor(D2D1::ColorF(0x47 / 255.f, 0x4F / 255.f, 0x4F / 255.f, 0x32 / 255.f));
+        brush->SetColor(D2D1::ColorF(colour::kSwitcherShade, 0x32 / 255.f));
         context->FillRoundedRectangle(D2D1::RoundedRect(tile.image, 9, 9), brush.Get());
         std::wstring source = !item.appId.empty() ? L"shell:AppsFolder\\" + item.appId : item.executable;
         std::wstring identity = !item.appId.empty() ? item.appId : item.executable;
@@ -367,7 +368,7 @@ void WindowSwitcher::DrawSwitcherTile(ID2D1DeviceContext*& context, auto& brush,
         if (chosen && item.handle) {
             const auto box = CloseKey(tile);
             if (overClose) {
-                brush->SetColor(D2D1::ColorF(1, 1, 1, .16f));
+                brush->SetColor(D2D1::ColorF(colour::kWhite, .16f));
                 context->FillRoundedRectangle(D2D1::RoundedRect(box, 12, 12), brush.Get());
             }
             glyphs::Draw(context, "close", material::Text(), D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2), 12);
@@ -389,11 +390,11 @@ void WindowSwitcher::DrawSwitcherTile(ID2D1DeviceContext*& context, auto& brush,
         draw::Label(context, NameOf(item), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
                     D2D1::RectF(tile.card.left + 10, top, tile.card.right - 10, top + 16), material::Text(), false);
         draw::Label(context, item.title, 9, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(tile.card.left + 10, top + 16, tile.card.right - 10, top + 29),
-                    D2D1::ColorF(0xED / 255.f, 0xF0 / 255.f, 0xEF / 255.f, 0xE8 / 255.f), false);
+                    D2D1::ColorF(colour::kSwitcherInk, 0xE8 / 255.f), false);
     }
     if (style::companionBar && !tiles.empty()) {
         // The light focus frame follows arrows/hover even when the next card has a live DWM preview.
-        brush->SetColor(D2D1::ColorF(0xEBF2FF, .83f));
+        brush->SetColor(D2D1::ColorF(colour::kSwitcherRing, .83f));
         context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(Frame(), 1, 1), kCardRadius, kCardRadius), brush.Get(), 1.5f);
     }
 }
@@ -401,7 +402,7 @@ void WindowSwitcher::DrawSwitcherTile(ID2D1DeviceContext*& context, auto& brush,
 void WindowSwitcher::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
         arrival.Content(context, D2D1::RectF(0, 0, drawnWidth, height), kRadius, [&] {
-        context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        context->Clear(D2D1::ColorF(colour::kBlack, 0));
         // laid out for the final width, moved to the middle of the width on screen.
         D2D1_MATRIX_3X2_F base;
         context->GetTransform(&base);
@@ -413,21 +414,21 @@ void WindowSwitcher::Render() {
         for (const auto& tile : tiles)
             if (tile.index == selected) frameTo = tile.card;
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0, 0.f), brush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, 0.f), brush.Put());
         if (!brush) return;
         float scale = surface.Scale();
         // The search line: what was typed, or how to search.
         {
             float field = std::min(width - 48, 360.f);
             D2D1_RECT_F line = D2D1::RectF((width - field) / 2, 10, (width + field) / 2, kHeader);
-            brush->SetColor(D2D1::ColorF(1, 1, 1, query.empty() ? .07f : .13f));
+            brush->SetColor(D2D1::ColorF(colour::kWhite, query.empty() ? .07f : .13f));
             context->FillRoundedRectangle(D2D1::RoundedRect(line, 14, 14), brush.Get());
-            glyphs::Draw(context, "dock-search", D2D1::ColorF(1, 1, 1, query.empty() ? .55f : .9f), D2D1::Point2F(line.left + 18, (line.top + line.bottom) / 2), 14);
+            glyphs::Draw(context, "dock-search", D2D1::ColorF(colour::kWhite, query.empty() ? .55f : .9f), D2D1::Point2F(line.left + 18, (line.top + line.bottom) / 2), 14);
             std::wstring words;
             if (query.empty()) words = loc::T(L"이름을 입력해서 창 찾기");
             else words = query + L"   " + (items.empty() ? loc::T(L"일치하는 창 없음") : std::to_wstring(items.size()) + L"/" + std::to_wstring(all.size()));
             draw::Label(context, words, 12, query.empty() ? DWRITE_FONT_WEIGHT_NORMAL : DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                        D2D1::RectF(line.left + 32, line.top, line.right - 12, line.bottom), D2D1::ColorF(1, 1, 1, query.empty() ? .55f : .95f), false);
+                        D2D1::RectF(line.left + 32, line.top, line.right - 12, line.bottom), D2D1::ColorF(colour::kWhite, query.empty() ? .55f : .95f), false);
         }
         DrawSwitcherTile(context, brush, scale);
         });

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/Com.h"
+#include "gfx/Colours.h"
 #include "gfx/Graphics.h"
 #include "system/MediaSession.h"
 #include "ui/Marquee.h"
@@ -88,7 +89,7 @@ public:
     ID2D1Bitmap* Cover() const { return coverBitmap.Get(); }
     UINT_PTR Timer() const { return timer; }
     // the cover's progress colour (the seek bar's), white without a cover.
-    D2D1_COLOR_F Tone() const { return coverBitmap ? progressColor : D2D1::ColorF(1, 1, 1, 1); }
+    D2D1_COLOR_F Tone() const { return coverBitmap ? progressColor : D2D1::ColorF(colour::kWhite, 1); }
     // a new cover comes in as a wave from `origin` (the cover's place): what it has passed shows the new
     // surface. Only where the owner keeps painting while Rippling() (the Now Bar); elsewhere it changes at once.
     void EnableRipple(bool on) { rippleOn = on; }

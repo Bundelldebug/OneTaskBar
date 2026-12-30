@@ -1,4 +1,5 @@
 #include "settings/SettingsArt.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <iterator>
@@ -256,7 +257,7 @@ D2D1_COLOR_F BadgeColor(const char* icon) {
     const std::string name = " " + std::string(icon ? icon : "") + " ";
     for (const auto& tone : kTones)
         if (tone.icons.find(name) != std::string_view::npos) return Rgb(tone.colour);
-    return Rgb(0x2563EB);
+    return Rgb(colour::kSettingsAccent);
 }
 
 void DrawIcon(ID2D1DeviceContext* context, const char* icon, D2D1_COLOR_F color, D2D1_POINT_2F center, float size) {
@@ -270,7 +271,7 @@ void DrawColorBadge(ID2D1DeviceContext* context, const char* icon, D2D1_POINT_2F
     const auto base = BadgeColor(icon);
     const auto light = [](float part) { return std::min(1.f, part * 1.1f + .05f); };
     Gradient(context, box, size * .32f, D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom), D2D1::ColorF(light(base.r), light(base.g), light(base.b)), base);
-    Glyph(context, icon, Rgb(0xFFFFFF), center, size * .58f);
+    Glyph(context, icon, Rgb(colour::kWhite), center, size * .58f);
 }
 
 void DrawRowBadge(ID2D1DeviceContext* context, const char* icon, D2D1_POINT_2F center, float size, bool dark) {

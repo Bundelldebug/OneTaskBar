@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include "ui/Material.h"
+#include "gfx/Colours.h"
 #include "ui/FluidLook.h"
 #include "ui/Draw.h"
 #include "ui/OutputKind.h"
@@ -14,8 +15,8 @@ inline constexpr float kClockSize = 28.f;
 inline constexpr float kDateSize = 12.f;
 
 inline constexpr float kControl=60.f,kGap=10.f;
-inline D2D1_COLOR_F FlatCard(){return style::Fluid()?fluid_look::Card():style::Glass95()?D2D1::ColorF(0x364758,0x32/255.f):D2D1::ColorF(0xFFFFFF,0x18/255.f);}
-inline D2D1_COLOR_F FlatInactive(){return style::Fluid()?material::Wash(0x24/255.f):style::Glass95()?D2D1::ColorF(0x182634,0x47/255.f):D2D1::ColorF(0x000000,0x2A/255.f);}
+inline D2D1_COLOR_F FlatCard(){return style::Fluid()?fluid_look::Card():style::Glass95()?D2D1::ColorF(colour::kGlassCard,0x32/255.f):D2D1::ColorF(colour::kWhite,0x18/255.f);}
+inline D2D1_COLOR_F FlatInactive(){return style::Fluid()?material::Wash(0x24/255.f):style::Glass95()?D2D1::ColorF(colour::kGlassInactive,0x47/255.f):D2D1::ColorF(colour::kBlack,0x2A/255.f);}
 inline void Level(ID2D1DeviceContext* c,D2D1_RECT_F box,bool volume,int value,bool muted,bool vertical,const std::wstring& output,bool allowNumber=true){
     const char* device=volume&&!muted&&value>0?OutputKind(output):nullptr;
     const char* mark=!volume?"brightness":device?device:muted||value<=0?"mute":value<=33?"volume-low":"volume";

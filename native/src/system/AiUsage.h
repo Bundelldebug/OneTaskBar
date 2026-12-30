@@ -1,4 +1,5 @@
 #pragma once
+#include "gfx/Colours.h"
 #include <string>
 #include <vector>
 
@@ -9,7 +10,7 @@ enum class Service { ChatGPT, Claude, Antigravity };
 struct Entry {
     Service service = Service::ChatGPT;
     std::wstring name;      // "ChatGPT", "Claude", "Antigravity · Gemini"
-    unsigned color = 0x10A37F;
+    unsigned color = colour::kChatGPT;
     bool installed = false;
     int usedPercent = 0;    // 0..100 5-hour rolling window usage/quota
     bool exactLimit = false;

@@ -3,6 +3,7 @@
 #include <cwctype>
 
 #include "core/Log.h"
+#include "gfx/Colours.h"
 #include "core/RustFeatures.h"
 #include "dock/Dock.h"
 #include "launcher/FolderIcon.h"
@@ -258,12 +259,12 @@ void Dock::DrawFolderIcon(ID2D1DeviceContext* context, const Item& item, const D
         brush->SetColor(D2D1::ColorF(colour, fade));
         context->FillRoundedRectangle(D2D1::RoundedRect(r, size * radius, size * radius), brush.Get());
     };
-    const UINT32 back = 0xd68b24;
+    const UINT32 back = colour::kFolderBack;
     layer(rect(.02f, .07f, .45f, .37f), .09f, back);
     layer(rect(.02f, .18f, .96f, .73f), .11f, back);
-    layer(rect(.085f, .24f, .83f, .24f), .045f, 0xfffdf5);
-    layer(rect(0, .31f, 1, .63f), .11f, 0xffc652);
-    layer(rect(.12f, .42f, .39f, .065f), .03f, 0xffe8aa);
+    layer(rect(.085f, .24f, .83f, .24f), .045f, colour::kFolderPaper);
+    layer(rect(0, .31f, 1, .63f), .11f, colour::kFolderFront);
+    layer(rect(.12f, .42f, .39f, .065f), .03f, colour::kFolderShine);
 }
 
 // Up to four of its apps, two by two on one plate.

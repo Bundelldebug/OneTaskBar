@@ -1,4 +1,5 @@
 #include "custom/FirstRun.h"
+#include "gfx/Colours.h"
 
 #include <windows.h>
 
@@ -58,16 +59,16 @@ private:
         auto row = [&](int id, const char* glyph, const wchar_t* title, const wchar_t* detail, bool done, const wchar_t* action) {
             D2D1_RECT_F card = D2D1::RectF(left, y, right, y + 62);
             material::Card(context, card, 20);
-            glyphs::Draw(context, glyph, done ? D2D1::ColorF(0x3BD37F) : ink, D2D1::Point2F(card.left + 24, card.top + 31), 18);
+            glyphs::Draw(context, glyph, done ? D2D1::ColorF(colour::kReadyGreen) : ink, D2D1::Point2F(card.left + 24, card.top + 31), 18);
             Label(context, title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(card.left + 46, card.top + 10, card.right - 96, card.top + 32), ink, false);
             Label(context, detail, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(card.left + 46, card.top + 31, card.right - 96, card.top + 54), soft, false);
             if (!done) {
                 D2D1_RECT_F key = D2D1::RectF(card.right - 86, card.top + 15, card.right - 12, card.top + 47);
                 Press(context, id, key, [&] {
                     Com<ID2D1SolidColorBrush> face;
-                    context->CreateSolidColorBrush(D2D1::ColorF(0x3478FD), face.Put());
+                    context->CreateSolidColorBrush(D2D1::ColorF(colour::kAccent), face.Put());
                     context->FillRoundedRectangle(D2D1::RoundedRect(key, 16, 16), face.Get());
-                    Label(context, action, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, key, D2D1::ColorF(1, 1, 1), false);
+                    Label(context, action, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, key, D2D1::ColorF(colour::kWhite), false);
                 }, 16);
             } else {
                 Label(context, L"완료됨", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(card.right - 86, card.top + 15, card.right - 12, card.top + 47), soft, false);
@@ -78,7 +79,7 @@ private:
         row(kStartup, "startup", L"로그인 시 자동 시작", L"Windows에 로그인하면 자동으로 켜집니다", startup, L"켜기");
         row(kSettings, "shield", L"관리자 권한 창 지원 (선택)", L"설정 > PC 호환성에서 켭니다", false, L"설정");
         if (!note.empty())
-            Label(context, note, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y - 4, right, y + 30), D2D1::ColorF(0xFFB454), true);
+            Label(context, note, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y - 4, right, y + 30), D2D1::ColorF(colour::kNoteOrange), true);
         D2D1_RECT_F done = D2D1::RectF(right - 110, height - 56, right, height - 20);
         Press(context, kDone, done, [&] {
             material::Card(context, done, 18);

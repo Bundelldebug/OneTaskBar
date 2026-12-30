@@ -1,4 +1,5 @@
 #include "launcher/SearchPanel.h"
+#include "gfx/Colours.h"
 #include "search/RecentApps.h"
 #include "ui/FluidLook.h"
 #include "ui/QuickLook.h"
@@ -450,8 +451,8 @@ void SearchPanel::DrawThumbnailMark(ID2D1DeviceContext*& context, const D2D1_COL
     }
     if (chosen || over) {
         Com<ID2D1SolidColorBrush> mark;
-        context->CreateSolidColorBrush(chosen ? (lightRef ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f))
-                                              : (lightRef ? D2D1::ColorF(0x10151C, .30f) : D2D1::ColorF(0xFFFFFF, .45f)),
+        context->CreateSolidColorBrush(chosen ? (lightRef ? D2D1::ColorF(colour::kBlue, .92f) : D2D1::ColorF(colour::kFieldFocus, .95f))
+                                              : (lightRef ? D2D1::ColorF(colour::kBarDarkInk, .30f) : D2D1::ColorF(colour::kWhite, .45f)),
                                        mark.Put());
         if (mark) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(thumb, 1.f, 1.f), 14, 14), mark.Get(), chosen ? 2.f : 1.2f);
     }
@@ -464,14 +465,14 @@ void SearchPanel::DrawResultMark(ID2D1DeviceContext*& context, D2D1_RECT_F& boun
     if (!chosen && !over) return;
     Com<ID2D1SolidColorBrush> mark;
     if (chosen) {
-        context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(0x2F7FE0, .18f) : D2D1::ColorF(0x6FA8FF, .24f), mark.Put());
+        context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(colour::kBlue, .18f) : D2D1::ColorF(colour::kMarkBlue, .24f), mark.Put());
         if (mark) {
             context->FillRoundedRectangle(D2D1::RoundedRect(bounds, radius, radius), mark.Get());
-            mark->SetColor(lightRef ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f));
+            mark->SetColor(lightRef ? D2D1::ColorF(colour::kBlue, .92f) : D2D1::ColorF(colour::kFieldFocus, .95f));
             context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(bounds, 1.f, 1.f), std::max(1.f, radius - 1.f), std::max(1.f, radius - 1.f)), mark.Get(), 2.f);
         }
     } else {
-        context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(0x10151C, .08f) : D2D1::ColorF(0xFFFFFF, .11f), mark.Put());
+        context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(colour::kBarDarkInk, .08f) : D2D1::ColorF(colour::kWhite, .11f), mark.Put());
         if (mark) context->FillRoundedRectangle(D2D1::RoundedRect(bounds, radius, radius), mark.Get());
     }
 }
@@ -486,7 +487,7 @@ void SearchPanel::DrawSearchField(ID2D1DeviceContext*& context, const bool& refe
         fluid_look::Rim(context, shown, round, 1.6f, .08f, field.Focused() ? 1.f : .6f);
     } else {
         context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());
-        brush->SetColor(field.Focused() ? D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1) : D2D1::ColorF(0x7F / 255.f, 0x8B / 255.f, 0x9B / 255.f, 0x50 / 255.f));
+        brush->SetColor(field.Focused() ? D2D1::ColorF(colour::kFieldFocus) : D2D1::ColorF(colour::kFieldEdge, 0x50 / 255.f));
         context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
     }
     // While the field widens out of its upright capsule, its words come out with it.
@@ -520,7 +521,7 @@ void SearchPanel::MarkMatch(ID2D1DeviceContext* context, const std::wstring& tex
     if (line.left + end > line.right || (TextWidth(text, size, weight) > line.right - line.left && line.left + end > line.right - 16)) return;
     const float middle = (line.top + line.bottom) / 2, half = size * .72f;
     Com<ID2D1SolidColorBrush> mark;
-    context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(0x2F7FE0, .22f) : D2D1::ColorF(0x6FA8FF, .32f), mark.Put());
+    context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(colour::kBlue, .22f) : D2D1::ColorF(colour::kMarkBlue, .32f), mark.Put());
     if (mark) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(line.left + start - 2, middle - half, line.left + end + 2, middle + half), 5, 5), mark.Get());
 }
 
@@ -655,9 +656,9 @@ void SearchPanel::DrawEditChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F&
 void SearchPanel::DrawQr(ID2D1DeviceContext* context, const D2D1_RECT_F& box) const {
     const float scale = surface.Scale();
     Com<ID2D1SolidColorBrush> black;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), black.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite), black.Put());
     context->FillRoundedRectangle(D2D1::RoundedRect(box, 14, 14), black.Get());
-    black->SetColor(D2D1::ColorF(0, 0, 0));
+    black->SetColor(D2D1::ColorF(colour::kBlack));
     const int module = std::max(1, int((box.right - box.left) * scale) / (qrSide + 8));
     const float side = module * qrSide / scale, step = module / scale;
     const float left = std::round((box.left + (box.right - box.left - side) / 2) * scale) / scale, top = std::round((box.top + (box.bottom - box.top - side) / 2) * scale) / scale;
@@ -718,7 +719,7 @@ bool SearchPanel::DrawCardRows(auto& item, ID2D1DeviceContext*& context, const b
             context->FillRoundedRectangle(D2D1::RoundedRect(bounds,kCardRadius,kCardRadius),brush.Get());
             material::GlassEdge(context,bounds,kCardRadius);
         } else if (reference) {
-            brush->SetColor(style::Dark() ? D2D1::ColorF(0x343943, .7f) : D2D1::ColorF(0xFFFFFF, .65f));
+            brush->SetColor(style::Dark() ? D2D1::ColorF(colour::kKeyDark, .7f) : D2D1::ColorF(colour::kWhite, .65f));
             context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 18, 18), brush.Get());
         } else {
             material::Film(context, bounds, kCardRadius);
@@ -765,7 +766,7 @@ bool SearchPanel::DrawRecentRows(auto& item, ID2D1DeviceContext*& context, const
     case kTry:
         Press(context, item.id, bounds, [&] {
             Com<ID2D1SolidColorBrush> chip;
-            context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(0x10151C, .07f) : D2D1::ColorF(0xFFFFFF, .12f), chip.Put());
+            context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(colour::kBarDarkInk, .07f) : D2D1::ColorF(colour::kWhite, .12f), chip.Put());
             context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 17, 17), chip.Get());
             highlight(17);
             draw::VerbatimLabel(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, bounds, ink);
@@ -837,11 +838,11 @@ void SearchPanel::DrawSearchItem(ID2D1DeviceContext*& context, const bool& refer
 
 void SearchPanel::DrawSharedBar(ID2D1DeviceContext* context, const D2D1_RECT_F& at) {
     const bool reference = ReferenceSearch();
-    const auto ink = reference && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
+    const auto ink = reference && !style::Dark() ? D2D1::ColorF(colour::kSheetInk) : material::Text();
     auto soft = reference ? ink : material::Muted();
     if (reference) soft.a = .58f;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(reference ? (style::Dark() ? D2D1::ColorF(0x343943) : D2D1::ColorF(0xFFFFFF, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
+    context->CreateSolidColorBrush(reference ? (style::Dark() ? D2D1::ColorF(colour::kKeyDark) : D2D1::ColorF(colour::kWhite, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
     D2D1_RECT_F box = at;
     float top = at.top;
     DrawSearchField(context, reference, ink, soft, at.bottom - at.top, top, box, brush);
@@ -851,12 +852,12 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     const bool reference = ReferenceSearch();
     const bool upperFinder=IsOwnedStatusFace();
     // Upper Finder borrows Quick's text and tiles; standalone DeX keeps its reference palette.
-    const auto ink = reference && !upperFinder && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
+    const auto ink = reference && !upperFinder && !style::Dark() ? D2D1::ColorF(colour::kSheetInk) : material::Text();
     auto soft = reference && !upperFinder ? ink : material::Muted();
     if (reference && !upperFinder) {
         soft.a = .58f;
     }
-    const auto inactive=upperFinder?quick_look::FlatInactive():D2D1::ColorF(0,0,0,0x2A/255.f);
+    const auto inactive=upperFinder?quick_look::FlatInactive():D2D1::ColorF(colour::kBlack,0x2A/255.f);
     const float fieldHeight = reference ? 38.f : kFieldHeight;
     ApplyResultInset(context, reference, ink);
     // The field at the bottom: #20FFFFFF, its stroke turning #8DB7FF while it has the keyboard.
@@ -865,7 +866,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     D2D1_RECT_F box = D2D1::RectF((width - fieldWidth) / 2, fieldTop, (width + fieldWidth) / 2, fieldTop + fieldHeight);
     fieldBox = box;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(upperFinder ? quick_look::FlatInactive() : reference ? (style::Dark() ? D2D1::ColorF(0x343943) : D2D1::ColorF(0xFFFFFF, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
+    context->CreateSolidColorBrush(upperFinder ? quick_look::FlatInactive() : reference ? (style::Dark() ? D2D1::ColorF(colour::kKeyDark) : D2D1::ColorF(colour::kWhite, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
     if (!BarCarried()) DrawSearchField(context, reference, ink, soft, fieldHeight, fieldTop, box, brush);
 
     // The cards, scrolled between the header and the field.

@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include "gfx/Colours.h"
 #include <algorithm>
 #include "dock/CompanionAppearance.h"
 #include "dock/CompanionHomeContent.h"
@@ -96,10 +97,10 @@ void TopBar::DrawStackItem(ID2D1DeviceContext*& context, auto& card, D2D1_RECT_F
     } else {
         // Power/audio advisories and private codes/notices are safe, read-only rows.
         // Never pass the original notification payload to ExternalCard on Home.
-        companion_look::Solid(context,local,22,D2D1::ColorF(0x191B20));
-        glyphs::Draw(context,card.row.glyph.c_str(),D2D1::ColorF(0xD8E4FF),{34,local.bottom*.5f},24);
-        draw::Label(context,card.row.title,15,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{60,8,local.right-14,local.bottom*.55f},D2D1::ColorF(0xFFFFFF),false);
-        draw::Label(context,card.row.detail,12,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{60,local.bottom*.51f,local.right-14,local.bottom-6},D2D1::ColorF(0xCCD1D8),false);
+        companion_look::Solid(context,local,22,D2D1::ColorF(colour::kActivityCard));
+        glyphs::Draw(context,card.row.glyph.c_str(),D2D1::ColorF(colour::kStackGlyph),{34,local.bottom*.5f},24);
+        draw::Label(context,card.row.title,15,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{60,8,local.right-14,local.bottom*.55f},D2D1::ColorF(colour::kWhite),false);
+        draw::Label(context,card.row.detail,12,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{60,local.bottom*.51f,local.right-14,local.bottom-6},D2D1::ColorF(colour::kStackMuted),false);
     }
 }
 

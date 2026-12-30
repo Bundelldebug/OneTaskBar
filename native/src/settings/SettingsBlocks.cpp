@@ -1,4 +1,5 @@
 #include "settings/SettingsBlocks.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -420,7 +421,6 @@ float BlockPainter::Glow(const Block& block, float left, float right, float y) {
     float x = left + 15, end = right - 15, cx = x, cy = y + 4;
     int value = context && block.get ? block.get() : 0;
     std::wstring custom = context && block.text ? block.text() : std::wstring();
-    const UINT32 dots[] = {0xFF8A3D, 0xFF5C9E, 0x9A6BFF, 0x3D9BFF, 0x3DD68C};
     const Block* self = &block;
     for (int i = 0; i < int(block.options.size()); ++i) {
         float width = 12 + 16 + 8 + std::ceil(draw::TextWidth(block.options[size_t(i)], 13.5f, DWRITE_FONT_WEIGHT_NORMAL)) + 14 + 2.4f;
@@ -435,11 +435,11 @@ float BlockPainter::Glow(const Block& block, float left, float right, float y) {
             Stroke(context, box, 16, selected ? palette.accent : palette.stroke, 1.2f);
             float dot = box.left + 13.2f + 8, middle = box.top + 16;
             if (i < 5) {
-                Disc(context, dot, middle, 8, Rgb(dots[i]));
+                Disc(context, dot, middle, 8, Rgb(colour::kGlowPresets[i]));
             } else if (i == 5) {
                 Stroke(context, D2D1::RectF(dot - 8, middle - 8, dot + 8, middle + 8), 8, palette.muted, 1.2f);
             } else if (i == 6) {
-                Disc(context, dot, middle, 8, Argb(custom, 0xFF8A3D));
+                Disc(context, dot, middle, 8, Argb(custom, colour::kGlowOrange));
             } else {
                 Disc(context, dot, middle, 8, WallpaperAccent());
             }

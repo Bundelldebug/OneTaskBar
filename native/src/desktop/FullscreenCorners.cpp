@@ -1,4 +1,5 @@
 #include "desktop/FullscreenCorners.h"
+#include "gfx/Colours.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <set>
@@ -129,8 +130,8 @@ void FullscreenCorners::Draw(ID2D1DeviceContext* c, float width, float height, b
         return;
     float wide = std::min(380.f, width - 24), tall = std::min(520.f, height - 120), x = (width - wide) / 2, y = (height - tall) / 2;
     D2D1_RECT_F box = D2D1::RectF(x, y, x + wide, y + tall);
-    Round(c, box, 28, D2D1::ColorF(.137f, .165f, .192f, .97f));
-    D2D1_COLOR_F ink = D2D1::ColorF(1, 1, 1), muted = D2D1::ColorF(1, 1, 1, .65f);
+    Round(c, box, 28, colour::Of(colour::kCornerPanel, .97f));
+    D2D1_COLOR_F ink = D2D1::ColorF(colour::kWhite), muted = D2D1::ColorF(colour::kWhite, .65f);
     spots.clear();
     spots.push_back({D2D1::RectF(0, 0, width, height), kBackdrop});
     draw::Label(c, pickingLeft ? L"왼쪽 바로가기" : L"오른쪽 바로가기", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
@@ -138,7 +139,7 @@ void FullscreenCorners::Draw(ID2D1DeviceContext* c, float width, float height, b
     glyphs::Draw(c, "close", ink, D2D1::Point2F(x + wide - 30, y + 30), 16);
     spots.push_back({D2D1::RectF(x + wide - 48, y + 12, x + wide - 12, y + 48), kClose});
     D2D1_RECT_F field = D2D1::RectF(x + 16, y + 56, x + wide - 16, y + 96);
-    Round(c, field, 12, D2D1::ColorF(1, 1, 1, .16f));
+    Round(c, field, 12, D2D1::ColorF(colour::kWhite, .16f));
     search.Draw(c, draw::Inset(field, 12, 4), 14, ink, L"앱 검색", muted);
     spots.push_back({field, kSearch});
     DrawCornerApps(c, x, y, wide, tall, ink);

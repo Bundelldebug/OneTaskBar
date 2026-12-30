@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/Log.h"
+#include "gfx/Colours.h"
 #include "core/RustFeatures.h"
 #include "dock/Dock.h"
 #include "launcher/FolderPanel.h"
@@ -132,7 +133,7 @@ void Dock::DrawGap(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush) con
         at += ItemWidth(i);
     }
     const D2D1_COLOR_F before = brush->GetColor();
-    brush->SetColor(D2D1::ColorF(0x409CFF));
+    brush->SetColor(D2D1::ColorF(colour::kFocusBlue));
     context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(at - 1.5f, 7, at + 1.5f, 37)), 1.5f, 1.5f), brush);
     brush->SetColor(before);
 }

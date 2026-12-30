@@ -7,6 +7,7 @@
 #include <cwctype>
 
 #include "desktop/WidgetTiles.h"
+#include "gfx/Colours.h"
 #include "system/AiUsage.h"
 #include "shell/Icons.h"
 #include "ui/Draw.h"
@@ -174,7 +175,7 @@ void WidgetTile::DrawDate(ID2D1DeviceContext* context, const TileScheme& scheme,
     // The weekday over a big day number and the month; the wide pill puts them side by side.
     float w = Width(), h = Height();
     std::wstring day = std::to_wstring(now.wDay), week = loc::Date(now, L"dddd"), month = loc::Date(now, L"M월");
-    D2D1_COLOR_F accent = scheme.coloured || scheme.navy ? scheme.ink : D2D1::ColorF(.9f, .3f, .34f);
+    D2D1_COLOR_F accent = scheme.coloured || scheme.navy ? scheme.ink : colour::Of(colour::kPhotoAccent);
     if (columns == 2 && rows == 1) {
         Label(context, day, 40, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(8, 0, 88, h), scheme.ink, false);
         Label(context, week, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(94, h / 2 - 21, w - 10, h / 2), accent, false);

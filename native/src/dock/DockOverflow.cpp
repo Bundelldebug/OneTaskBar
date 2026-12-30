@@ -1,4 +1,5 @@
 #include "dock/DockOverflow.h"
+#include "gfx/Colours.h"
 #include "dock/PopupPlacement.h"
 
 #include <windowsx.h>
@@ -22,7 +23,7 @@ DockOverflowPanel* hooked = nullptr;
 HWND hookedWindow = nullptr;
 
 D2D1_COLOR_F Ink(float alpha) {
-    return (style::Fluid() ? !style::Day() : style::DockDark()) ? D2D1::ColorF(0xFFFFFF, alpha) : D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha);
+    return (style::Fluid() ? !style::Day() : style::DockDark()) ? D2D1::ColorF(colour::kWhite, alpha) : D2D1::ColorF(colour::kDarkInk, alpha);
 }
 
 }  // namespace
@@ -139,7 +140,7 @@ void DockOverflowPanel::KeepOpen() {
 
 void DockOverflowPanel::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
-        context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        context->Clear(D2D1::ColorF(colour::kBlack, 0));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(1), brush.Put());
         context->PushAxisAlignedClip(D2D1::RectF(0, 4, width, height - 4), D2D1_ANTIALIAS_MODE_ALIASED);

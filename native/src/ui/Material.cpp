@@ -1,4 +1,5 @@
 #include "ui/Material.h"
+#include "gfx/Colours.h"
 #include "custom/Look.h"
 
 #include <algorithm>
@@ -50,8 +51,6 @@ Com<ID2D1LinearGradientBrush> Gradient(ID2D1DeviceContext* context, const D2D1_G
     return brush;
 }
 
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
-
 void Flat(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour, float opacity) {
     Com<ID2D1SolidColorBrush> brush;
     colour.a *= opacity;
@@ -65,7 +64,7 @@ bool Plain(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, fl
     const float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
     Flat(context, box, r, D2D1::ColorF(D2D1::ColorF::Black), opacity);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, opacity), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, opacity), brush.Put());
     const auto inside = D2D1::RectF(box.left + line / 2, box.top + line / 2, box.right - line / 2, box.bottom - line / 2);
     if (brush) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, r - line / 2, r - line / 2), brush.Get(), line);
     return true;
@@ -102,10 +101,10 @@ static void LensRim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
     }
     float w = box.right - box.left;
     D2D1_GRADIENT_STOP stops[] = {
-        {0.f, Argb(82, 255, 255, 255)},
-        {.23f, Argb(38, 236, 244, 255)},
-        {.62f, Argb(0, 255, 255, 255)},
-        {1.f, Argb(18, 90, 112, 146)},
+        {0.f, D2D1::ColorF(colour::kWhite, 82 / 255.f)},
+        {.23f, D2D1::ColorF(colour::kGlassLight, 38 / 255.f)},
+        {.62f, D2D1::ColorF(colour::kWhite, 0 / 255.f)},
+        {1.f, D2D1::ColorF(colour::kGlassEdge, 18 / 255.f)},
     };
     auto rim = Gradient(context, stops, 4, D2D1::Point2F(box.left + w * .16f, box.top), D2D1::Point2F(box.left + w * .746f, box.bottom));
     if (!rim) return;
@@ -124,7 +123,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
         fluid_look::Field(context, box, box, r, fluid_look::FieldAlpha(level));
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .75f : .1f), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, style::Day() ? .75f : .1f), line.Put());
         auto inside = D2D1::RectF(box.left + .4f, box.top + .4f, box.right - .4f, box.bottom - .4f);
         if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, r - .4f, r - .4f), line.Get(), .8f);
         return;
@@ -138,16 +137,16 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         // Before 9.5: PanelMaterial.Surface(true, modern: false), black at 30 %, no GlassLens; panels keep the window's
         // #38FFFFFF .7 border, the dock has none.
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
-        Flat(context, box, r, coloured ? tinted : deep ? Argb(224, 13, 16, 20) : Argb(77, 0, 0, 0), 1);
+        Flat(context, box, r, coloured ? tinted : deep ? D2D1::ColorF(colour::kGlassTint, 224 / 255.f) : D2D1::ColorF(colour::kBlack, 77 / 255.f), 1);
         if (!edge) return;
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(Argb(0x38, 255, 255, 255), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, 0x38 / 255.f), line.Put());
         auto inside = D2D1::RectF(box.left + .35f, box.top + .35f, box.right - .35f, box.bottom - .35f);
         if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, r - .35f, r - .35f), line.Get(), .7f);
         return;
     }
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(coloured ? tinted : deep ? Argb(224, 13, 16, 20) : Argb(77, 18, 23, 32), brush.Put());
+    context->CreateSolidColorBrush(coloured ? tinted : deep ? D2D1::ColorF(colour::kGlassTint, 224 / 255.f) : D2D1::ColorF(colour::kPanelDark, 77 / 255.f), brush.Put());
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
@@ -170,7 +169,7 @@ void material::DockPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, fl
     if (Plain(context, box, radius, 1.5f)) return;
     DockPlateBody(context, box, radius);
     // DockAppearance.Outline: #66FFFFFF on a dark dock, #48000000 on a light one.
-    if (custom::look.dockOutline) Outline(context, box, radius, style::DockDark() ? Argb(0x66, 255, 255, 255) : Argb(0x48, 0, 0, 0));
+    if (custom::look.dockOutline) Outline(context, box, radius, style::DockDark() ? D2D1::ColorF(colour::kWhite, 0x66 / 255.f) : D2D1::ColorF(colour::kBlack, 0x48 / 255.f));
 }
 
 namespace {
@@ -190,7 +189,7 @@ void DockPlateBody(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
     }
     float w = box.right - box.left, h = box.bottom - box.top;
     float r = std::min(radius, std::min(w, h) / 2);
-    D2D1_GRADIENT_STOP tint[] = {{0.f, Argb(0x4D, 0xDE, 0xE7, 0xED)}, {.42f, Argb(0x4D, 0xC4, 0xD0, 0xD9)}, {1.f, Argb(0x4D, 0xD5, 0xE1, 0xE8)}};
+    D2D1_GRADIENT_STOP tint[] = {{0.f, D2D1::ColorF(colour::kPanelLight, 0x4D / 255.f)}, {.42f, D2D1::ColorF(colour::kPanelLightMiddle, 0x4D / 255.f)}, {1.f, D2D1::ColorF(colour::kPanelLightEnd, 0x4D / 255.f)}};
     auto face = Gradient(context, tint, 3, D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.left, box.bottom));
     if (face) context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), face.Get());
     if (style::Glass95()) LensRim(context, box, r);
@@ -203,13 +202,13 @@ void material::Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
     if (!style::Glass95()) {
         // Paint.Button before 9.5: #1CFFFFFF, corners of 18.
         float r = std::min({radius, 18.f, (box.bottom - box.top) / 2});
-        Flat(context, box, r, Argb(0x1C, 255, 255, 255), opacity);
-        if (custom::look.panelOutline) Outline(context, box, r, Argb(BYTE(0x42 * opacity), 255, 255, 255));
+        Flat(context, box, r, D2D1::ColorF(colour::kWhite, 0x1C / 255.f), opacity);
+        if (custom::look.panelOutline) Outline(context, box, r, D2D1::ColorF(colour::kWhite, BYTE(0x42 * opacity) / 255.f));
         return;
     }
     Film(context, box, radius, opacity);
     Rim(context, box, radius, opacity);
-    if (custom::look.panelOutline) Outline(context, box, radius, Argb(BYTE(0x42 * opacity), 255, 255, 255));
+    if (custom::look.panelOutline) Outline(context, box, radius, D2D1::ColorF(colour::kWhite, BYTE(0x42 * opacity) / 255.f));
 }
 
 void material::Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
@@ -218,7 +217,7 @@ void material::Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
     radius = std::min(radius, std::min(w, h) / 2);
     if (!style::Glass95()) {
         // QuickPanel.Card before 9.5: PanelMaterial.DarkCard.
-        Flat(context, box, radius, Argb(0x18, 255, 255, 255), opacity);
+        Flat(context, box, radius, D2D1::ColorF(colour::kWhite, 0x18 / 255.f), opacity);
         return;
     }
     if (style::Fluid()) {
@@ -227,10 +226,10 @@ void material::Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
     }
     // Film: (.08, 0) -> (.4, 1): white 30 -> white 8 at .23 -> shade 16 at .58 -> shade 38.
     D2D1_GRADIENT_STOP film[] = {
-        {0.f, Argb(30, 255, 255, 255)},
-        {.23f, Argb(8, 255, 255, 255)},
-        {.58f, Argb(16, 6, 14, 24)},
-        {1.f, Argb(38, 5, 12, 20)},
+        {0.f, D2D1::ColorF(colour::kWhite, 30 / 255.f)},
+        {.23f, D2D1::ColorF(colour::kWhite, 8 / 255.f)},
+        {.58f, D2D1::ColorF(colour::kGlassShade, 16 / 255.f)},
+        {1.f, D2D1::ColorF(colour::kGlassDeepShade, 38 / 255.f)},
     };
     auto face = Gradient(context, film, 4, D2D1::Point2F(box.left + w * .08f, box.top), D2D1::Point2F(box.left + w * .4f, box.bottom), opacity);
     if (face) context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), face.Get());
@@ -242,16 +241,16 @@ void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
     radius = std::min(radius, std::min(w, h) / 2);
     if (style::Fluid()) {
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .7f : .07f) * opacity), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, (style::Day() ? .7f : .07f) * opacity), line.Put());
         auto inside = D2D1::RectF(box.left + .325f, box.top + .325f, box.right - .325f, box.bottom - .325f);
         if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, radius - .325f, radius - .325f), line.Get(), .65f);
         return;
     }
     // Glass95.Edge(dark = true, lit = false): (.12, 0) -> (.84, 1): white 78 -> (221,232,249) 24 at .45 -> black 96.
     D2D1_GRADIENT_STOP edge[] = {
-        {0.f, Argb(78, 255, 255, 255)},
-        {.45f, Argb(24, 221, 232, 249)},
-        {1.f, Argb(96, 0, 0, 0)},
+        {0.f, D2D1::ColorF(colour::kWhite, 78 / 255.f)},
+        {.45f, D2D1::ColorF(colour::kGlassGlow, 24 / 255.f)},
+        {1.f, D2D1::ColorF(colour::kBlack, 96 / 255.f)},
     };
     auto rim = Gradient(context, edge, 3, D2D1::Point2F(box.left + w * .12f, box.top), D2D1::Point2F(box.left + w * .84f, box.bottom), opacity);
     if (!rim) return;
@@ -260,26 +259,26 @@ void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
 }
 
 D2D1_COLOR_F material::Wash(float alpha) {
-    return style::Day() ? D2D1::ColorF(0x1B1E26, alpha * .55f) : D2D1::ColorF(1, 1, 1, alpha);
+    return style::Day() ? D2D1::ColorF(colour::kSlate, alpha * .55f) : D2D1::ColorF(colour::kWhite, alpha);
 }
 D2D1_COLOR_F material::OnFace(float alpha) {
-    return style::Day() ? D2D1::ColorF(0x15171C, alpha) : D2D1::ColorF(0xF4 / 255.f, 0xF8 / 255.f, 0xF5 / 255.f, alpha);
+    return style::Day() ? D2D1::ColorF(colour::kDayInk, alpha) : D2D1::ColorF(colour::kControlWhite, alpha);
 }
 D2D1_COLOR_F material::OnInk(float alpha) {
-    return style::Day() ? D2D1::ColorF(1, 1, 1, alpha) : D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha);
+    return style::Day() ? D2D1::ColorF(colour::kWhite, alpha) : D2D1::ColorF(colour::kDarkInk, alpha);
 }
 
 D2D1_COLOR_F material::Text(float alpha) {
-    if (style::Day()) return D2D1::ColorF(0x1B1E26, alpha);
+    if (style::Day()) return D2D1::ColorF(colour::kSlate, alpha);
     // Glass95.Text, before 9.5 PanelMaterial's white; PanelMaterial.DarkText in the dark mode.
-    if (style::Dark()) return D2D1::ColorF(0xF5 / 255.f, 0xF7 / 255.f, 0xFA / 255.f, alpha);
-    return style::Glass95() ? D2D1::ColorF(0xF5 / 255.f, 0xF7 / 255.f, 0xFC / 255.f, alpha) : D2D1::ColorF(1, 1, 1, alpha);
+    if (style::Dark()) return D2D1::ColorF(colour::kPaleInk, alpha);
+    return style::Glass95() ? D2D1::ColorF(colour::kGlassInk, alpha) : D2D1::ColorF(colour::kWhite, alpha);
 }
 D2D1_COLOR_F material::Muted(float alpha) {
-    if (style::Contrast()) return D2D1::ColorF(1, 1, 1, alpha);
-    if (style::Day()) return D2D1::ColorF(0x565C69, alpha);
-    if (style::Dark()) return D2D1::ColorF(0xCD / 255.f, 0xD4 / 255.f, 0xDE / 255.f, alpha);
-    return style::Glass95() ? D2D1::ColorF(0xD1 / 255.f, 0xD9 / 255.f, 0xE7 / 255.f, alpha) : D2D1::ColorF(0xDB / 255.f, 0xE3 / 255.f, 0xDF / 255.f, alpha);
+    if (style::Contrast()) return D2D1::ColorF(colour::kWhite, alpha);
+    if (style::Day()) return D2D1::ColorF(colour::kDayMuted, alpha);
+    if (style::Dark()) return D2D1::ColorF(colour::kDarkMuted, alpha);
+    return style::Glass95() ? D2D1::ColorF(colour::kGlassMuted, alpha) : D2D1::ColorF(colour::kClassicMuted, alpha);
 }
 
 }  // namespace otb

@@ -1,4 +1,5 @@
 #include "launcher/DetailPanel.h"
+#include "gfx/Colours.h"
 #include "ui/Loc.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FrameTimer.h"
@@ -43,11 +44,9 @@ namespace {
 constexpr float kWidth = 380, kHeight = 540, kRadius = 30, kMargin = 20, kHeader = 44, kHeaderGap = 12;
 constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76, kLinkMessage = WM_APP + 77, kSamsungMessage = WM_APP + 78, kPowerMessage = WM_APP + 79;
 // AudioOutputView colours.
-D2D1_COLOR_F OutputInk() { return style::Day() ? material::Text() : D2D1::ColorF(0xF4 / 255.f, 0xF5 / 255.f, 0xF7 / 255.f); }
-D2D1_COLOR_F OutputMuted() { return style::Day() ? material::Muted() : D2D1::ColorF(0xAB / 255.f, 0xAD / 255.f, 0xB3 / 255.f); }
+D2D1_COLOR_F OutputInk() { return style::Day() ? material::Text() : D2D1::ColorF(colour::kSoftWhite); }
+D2D1_COLOR_F OutputMuted() { return style::Day() ? material::Muted() : D2D1::ColorF(colour::kOutputPanelMuted); }
 constexpr UINT_PTR kSpinTimer = 95, kReloadTimer = 92, kBlinkTimer = 93, kTickTimer = 94;  // 91: LauncherPanel
-
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 // ScanIndicator: "M6,6 A8,8 0 1 1 4,15 M6,2 L6,7 11,7" on a 24 grid, 1.8 round strokes, a turn every 850 ms.
 void DrawScanIndicator(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float size, float angle) {
@@ -538,7 +537,7 @@ void DetailPanel::DrawBudsBox(ID2D1DeviceContext*& context, auto& line, D2D1_REC
     float label = std::min(38.f, TextHeight(output.name, 13, weight, textRight - textLeft, 38));
     if (current) {
         Com<ID2D1SolidColorBrush> card;
-        context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
+        context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : D2D1::ColorF(colour::kOutputKey), card.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(box, 23, 23), card.Get());
         float bodyHeight = label + 9 + 22 + 1, top = (box.top + box.bottom - bodyHeight) / 2;
         D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);
@@ -562,7 +561,7 @@ void DetailPanel::DrawBudsBox(ID2D1DeviceContext*& context, auto& line, D2D1_REC
             Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputMuted(), true, true);
         });
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(style::Day() ? material::Wash(.2f) : Argb(255, 0x38, 0x3B, 0x40), line.Put());
+        context->CreateSolidColorBrush(style::Day() ? material::Wash(.2f) : D2D1::ColorF(colour::kOutputKeyLit), line.Put());
         context->FillRectangle(D2D1::RectF(box.left + 47, box.bottom + 2, box.right - 8, box.bottom + 2.7f), line.Get());
     }
 }
@@ -573,7 +572,7 @@ void DetailPanel::DrawVolumeBox(ID2D1DeviceContext*& context, auto& line, D2D1_R
         // The card under all the rows.
         float rows = float(appVolumes.size()) * 50 + float(appVolumes.size() - 1) * 2;
         Com<ID2D1SolidColorBrush> card;
-        context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
+        context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : D2D1::ColorF(colour::kOutputKey), card.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left, box.top - 6, box.right, box.top + rows + 6), 23, 23), card.Get());
     }
     float mid = (box.top + box.bottom) / 2, cx = box.left + 5 + 24;
@@ -636,7 +635,7 @@ void DetailPanel::DrawModeChoice(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink
         if (selected && whole && !touchedPlanMode) Current(key, 21.5f, 300 + id);
         Press(context, kSamsungModes + id, key, [&] {
             Com<ID2D1SolidColorBrush> face;
-            context->CreateSolidColorBrush(selected ? material::OnFace() : Argb(0x30, 0, 0, 0), face.Put());
+            context->CreateSolidColorBrush(selected ? material::OnFace() : D2D1::ColorF(colour::kBlack, 0x30 / 255.f), face.Put());
             face->SetOpacity(enabled || selected ? 1 : .55f);
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, top + 21.5f), 21.5f, 21.5f), face.Get());
             glyphs::Draw(context, glyphsFor[id], selected ? material::OnInk() : ink, D2D1::Point2F(cx, top + 21.5f), 23);
@@ -650,7 +649,7 @@ void DetailPanel::DrawProtection(ID2D1DeviceContext* context, D2D1_COLOR_F ink, 
     const auto& state = samsungState.protection;
     material::Film(context, box, 26);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(state.on ? D2D1::ColorF(0x387EF7) : D2D1::ColorF(0x687888), brush.Put());
+    context->CreateSolidColorBrush(state.on ? D2D1::ColorF(colour::kSwitchOn) : D2D1::ColorF(colour::kSwitchOff), brush.Put());
     const D2D1_RECT_F row = D2D1::RectF(box.left, box.top, box.right, box.top + 60);
     const float middle = (row.top + row.bottom) / 2, x = row.right - 34;
     Press(context, kProtect, row, [&] {
@@ -661,7 +660,7 @@ void DetailPanel::DrawProtection(ID2D1DeviceContext* context, D2D1_COLOR_F ink, 
         Label(context, words, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(row.left + 16, middle + 2, x - 24, middle + 19), soft, false, true);
         brush->SetOpacity(changingSamsung ? .55f : 1);
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x - 18, middle - 10, x + 18, middle + 10), 10, 10), brush.Get());
-        brush->SetColor(D2D1::ColorF(0xFFFFFF));
+        brush->SetColor(D2D1::ColorF(colour::kWhite));
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + (state.on ? 8.f : -8.f), middle), 8, 8), brush.Get());
     }, 26);
     if (!state.adjustable) return;
@@ -672,7 +671,7 @@ void DetailPanel::DrawProtection(ID2D1DeviceContext* context, D2D1_COLOR_F ink, 
         const D2D1_RECT_F key = D2D1::RectF(at, box.top + 62, at + wide, box.top + 96);
         const bool chosen = state.on && state.limit == percent;
         Press(context, kLimits + i, key, [&] {
-            brush->SetColor(chosen ? material::OnFace() : Argb(0x30, 0, 0, 0));
+            brush->SetColor(chosen ? material::OnFace() : D2D1::ColorF(colour::kBlack, 0x30 / 255.f));
             brush->SetOpacity(chosen ? 1 : state.on && !changingSamsung ? 1 : .55f);
             context->FillRoundedRectangle(D2D1::RoundedRect(key, 17, 17), brush.Get());
             D2D1_COLOR_F number = chosen ? material::OnInk() : ink;
@@ -694,11 +693,11 @@ void DetailPanel::DrawPasswordField(ID2D1DeviceContext*& context, D2D1_COLOR_F& 
     D2D1_RECT_F field = D2D1::RectF(x0, y, x1, y + boxHeight);
     Spot(kPasswordBox, field);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(Argb(255, 255, 255, 255), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite), brush.Put());
     context->FillRectangle(field, brush.Get());
-    brush->SetColor(password.Focused() ? Argb(255, 0x00, 0x78, 0xD4) : Argb(255, 0xAB, 0xAD, 0xB3));
+    brush->SetColor(password.Focused() ? D2D1::ColorF(colour::kWindowsBlue) : D2D1::ColorF(colour::kOutputPanelMuted));
     context->DrawRectangle(draw::Inset(field, .5f, .5f), brush.Get(), 1);
-    password.Draw(context, D2D1::RectF(field.left + 9, field.top + 1, field.right - 9, field.bottom - 1), 15, Argb(255, 0, 0, 0), L"", Argb(255, 120, 120, 120));
+    password.Draw(context, D2D1::RectF(field.left + 9, field.top + 1, field.right - 9, field.bottom - 1), 15, D2D1::ColorF(colour::kBlack), L"", D2D1::ColorF(colour::kOutputTrack));
     y += boxHeight + 10;
     float actionHeight = box.bottom - 13 - y;
     D2D1_RECT_F connect = D2D1::RectF(x0, y, x1, box.bottom - 13);
@@ -1205,7 +1204,7 @@ bool DetailPanel::SolidPlate(D2D1_COLOR_F& colour) const {
     }
     if (page != L"sound") return false;
     bool blurred = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["Blur"].Bool(true);
-    colour = D2D1::ColorF(0x0C / 255.f, 0x0D / 255.f, 0x10 / 255.f, blurred ? 0xF2 / 255.f : 1.f);
+    colour = D2D1::ColorF(colour::kOutputGround, blurred ? 0xF2 / 255.f : 1.f);
     return true;
 }
 
@@ -1234,7 +1233,7 @@ void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
     D2D1_RECT_F area = D2D1::RectF(0, 0, width, std::min(height, 260.f));
     Com<ID2D1RoundedRectangleGeometry> corners;
     Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(D2D1::RectF(0, 0, width, height), kRadius, kRadius), corners.Put());
-    D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(170, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}};
+    D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(colour::kWhite, 170 / 255.f)}, {1.f, D2D1::ColorF(colour::kWhite, 0 / 255.f)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> fade;
     context->CreateGradientStopCollection(stops, 2, collection.Put());

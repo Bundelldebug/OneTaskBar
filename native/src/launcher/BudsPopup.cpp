@@ -1,4 +1,5 @@
 #include "launcher/BudsPopup.h"
+#include "gfx/Colours.h"
 
 #include <windowsx.h>
 
@@ -31,8 +32,6 @@ constexpr float kRadius = 31;
 constexpr UINT_PTR kExpiry = 1;
 constexpr UINT kOutsidePress = WM_APP + 120;
 constexpr UINT32 kIslandId = 0xB0D5;
-
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 // BudsConnectionTracker.Normalize.
 std::wstring Normalize(std::wstring name) {
@@ -315,9 +314,9 @@ void BudsPopup::DrawBudsHero(D2D1_RECT_F& shape, ID2D1DeviceContext*& context) {
     float top = (headerHeight - 45) / 2;
     Label(context, current.name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right, top + 20), material::Text(), false);
     Com<ID2D1SolidColorBrush> orange;
-    if (SUCCEEDED(context->CreateSolidColorBrush(Argb(255, 0xFF, 0xBC, 0x66), orange.Put())))
+    if (SUCCEEDED(context->CreateSolidColorBrush(D2D1::ColorF(colour::kBudsLow), orange.Put())))
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(left + 10, top + 35), 10, 10), orange.Get());
-    glyphs::Draw(context, "bluetooth", Argb(255, 0x16, 0x18, 0x1C), D2D1::Point2F(left + 10, top + 35), 13);
+    glyphs::Draw(context, "bluetooth", D2D1::ColorF(colour::kBudsGround), D2D1::Point2F(left + 10, top + 35), 13);
     Label(context, current.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 26, top + 25, right, top + 45), material::Muted(), false);
     glyphs::Draw(context, "close", material::Muted(), D2D1::Point2F(width - 19, 18), 11);
     });

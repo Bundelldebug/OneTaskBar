@@ -1,4 +1,5 @@
 #include "ui/LiveActivityView.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -158,10 +159,10 @@ bool LoadingBar(const activity::Item& item) {
 
 static void DrawActionButton(ID2D1DeviceContext* context, const ActionButton& button, const D2D1_RECT_F& rect, UINT accentHex, const D2D1_COLOR_F& ink) {
     Com<ID2D1SolidColorBrush> brush;
-    D2D1_COLOR_F fill = button.danger ? D2D1::ColorF(0xD93B4B, .92f)
-                      : button.active ? D2D1::ColorF(0xE04F5F, .85f)
+    D2D1_COLOR_F fill = button.danger ? D2D1::ColorF(colour::kDangerRed, .92f)
+                      : button.active ? D2D1::ColorF(colour::kActiveRed, .85f)
                       : button.primary ? D2D1::ColorF(accentHex, .34f)
-                      : D2D1::ColorF(1, 1, 1, .14f);
+                      : D2D1::ColorF(colour::kWhite, .14f);
     if (SUCCEEDED(context->CreateSolidColorBrush(fill, brush.Put())))
         context->FillRoundedRectangle(D2D1::RoundedRect(rect, 16.f, 16.f), brush.Get());
     const std::wstring text = loc::T(button.label);

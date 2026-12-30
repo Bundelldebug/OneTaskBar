@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "core/RustFeatures.h"
+#include "gfx/Colours.h"
 #include "core/Log.h"
 #include "launcher/QuickToggles.h"
 #include "desktop/FullscreenTiles.h"
@@ -298,7 +299,7 @@ const wchar_t* const kPictures = L"이미지\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0"
 std::wstring PickColor(const Context& context, const std::wstring& current) {
     if (context.pickColor)
         return context.pickColor(current);
-    unsigned value = 0xFF8A3D;
+    unsigned value = colour::kGlowOrange;
     if (current.size() == 9 || current.size() == 7)
         value = unsigned(std::wcstoul(current.c_str() + (current.size() == 9 ? 3 : 1), nullptr, 16));
     static COLORREF custom[16] = {};

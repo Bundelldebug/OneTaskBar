@@ -1,4 +1,5 @@
 #include "custom/ClipboardPanel.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <mutex>
@@ -589,7 +590,7 @@ void ClipboardPanel::DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR
                 material::Card(context, card, 22);
                 if (int(i) == Aimed()) {
                     Com<ID2D1SolidColorBrush> mark;
-                    context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f), mark.Put());
+                    context->CreateSolidColorBrush(ink.r < .5f ? D2D1::ColorF(colour::kBlue, .92f) : D2D1::ColorF(colour::kFieldFocus, .95f), mark.Put());
                     if (mark) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(card, 1, 1), 21, 21), mark.Get(), 2);
                 }
                 if (colour >= 0) {
@@ -667,7 +668,7 @@ void ClipboardPanel::DrawFind(ID2D1DeviceContext* context, const D2D1_RECT_F& bo
     context->CreateSolidColorBrush(material::Wash(0x20 / 255.f), brush.Put());
     const auto shape = D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 18.5f, 18.5f);
     context->FillRoundedRectangle(shape, brush.Get());
-    brush->SetColor(find.Focused() ? D2D1::ColorF(0x8DB7FF) : D2D1::ColorF(0x7F8B9B, 0x50 / 255.f));
+    brush->SetColor(find.Focused() ? D2D1::ColorF(colour::kFieldFocus) : D2D1::ColorF(colour::kFieldEdge, 0x50 / 255.f));
     context->DrawRoundedRectangle(shape, brush.Get(), 1);
     glyphs::Draw(context, "search", soft, D2D1::Point2F(box.left + 20, (box.top + box.bottom) / 2), 16);
     find.Draw(context, D2D1::RectF(box.left + 38, box.top + 2, box.right - 14, box.bottom - 2), 13.5f, ink, L"복사 기록 검색", soft);

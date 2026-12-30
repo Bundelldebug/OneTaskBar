@@ -1,4 +1,5 @@
 #include "gfx/Sprite.h"
+#include "gfx/Colours.h"
 
 #include "core/Log.h"
 #include "gfx/Surface.h"
@@ -82,7 +83,7 @@ void Sprite::Draw(int picture, const RECT& part, const std::function<void(ID2D1D
     context->SetTransform(D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
     context->PushAxisAlignedClip(D2D1::RectF(float(inside.left), float(inside.top), float(inside.right), float(inside.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
     context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
-    context->Clear(D2D1::ColorF(0, 0, 0, 0));
+    context->Clear(D2D1::ColorF(colour::kBlack, 0));
     draw(context.Get());
     context->PopAxisAlignedClip();
     hr = drawing->EndDraw();

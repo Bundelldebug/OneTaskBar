@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "core/Json.h"
+#include "gfx/Colours.h"
 #include "custom/Widgets.h"
 #include "custom/Power.h"
 #include "ui/BatteryPill.h"
@@ -183,7 +184,7 @@ void WidgetTile::DrawGaugeStops(ID2D1DeviceContext*& context, auto& scheme, auto
         // Charging: the taskbar's charging colours (the charge animation's last frame) and a bolt before the number.
         Com<ID2D1LinearGradientBrush> run;
         if (items[i].charging) {
-            D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(0x9D70FF)}, {.48f, D2D1::ColorF(0x1BDBF1)}, {1.f, D2D1::ColorF(0x1D26F6)}};
+            D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(colour::kClockRingStart)}, {.48f, D2D1::ColorF(colour::kClockRingMiddle)}, {1.f, D2D1::ColorF(colour::kClockRingEnd)}};
             float blend = (std::sin(custom::kEndPhase * 6.2831853f) + 1) / 2;
             auto mix = [blend](D2D1_COLOR_F a, D2D1_COLOR_F b) { return D2D1::ColorF(a.r + (b.r - a.r) * blend, a.g + (b.g - a.g) * blend, a.b + (b.b - a.b) * blend); };
             D2D1_GRADIENT_STOP mixed[] = {{0.f, mix(stops[0].color, stops[1].color)}, {.48f, mix(stops[1].color, stops[2].color)}, {1.f, mix(stops[2].color, stops[0].color)}};
@@ -242,12 +243,12 @@ void WidgetTile::DrawAnalog(ID2D1DeviceContext* context, const TileScheme& schem
     float left = rows == 2 || columns == 1 ? (w - size) / 2 : 8, top = (h - size) / 2;
     D2D1_POINT_2F centre = D2D1::Point2F(left + size / 2, top + size / 2);
     auto caps = RoundCaps();
-    D2D1_COLOR_F dialInk = style::Glass95() ? D2D1::ColorF(0x171A20) : scheme.ink;
-    D2D1_COLOR_F dialMuted = style::Glass95() ? D2D1::ColorF(0x9A9DA3) : scheme.muted;
+    D2D1_COLOR_F dialInk = style::Glass95() ? D2D1::ColorF(colour::kDialInk) : scheme.ink;
+    D2D1_COLOR_F dialMuted = style::Glass95() ? D2D1::ColorF(colour::kDialMuted) : scheme.muted;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(scheme.muted, brush.Put());
     if (style::Glass95()) {
-        brush->SetColor(D2D1::ColorF(0xFCFCFD));
+        brush->SetColor(D2D1::ColorF(colour::kFluidWhite));
         context->FillEllipse(D2D1::Ellipse(centre, size / 2, size / 2), brush.Get());
     }
     for (int i = 0; i < 60; ++i) {
@@ -265,7 +266,7 @@ void WidgetTile::DrawAnalog(ID2D1DeviceContext* context, const TileScheme& schem
     hand((now.wHour % 12 + now.wMinute / 60.0) * 30, size * .25f, size * .028f, dialInk);
     hand(now.wMinute * 6, size * .38f, size * .022f, dialInk);
     SYSTEM_POWER_STATUS power{};
-    if (!GetSystemPowerStatus(&power) || power.ACLineStatus != 0) hand(now.wSecond * 6, size * .42f, std::max(.6f, size * .006f), D2D1::ColorF(0xE5483B));
+    if (!GetSystemPowerStatus(&power) || power.ACLineStatus != 0) hand(now.wSecond * 6, size * .42f, std::max(.6f, size * .006f), D2D1::ColorF(colour::kDialSecond));
     if (rows == 2 || columns == 1) return;
     const std::wstring date = loc::Date(now, L"dddd,\nM월 d일");
     Label(context, date, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(92, 0, w - 10, h), scheme.ink, true);

@@ -1,4 +1,5 @@
 #include "ui/NowPlayerLayout.h"
+#include "gfx/Colours.h"
 #include "ui/Headline.h"
 #include "island/Island.h"
 
@@ -65,7 +66,7 @@ void Island::DrawDeckCaption(ID2D1DeviceContext* context, size_t depth, Source s
         for (auto& each : deckText) each.brush.Reset();
         deckBrushOwner = owner;
     }
-    const auto color = item ? live_view::Ink(*item, alpha) : D2D1::ColorF(1, 1, 1, alpha);
+    const auto color = item ? live_view::Ink(*item, alpha) : D2D1::ColorF(colour::kWhite, alpha);
     if (!cached.brush) context->CreateSolidColorBrush(color, cached.brush.Put());
     else cached.brush->SetColor(color);
     if (cached.layout && cached.brush) {
@@ -109,14 +110,14 @@ void Island::PaintDeckDepth(ID2D1DeviceContext*& context, const bool& opening, a
         const float inset = 7.f * float(depth) * progress;
         const float y = MainCardBox(current).top - kHeader * float(depth) * progress;
         const auto head = D2D1::RectF(current.left + inset, y, current.right - inset, y + kHeader * progress + 20);
-        auto face = item ? live_view::Background(*item) : D2D1::ColorF(0x111318);
+        auto face = item ? live_view::Background(*item) : D2D1::ColorF(colour::kDeckCard);
         face.a *= headerAlpha;
         Plate(context, head, face, 22);
         const auto row = D2D1::RectF(head.left + 10, y + 3, head.right - 10, y + kHeader - 2);
         if (headerAlpha > .3f) {
             const auto icon = D2D1::RectF(row.left + 3, y + 6, row.left + 21, y + 24);
             if (item) {
-                if (!item->notice) Plate(context, icon, D2D1::ColorF(item->kind == activity::Kind::Timer ? 0x625DE0 : activity::Colour(item->kind), headerAlpha), 5);
+                if (!item->notice) Plate(context, icon, D2D1::ColorF(item->kind == activity::Kind::Timer ? colour::kClockViolet : activity::Colour(item->kind), headerAlpha), 5);
                 live_view::Icon(context, *item, icon);
             }
             else if (auto* picture = Cover(context)) draw::Cover(context, picture, icon, 5);
@@ -129,7 +130,7 @@ void Island::PaintDeckDepth(ID2D1DeviceContext*& context, const bool& opening, a
             if (depth == count && list.size() > count + 1) {
                 const auto more = D2D1::RectF(head.right - 42, y, head.right - 5, y + kHeader);
                 draw::Label(context, L"+" + std::to_wstring(list.size() - count - 1), 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, more,
-                            D2D1::ColorF(1, 1, 1, headerAlpha), false);
+                            D2D1::ColorF(colour::kWhite, headerAlpha), false);
                 spots.push_back({more, kSourceList});
             }
         }
@@ -169,7 +170,7 @@ void Island::RenderDeck(ID2D1DeviceContext* context) {
     const auto front = MainCardBox(current);
     auto shape = Squircle(front, std::min(24.f, (front.bottom - front.top) / 2), 2.6);
     const auto* item = Activity(selected);
-    Plate(context, front, item ? live_view::Background(*item) : D2D1::ColorF(0x000000), std::min(24.f, (front.bottom - front.top) / 2));
+    Plate(context, front, item ? live_view::Background(*item) : D2D1::ColorF(colour::kBlack), std::min(24.f, (front.bottom - front.top) / 2));
     if (!shape) return;
     const bool switching = opening && before.kind == Kind::Card && before.source != selected && style::Animations() && contentAge < .44;
     const float exchanged = switching ? Fade(float(contentAge), .02f, .42f) : 1;

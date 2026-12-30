@@ -1,4 +1,5 @@
 #include "dock/CompanionClock.h"
+#include "gfx/Colours.h"
 #include "dock/TopBar.h"
 #include "system/Brightness.h"
 #include "core/RustFeatures.h"
@@ -249,7 +250,7 @@ void TopBar::PaintReferenceGlass(const D2D1_RECT_F& shape, float corner) {
     const bool live=style::PanelBackdrop() && glance->HasBackdrop();
     glance->SetBackdropHidden(!live);
     glance->DrawPlate([&](ID2D1DeviceContext* c) {
-        if(!live)companion_look::Solid(c,shape,corner,style::Day()?D2D1::ColorF(0xDFE3E8):D2D1::ColorF(0x171B21));
+        if(!live)companion_look::Solid(c,shape,corner,style::Day()?D2D1::ColorF(colour::kHomeLight):D2D1::ColorF(colour::kHomeDark));
         material::GlassPlate(c,shape,corner,true,homeLegibility);
     });
 }

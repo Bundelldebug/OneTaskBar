@@ -3,6 +3,7 @@
 #define WINDOWS_FOUNDATION_UNIVERSALAPICONTRACT_VERSION 0xF0000
 #endif
 #include "dock/TopBar.h"
+#include "gfx/Colours.h"
 #include "dock/InlinePreview.h"
 #include <shellapi.h>
 #include <winstring.h>
@@ -109,7 +110,7 @@ void TopBar::UpdateInlineFace(const NotificationFeed::Item* current) {
     inlineRow={L"@incoming-notice",std::move(title),std::move(detail),"notification"};
     if(inlineLogoSource.Get()!=face.Get()||!face){
         inlineLogo.Reset();inlineLogoSource=face;
-        auto tint=face?ArtworkPalette::Read(face.Get()).background:D2D1::ColorF(0x28466A);
+        auto tint=face?ArtworkPalette::Read(face.Get()).background:D2D1::ColorF(colour::kInlineNotice);
         // Maintain white text contrast even for nearly-white app imagery.
         const float f=std::min(1.f,.32f/std::max(.01f,.2126f*tint.r+.7152f*tint.g+.0722f*tint.b));
         inlineTone=D2D1::ColorF(tint.r*f,tint.g*f,tint.b*f,1.f);

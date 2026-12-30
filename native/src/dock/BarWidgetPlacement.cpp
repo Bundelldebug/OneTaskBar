@@ -1,4 +1,5 @@
 #include "dock/BarWidgets.h"
+#include "gfx/Colours.h"
 #include "dock/WidgetPlacement.h"
 
 #include "shell/DataStore.h"
@@ -407,14 +408,14 @@ void BarWidgets::ShowGuide(const RECT& area, int mark) {
     const float scale = guide->Scale(), w = (area.right-area.left)/scale, h = (area.bottom-area.top)/scale;
     guide->Draw([&](ID2D1DeviceContext* c) {
         Com<ID2D1SolidColorBrush> b;
-        if (FAILED(c->CreateSolidColorBrush(D2D1::ColorF(0x5A9BE6, mark < 0 ? .11f : .17f), b.Put()))) return;
+        if (FAILED(c->CreateSolidColorBrush(D2D1::ColorF(colour::kPlaceFill, mark < 0 ? .11f : .17f), b.Put()))) return;
         const auto box = D2D1::RoundedRect(D2D1::RectF(1,1,w-1,h-1),h/2,h/2);
         c->FillRoundedRectangle(box, b.Get());
-        b->SetColor(D2D1::ColorF(0x86B5FF, mark < 0 ? .48f : .82f));
+        b->SetColor(D2D1::ColorF(colour::kPlaceEdge, mark < 0 ? .48f : .82f));
         c->DrawRoundedRectangle(box,b.Get(),1.f);
         if (mark >= 0) {
             const float x = std::clamp(mark/scale, 2.f, std::max(2.f,w-2.f));
-            b->SetColor(D2D1::ColorF(0xCBE4FF));
+            b->SetColor(D2D1::ColorF(colour::kPlaceMark));
             c->FillRoundedRectangle(D2D1::RoundedRect({x-1.5f,3,x+1.5f,h-3},1.5f,1.5f),b.Get());
         }
     });
@@ -463,11 +464,11 @@ void BarWidgets::TrackDrag(POINT p) {
         dragGhost->Place(p.x+int(12*scale),p.y+int(15*scale),int(std::ceil(w*scale)),int(std::ceil(30*scale)));
         dragGhost->Draw([&](ID2D1DeviceContext* c) {
             Com<ID2D1SolidColorBrush> b;
-            if (FAILED(c->CreateSolidColorBrush(D2D1::ColorF(0x244675,.96f),b.Put()))) return;
+            if (FAILED(c->CreateSolidColorBrush(D2D1::ColorF(colour::kPlaceTag,.96f),b.Put()))) return;
             const auto shape = D2D1::RoundedRect({1,1,w-1,29},14,14);
             c->FillRoundedRectangle(shape,b.Get());
-            b->SetColor(D2D1::ColorF(0xD1E6FF,.85f)); c->DrawRoundedRectangle(shape,b.Get());
-            draw::Label(c,label,13,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,{8,0,w-8,30},D2D1::ColorF(0xFFFFFF),false);
+            b->SetColor(D2D1::ColorF(colour::kPlaceTagEdge,.85f)); c->DrawRoundedRectangle(shape,b.Get());
+            draw::Label(c,label,13,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,{8,0,w-8,30},D2D1::ColorF(colour::kWhite),false);
         });
     }
     return TrackWidgetLane(p);

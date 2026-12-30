@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include "system/NotificationFeed.h"
+#include "gfx/Colours.h"
 #include <string>
 #include <vector>
 
@@ -39,7 +40,7 @@ struct Item {
     std::wstring file;   // recording: the video being written
     std::wstring key, label;
     std::shared_ptr<const NotificationFeed::Item> notice;
-    UINT accent = 0x5269CA;
+    UINT accent = colour::kActivity;
     bool lightInk = true;
     std::shared_ptr<LiveActivityArtwork> artwork;
     // the live sources: the line on top (the name or main fact), the thinner one below (time, details),

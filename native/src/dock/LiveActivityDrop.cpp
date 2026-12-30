@@ -1,4 +1,5 @@
 #include "dock/LiveActivityDrop.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include "dock/TopBar.h"
@@ -18,7 +19,7 @@ LiveActivityDrop::~LiveActivityDrop() {
 }
 bool LiveActivityDrop::TunedPlate(ID2D1DeviceContext* dc,const D2D1_RECT_F& box,float)const{
     if(companionPixels<=0)return false;
-    Com<ID2D1SolidColorBrush> brush;dc->CreateSolidColorBrush(D2D1::ColorF(0x191B20),brush.Put());
+    Com<ID2D1SolidColorBrush> brush;dc->CreateSolidColorBrush(D2D1::ColorF(colour::kActivityCard),brush.Put());
     if(!brush)return false;
     dc->FillRoundedRectangle(D2D1::RoundedRect(box,16,16),brush.Get());return true;
 }
@@ -53,7 +54,7 @@ D2D1_POINT_2F LiveActivityDrop::Position(float w, float, float screenWidth, floa
 void LiveActivityDrop::Content(ID2D1DeviceContext* context) {
     const auto box = D2D1::RectF(0, 0, width, height);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(companionPixels>0?D2D1::ColorF(0x191B20):live_view::Background(item), brush.Put());
+    context->CreateSolidColorBrush(companionPixels>0?D2D1::ColorF(colour::kActivityCard):live_view::Background(item), brush.Put());
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(box, 24, 24), brush.Get());
     if (item.notice) {
         live_view::ExternalCard(context, item, box, 1, [this](const auto& rect, bool open) { Spot(open ? 1 : 2, rect); });

@@ -1,4 +1,5 @@
 #include "custom/Look.h"
+#include "gfx/Colours.h"
 #include "launcher/NowBar.h"
 #include "ui/NowPlayerLayout.h"
 #include "ui/Headline.h"
@@ -635,7 +636,7 @@ void NowBar::ShapeGlow(D2D1_RECT_F& shape, auto& carved, ID2D1DeviceContext*& co
     }
     // Oriel's pill: the cover's colour glows round the edge (a dark cover's lifted towards white).
     if (pill_look::On() && !carved) {
-        D2D1_COLOR_F glow = media.cover ? waveTone : D2D1::ColorF(1, 1, 1, .6f);
+        D2D1_COLOR_F glow = media.cover ? waveTone : D2D1::ColorF(colour::kWhite, .6f);
         const float light = glow.r * .3f + glow.g * .59f + glow.b * .11f;
         if (light < .35f) {
             const float k = (.35f - light) / .35f * .6f;
@@ -649,7 +650,7 @@ void NowBar::ShapeGlow(D2D1_RECT_F& shape, auto& carved, ID2D1DeviceContext*& co
     // and always when it sits beside the tray (the C# embedded bar always had it).
     if (outlined) {
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(style::DockDark() ? D2D1::ColorF(1, 1, 1, 0x66 / 255.f) : D2D1::ColorF(0, 0, 0, 0x48 / 255.f), line.Put());
+        context->CreateSolidColorBrush(style::DockDark() ? D2D1::ColorF(colour::kWhite, 0x66 / 255.f) : D2D1::ColorF(colour::kBlack, 0x48 / 255.f), line.Put());
         if (line && carved) {
             context->DrawGeometry(carved.Get(), line.Get(), 1);
         } else if (line) {
@@ -802,7 +803,7 @@ void NowBar::DrawPlaybackRing(ID2D1DeviceContext*& context, float& centerY, floa
     double played = std::clamp(media.Current() / media.duration, 0.0, 1.0);
     D2D1_COLOR_F tone = player.Tone();
     Com<ID2D1SolidColorBrush> track, brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .18f), track.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, .18f), track.Put());
     context->CreateSolidColorBrush(D2D1::ColorF(tone.r, tone.g, tone.b, media.playing ? 1.f : .45f), brush.Put());
     const float ring = 16.5f;
     if (track) context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(coverX, centerY), ring, ring), track.Get(), 2.2f);
@@ -853,7 +854,7 @@ void NowBar::DrawRoundedCover(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, ID2
         draw::Cover(context, player.Cover(), cover, coverRadius);
     } else {
         Com<ID2D1SolidColorBrush> face;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .12f), face.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, .12f), face.Put());
         if (face) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(coverX, centerY), coverRadius, coverRadius), face.Get());
         glyphs::Draw(context, "volume", light, D2D1::Point2F(coverX, centerY), coverRadius);
     }
@@ -1039,7 +1040,7 @@ void NowBar::PaintSurface(const std::optional<D2D1_RECT_F>& part) {
     // The bar is the cover's dark glass in every colour mode, so its words and marks stay light (never the Fluid light
     // mode's dark ink).
     const float corner = Corner();
-    const D2D1_COLOR_F light = D2D1::ColorF(0xF4 / 255.f, 0xF8 / 255.f, 0xF5 / 255.f);
+    const D2D1_COLOR_F light = D2D1::ColorF(colour::kControlWhite);
     auto draw = [&](ID2D1DeviceContext* context) {
         ApplyShapeClip(swapEase, compactBlur, playerBlur, scale, shape, device, corner, light, context);
     };

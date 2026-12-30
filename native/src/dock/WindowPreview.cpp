@@ -1,4 +1,5 @@
 #include "dock/WindowPreview.h"
+#include "gfx/Colours.h"
 #include "core/RustFeatures.h"
 #include "shell/AdminSupport.h"
 #include "ui/GlassMenu.h"
@@ -230,7 +231,7 @@ void WindowPreviews::DrawPreviewTile(ID2D1DeviceContext* context, ID2D1SolidColo
         // A dot for the window in use, the bar of the window button for a minimized one.
         const bool low = IsIconic(tile.source);
         const float middle = tile.box.top + 13, from = tile.box.left + 6;
-        brush->SetColor(low ? material::Text(.6f * alpha) : D2D1::ColorF(style::Dark() ? 0x6FA8FF : 0x2F7FE0, alpha));
+        brush->SetColor(low ? material::Text(.6f * alpha) : D2D1::ColorF(style::Dark() ? colour::kMarkBlue : colour::kBlue, alpha));
         context->FillRoundedRectangle(D2D1::RoundedRect(low ? D2D1::RectF(from, middle + 2, from + 9, middle + 4) : D2D1::RectF(from, middle - 3, from + 6, middle + 3), low ? 1.f : 3.f, low ? 1.f : 3.f), brush);
     }
     draw::Label(context, tile.title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
@@ -241,7 +242,7 @@ void WindowPreviews::DrawPreviewTile(ID2D1DeviceContext* context, ID2D1SolidColo
     }
     glyphs::Draw(context, "close", text, D2D1::Point2F((tile.close.left + tile.close.right) / 2, (tile.close.top + tile.close.bottom) / 2), 12);
     // Under the picture until DWM has one.
-    brush->SetColor(D2D1::ColorF(0x38 / 255.f, 0x3D / 255.f, 0x3A / 255.f, alpha));
+    brush->SetColor(D2D1::ColorF(colour::kPreviewFace, alpha));
     context->FillRoundedRectangle(D2D1::RoundedRect(tile.image, kRadius, kRadius), brush);
 }
 
@@ -261,9 +262,9 @@ void WindowPreviews::DrawHeading(ID2D1DeviceContext* context) const {
 void WindowPreviews::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
         arrival.Content(context, plate, kRadius, [&] {
-            context->Clear(D2D1::ColorF(0, 0, 0, 0));
+            context->Clear(D2D1::ColorF(colour::kBlack, 0));
             Com<ID2D1SolidColorBrush> brush;
-            context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), brush.Put());
+            context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite), brush.Put());
             if (!brush) return;
             context->PushAxisAlignedClip(plate, D2D1_ANTIALIAS_MODE_ALIASED);
             DrawHeading(context);

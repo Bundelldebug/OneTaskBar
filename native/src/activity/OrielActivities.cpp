@@ -1,4 +1,5 @@
 #include "activity/OrielActivities.h"
+#include "gfx/Colours.h"
 
 #include <windows.h>
 
@@ -234,7 +235,7 @@ bool CurrentCountdown(Item& item) {
     item.detail = countdown.done ? L"완료" : Clock(item.seconds);
     item.progress = countdown.done ? 1 : 1 - item.seconds / std::max(1.0, countdown.total);
     item.label = countdown.focus ? L"focus" : L"timer";
-    item.accent = countdown.focus ? 0x1FA37A : Colour(Kind::Countdown);
+    item.accent = countdown.focus ? colour::kFocusActivity : Colour(Kind::Countdown);
     return true;
 }
 
@@ -282,7 +283,7 @@ std::vector<Item> Items() {
         item.progress = 1 - item.seconds / std::max(1.0, plan.total);
         item.label = L"power";
         item.symbol = plan.act == 5 ? "pause" : "power";
-        item.accent = 0xE5534B;
+        item.accent = colour::kFailedActivity;
         items.push_back(std::move(item));
     }
     return items;

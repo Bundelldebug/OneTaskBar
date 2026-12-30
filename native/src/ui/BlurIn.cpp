@@ -1,4 +1,5 @@
 #include "ui/BlurIn.h"
+#include "gfx/Colours.h"
 
 #include <d2d1effects.h>
 
@@ -84,7 +85,7 @@ void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& area, float sigma, con
     const UINT width = UINT(std::max(1.f, std::ceil(std::max(a.x, b.x) + pad - left)));
     const UINT height = UINT(std::max(1.f, std::ceil(std::max(a.y, b.y) + pad - top)));
     if (DrawBlurLayer(context, draw, width, height)) return;
-    side->Clear(D2D1::ColorF(0, 0, 0, 0));
+    side->Clear(D2D1::ColorF(colour::kBlack, 0));
     D2D1_MATRIX_3X2_F moved = transform;
     moved._31 -= left;
     moved._32 -= top;

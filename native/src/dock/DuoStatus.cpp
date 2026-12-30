@@ -1,4 +1,5 @@
 #include "dock/DuoStatus.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -58,7 +59,7 @@ D2D1_COLOR_F Rgb(unsigned value) {
 // Plugging in: the ring fills with a bright head, two ripples leave the gauge, and the bolt pops in and settles.
 void Pulse(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, const DuoState& state, float phase, float growth,
            ID2D1PathGeometry* fill) {
-    D2D1_COLOR_F accent = Rgb(state.darkDock ? 0x74E5B0 : 0x15875A);
+    D2D1_COLOR_F accent = Rgb(state.darkDock ? colour::kGaugePoweredDark : colour::kGaugePowered);
     brush->SetColor(Faded(accent, std::clamp((1 - phase) / .25f, 0.f, 1.f)));
     context->DrawGeometry(fill, brush, 1.9f, RoundCaps());
     for (int ripple = 0; ripple < 2; ++ripple) {
@@ -97,8 +98,8 @@ void DrawDuoStatus(ID2D1DeviceContext* context, D2D1_POINT_2F corner, const DuoS
     context->CreateSolidColorBrush(state.ink, brush.Put());
     if (state.level >= 0) {
         if (brush) {
-            D2D1_COLOR_F warning = Rgb(0xDA3345);
-            D2D1_COLOR_F colour = state.powered ? Rgb(state.darkDock ? 0x74E5B0 : 0x15875A) : state.low ? warning : state.ink;
+            D2D1_COLOR_F warning = Rgb(colour::kWarningRed);
+            D2D1_COLOR_F colour = state.powered ? Rgb(state.darkDock ? colour::kGaugePoweredDark : colour::kGaugePowered) : state.low ? warning : state.ink;
             auto track = Gauge(1);
             brush->SetColor(Faded(state.ink, .22f));
             context->DrawGeometry(track.Get(), brush.Get(), 1.9f, RoundCaps());

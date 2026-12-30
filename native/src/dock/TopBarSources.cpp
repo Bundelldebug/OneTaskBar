@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include "gfx/Colours.h"
 #include "dock/CompanionAppearance.h"
 #include "gfx/FrameClock.h"
 #include "ui/ArtworkPalette.h"
@@ -23,7 +24,7 @@ void TopBar::ArrangeSources(){
 }
 D2D1_COLOR_F TopBar::SourceTint(const companion::Row& row){
     if(row.key==L"@incoming-notice")return inlineTone;
-    auto a=D2D1::ColorF(0x6889B9);
+    auto a=D2D1::ColorF(colour::kSourceBlue);
     if(row.key==L"@media"){
         if(media.cover.Get()!=sourceAlbumArt.Get()){
             sourceAlbumArt=media.cover;
@@ -34,9 +35,9 @@ D2D1_COLOR_F TopBar::SourceTint(const companion::Row& row){
         const auto& item=activities[row.source];
         const auto face=live_view::CompactPalette(item,false,D2D1::ColorF(0));
         a=D2D1::ColorF(face.accent.r,face.accent.g,face.accent.b);
-    } else if(row.key==L"power:low")a=D2D1::ColorF(0xEB8B37);
-    else if(row.key==L"power:saver")a=D2D1::ColorF(0x50BD80);
-    else if(row.key==L"@audio")a=D2D1::ColorF(0x8D75D0);
+    } else if(row.key==L"power:low")a=D2D1::ColorF(colour::kSourceLow);
+    else if(row.key==L"power:saver")a=D2D1::ColorF(colour::kSourceSaver);
+    else if(row.key==L"@audio")a=D2D1::ColorF(colour::kSourceAudio);
     // A source-colored matte with a dark floor and bounded luminance, not a translucent gray plate.
     const float l=.2126f*a.r+.7152f*a.g+.0722f*a.b;
     const float factor=std::min(.67f,.34f/std::max(.01f,l));
@@ -58,7 +59,7 @@ void TopBar::SourceBadge(ID2D1DeviceContext* c,const companion::Row& row,float d
             return;
         }
     }
-    glyphs::Draw(c,row.glyph.c_str(),D2D1::ColorF(0xffffff),{d*.5f,d*.5f},d*.52f);
+    glyphs::Draw(c,row.glyph.c_str(),D2D1::ColorF(colour::kWhite),{d*.5f,d*.5f},d*.52f);
 }
 void TopBar::ExpandForSatellites(RECT& center)const{
     // Departed apps no longer take input; their reserved room retracts over the same
@@ -88,7 +89,7 @@ void TopBar::PlaceSatellite(const size_t& index, auto& sat, auto& row, const boo
         sat.paintToken=token;
         sat.face->Draw([&](ID2D1DeviceContext* c){
             SourceBadge(c,*row,32);
-            if(sourceDropKey==row->key)companion_look::Solid(c,{0,0,32,32},16,D2D1::ColorF(1,1,1,.24f));
+            if(sourceDropKey==row->key)companion_look::Solid(c,{0,0,32,32},16,D2D1::ColorF(colour::kWhite,.24f));
         });
     }
     if(!sat.face->Visible())sat.face->Show();

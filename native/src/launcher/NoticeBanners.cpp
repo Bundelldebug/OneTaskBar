@@ -1,4 +1,5 @@
 #include "system/SoundFile.h"
+#include "gfx/Colours.h"
 #include "ui/Loc.h"
 #include "launcher/NoticeBanners.h"
 #include "dock/TopBar.h"
@@ -45,8 +46,6 @@ ULONGLONG PopupLifetimeMs() {
     data::Load(L"settings.json", settings);
     return ULONGLONG(prefs::kPopupSeconds.Read(settings)) * 1000;
 }
-
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 std::wstring Key(const NotificationFeed::Item& item) { return item.appId + L"|" + std::to_wstring(item.id); }
 
@@ -317,7 +316,7 @@ void NoticeBanners::PaintBannerFace(auto& banner, float& height, float& width, D
         // The words are always light: over a bright screen the glass darkens until they can be read (4.5:1).
         const float bright = float(std::clamp((banner->brightness - .25) / .5, 0.0, 1.0));
         Com<ID2D1SolidColorBrush> shade;
-        context->CreateSolidColorBrush(D2D1::ColorF(.055f, .062f, .078f, .55f * bright), shade.Put());
+        context->CreateSolidColorBrush(colour::Of(colour::kBannerShadow, .55f * bright), shade.Put());
         if (shade && bright > 0) context->FillRoundedRectangle(D2D1::RoundedRect(shape, round, round), shade.Get());
         return;
     }
@@ -327,7 +326,7 @@ void NoticeBanners::PaintBannerFace(auto& banner, float& height, float& width, D
     if (face)
         context->FillRoundedRectangle(D2D1::RoundedRect(shape, radius, radius), face.Get());
     Com<ID2D1SolidColorBrush> edge;
-    context->CreateSolidColorBrush(style::Day() ? D2D1::ColorF(0, 0, 0, .14f) : D2D1::ColorF(1, 1, 1, .14f), edge.Put());
+    context->CreateSolidColorBrush(style::Day() ? D2D1::ColorF(colour::kBlack, .14f) : D2D1::ColorF(colour::kWhite, .14f), edge.Put());
     auto within = D2D1::RectF(.6f, .6f, width - .6f, height - .6f);
     if (edge)
         context->DrawRoundedRectangle(D2D1::RoundedRect(within, radius - .6f, radius - .6f), edge.Get(), 1.2f);
@@ -390,8 +389,8 @@ void NoticeBanners::Paint(Banner* banner) {
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
         PaintBannerFace(banner, height, width, shape, legibility, pill, context);
     });
-    D2D1_COLOR_F muted = pill ? fluid_look::Faded() : Argb(255, 0xC4, 0xC7, 0xCE), title = pill ? fluid_look::Ink() : Argb(255, 0xF6, 0xF7, 0xF9),
-                 words = pill ? fluid_look::Ink(.82f) : Argb(255, 0xD3, 0xD6, 0xDC);
+    D2D1_COLOR_F muted = pill ? fluid_look::Faded() : D2D1::ColorF(colour::kBannerEdge), title = pill ? fluid_look::Ink() : D2D1::ColorF(colour::kBannerFace),
+                 words = pill ? fluid_look::Ink(.82f) : D2D1::ColorF(colour::kBannerShade);
     const auto& entry = banner->Entry();
     size_t count = banner->entries.size();
     surface.Draw([&](ID2D1DeviceContext* context) {
@@ -413,8 +412,8 @@ void NoticeBanners::PaintCompact(Banner* banner, ID2D1DeviceContext* context, ID
     const auto& entry = banner->Entry();
     float width = banner->width, height = banner->height;
     bool pill = style::Fluid();
-    D2D1_COLOR_F muted = pill ? fluid_look::Faded() : Argb(255, 0xC4, 0xC7, 0xCE), title = pill ? fluid_look::Ink() : Argb(255, 0xF6, 0xF7, 0xF9),
-                 words = pill ? fluid_look::Ink(.82f) : Argb(255, 0xD3, 0xD6, 0xDC);
+    D2D1_COLOR_F muted = pill ? fluid_look::Faded() : D2D1::ColorF(colour::kBannerEdge), title = pill ? fluid_look::Ink() : D2D1::ColorF(colour::kBannerFace),
+                 words = pill ? fluid_look::Ink(.82f) : D2D1::ColorF(colour::kBannerShade);
     if (pill && entry.Face() && fluid::IconGlows())
         IconSpill(context, entry.Face().Get(), D2D1::RectF(0, 0, width, height), std::min(banner->Corner(), height / 2));
     float icon = picture ? 37.f : 0.f, room = std::max(1.f, width - 44 - icon);

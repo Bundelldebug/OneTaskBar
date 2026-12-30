@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "core/Json.h"
+#include "gfx/Colours.h"
 #include "launcher/QuickPanel.h"
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
@@ -20,13 +21,12 @@ using draw::TextWidth;
 
 namespace {
 
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
-D2D1_COLOR_F Card() { return Argb(0x18, 255, 255, 255); }
-D2D1_COLOR_F Inactive() { return Argb(0x2A, 0, 0, 0); }
-D2D1_COLOR_F White() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
-D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
-D2D1_COLOR_F Ink() { return D2D1::ColorF(1, 1, 1); }
-D2D1_COLOR_F Soft() { return Argb(255, 0xDB, 0xE3, 0xDF); }
+D2D1_COLOR_F Card() { return D2D1::ColorF(colour::kWhite, 0x18 / 255.f); }
+D2D1_COLOR_F Inactive() { return D2D1::ColorF(colour::kBlack, 0x2A / 255.f); }
+D2D1_COLOR_F White() { return D2D1::ColorF(colour::kControlWhite); }
+D2D1_COLOR_F OnLight() { return D2D1::ColorF(colour::kDarkInk); }
+D2D1_COLOR_F Ink() { return D2D1::ColorF(colour::kWhite); }
+D2D1_COLOR_F Soft() { return D2D1::ColorF(colour::kClassicMuted); }
 
 constexpr float kSectionGap = 10, kPairGap = 10;
 
@@ -124,7 +124,7 @@ void QuickPanel::DrawClassicVolume(ID2D1DeviceContext*& context, float& inner, f
     }
     float mid = (card.left + card.right) / 2;
     D2D1_RECT_F handle = D2D1::RectF(mid - 34, card.bottom - 11, mid + 34, card.bottom);
-    Press(context, kExpand, handle, [&] { fill(D2D1::RectF(mid - 14, card.bottom - 7, mid + 14, card.bottom - 4), 1.5f, Argb(0x70, 0xF4, 0xF8, 0xF5)); });
+    Press(context, kExpand, handle, [&] { fill(D2D1::RectF(mid - 14, card.bottom - 7, mid + 14, card.bottom - 4), 1.5f, D2D1::ColorF(colour::kControlWhite, 0x70 / 255.f)); });
 }
 
 void QuickPanel::DrawClassicSliderSection(ID2D1DeviceContext*& context, float& left, float& right, auto& fill, auto& disc,

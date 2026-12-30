@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "desktop/WidgetTiles.h"
+#include "gfx/Colours.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -15,7 +16,7 @@ namespace {
 D2D1_COLOR_F PlaceInk(const TileScheme& scheme) {
     if (scheme.monochrome) return scheme.ink;
     bool darkCard = scheme.surface.r + scheme.surface.g + scheme.surface.b < 1.5f;
-    return darkCard ? D2D1::ColorF(0x8CC4FF) : D2D1::ColorF(0x2F6FDB);
+    return darkCard ? D2D1::ColorF(colour::kWidgetRainPale) : D2D1::ColorF(colour::kWidgetRain);
 }
 }  // namespace
 

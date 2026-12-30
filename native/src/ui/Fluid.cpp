@@ -1,4 +1,5 @@
 #include "ui/Fluid.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,10 +17,9 @@ namespace {
 
 // Fluid.GlowNone / GlowCustom / GlowAuto and the preset colours.
 constexpr int kNone = 5, kCustom = 6, kAuto = 7;
-constexpr UINT32 kPresets[] = {0xFF8A3D, 0xFF5C9E, 0x9A6BFF, 0x3D9BFF, 0x3DD68C};
-constexpr UINT32 kFallback = 0xFF8A3D, kSilver = 0xE4EAF4;
+constexpr UINT32 kFallback = colour::kGlowOrange, kSilver = colour::kGlowSilver;
 
-UINT32 colour = kFallback;
+UINT32 glow = kFallback;
 bool on = true, automatic = false;
 UINT32 wallpaperColour = kFallback;
 ULONGLONG wallpaperAt = 0;
@@ -79,20 +79,20 @@ void fluid::Reload(const Json& settings) {
     iconColours = on && settings["FluidIconGlow"].Bool(true);
     automatic = choice == kAuto;
     if (choice == kAuto) {
-        colour = FromWallpaper();
+        glow = FromWallpaper();
         return;
     }
     if (choice == kCustom) {
         // "#AARRGGBB" or "#RRGGBB".
         std::wstring text = settings["FluidGlowColor"].String();
-        colour = text.size() >= 7 && text[0] == L'#' ? UINT32(wcstoul(text.c_str() + text.size() - 6, nullptr, 16)) : kFallback;
+        glow = text.size() >= 7 && text[0] == L'#' ? UINT32(wcstoul(text.c_str() + text.size() - 6, nullptr, 16)) : kFallback;
     } else {
-        colour = kPresets[choice < 5 ? choice : 0];
+        glow = colour::kGlowPresets[choice < 5 ? choice : 0];
     }
 }
 
 D2D1_COLOR_F fluid::Tint(D2D1_COLOR_F c) {
-    const UINT32 chosen = automatic ? FromWallpaper() : colour;
+    const UINT32 chosen = automatic ? FromWallpaper() : glow;
     const double gr = ((chosen >> 16) & 255) / 255.0, gg = ((chosen >> 8) & 255) / 255.0, gb = (chosen & 255) / 255.0;
     const double top = std::max({gr, gg, gb}), span = top - std::min({gr, gg, gb});
     // The design's own glow, 0xFF8A3D: hue 23.8 degrees, saturation .76.
@@ -114,7 +114,7 @@ D2D1_COLOR_F fluid::Tint(D2D1_COLOR_F c) {
 
 D2D1_COLOR_F fluid::WallpaperLight() { return D2D1::ColorF(FromWallpaper()); }
 
-D2D1_COLOR_F fluid::Glow(int alpha) { return D2D1::ColorF(automatic ? FromWallpaper() : colour, on ? alpha / 255.f : 0.f); }
+D2D1_COLOR_F fluid::Glow(int alpha) { return D2D1::ColorF(automatic ? FromWallpaper() : glow, on ? alpha / 255.f : 0.f); }
 
 D2D1_COLOR_F fluid::Pale(int alpha) {
     D2D1_COLOR_F c = Glow(alpha);

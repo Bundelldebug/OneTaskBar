@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "ui/BudsSymbol.h"
+#include "gfx/Colours.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/MediaCard.h"
@@ -13,7 +14,6 @@ using draw::Label;
 
 namespace {
 
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 // NowBar.Clock: m:ss, h:mm:ss from an hour.
 std::wstring Time(double seconds) {
@@ -44,12 +44,12 @@ void MediaCard::DrawClassicRoute(ID2D1DeviceContext*& context, auto& media, auto
     double value = SeekValue(media);
     bool canSeek = media.canSeek && media.duration > 0;
     D2D1_RECT_F track = D2D1::RectF(barLeft, mid - 3, barRight, mid + 3);
-    brush->SetColor(Argb(0x26, 0, 0, 0));
+    brush->SetColor(D2D1::ColorF(colour::kBlack, 0x26 / 255.f));
     context->FillRoundedRectangle(D2D1::RoundedRect(track, 3, 3), brush.Get());
-    brush->SetColor(Argb(0x28, 0x8B, 0x96, 0x92));
+    brush->SetColor(D2D1::ColorF(colour::kSliderTrack, 0x28 / 255.f));
     context->DrawRoundedRectangle(D2D1::RoundedRect(track, 3, 3), brush.Get(), .7f);
     float filled = (barRight - barLeft) * float(std::clamp(value, 0.0, 1.0));
-    brush->SetColor(Argb(0xFF, 0xF4, 0xF8, 0xF5));
+    brush->SetColor(D2D1::ColorF(colour::kControlWhite));
     if (filled > 0) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(barLeft, mid - 3, barLeft + filled, mid + 3), std::min(3.f, filled / 2), 3), brush.Get());
     if (canSeek) {
         float thumb = barLeft + 5 + (barRight - barLeft - 10) * float(std::clamp(value, 0.0, 1.0));
@@ -72,10 +72,10 @@ void MediaCard::DrawClassicControl(ID2D1DeviceContext*& context, auto& media, au
     hooks.press(id, box, [&] {
         bool enabled = Enabled(id, media);
         if (circle) {
-            brush->SetColor(Argb(enabled ? 255 : 102, 0xF4, 0xF8, 0xF5));
+            brush->SetColor(D2D1::ColorF(colour::kControlWhite, (enabled ? 255 : 102) / 255.f));
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, centerY), 18, 18), brush.Get());
         }
-        D2D1_COLOR_F colour = circle ? Argb(255, 25, 34, 30) : ink;
+        D2D1_COLOR_F colour = circle ? D2D1::ColorF(colour::kDarkInk) : ink;
         if (!enabled) colour.a = .4f;
         glyphs::Draw(context, glyph, colour, D2D1::Point2F(x, centerY), 20);
     });
@@ -84,8 +84,8 @@ void MediaCard::DrawClassicControl(ID2D1DeviceContext*& context, auto& media, au
 void MediaCard::DrawClassic(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const MediaSession::State& media, const std::wstring& deviceName, const Hooks& hooks) {
     float left = rect.left + 14, right = rect.right - 14;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(Argb(0x18, 255, 255, 255), brush.Put());
-    D2D1_COLOR_F ink = D2D1::ColorF(1, 1, 1), muted = media.active ? Argb(255, 0xE0, 0xE7, 0xE4) : Argb(255, 0xDB, 0xE3, 0xDF);
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, 0x18 / 255.f), brush.Put());
+    D2D1_COLOR_F ink = D2D1::ColorF(colour::kWhite), muted = media.active ? D2D1::ColorF(colour::kClassicArtist) : D2D1::ColorF(colour::kClassicMuted);
     std::string device = deviceName.find(L"Buds") != std::wstring::npos || deviceName.find(L"헤드") != std::wstring::npos || deviceName.find(L"이어") != std::wstring::npos
                              ? "headphones"
                              : "volume";

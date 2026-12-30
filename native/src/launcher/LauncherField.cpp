@@ -1,4 +1,5 @@
 #include "launcher/LauncherField.h"
+#include "gfx/Colours.h"
 
 #include "ui/Draw.h"
 #include "ui/FluidLook.h"
@@ -35,10 +36,10 @@ void LauncherField::Reset(HWND window) {
 void LauncherField::DrawSearchText(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, double& arrived, bool& compact,
     float& height, auto& brush) {
     if (compact) {
-        D2D1_COLOR_F ink = style::Dark() ? material::Text() : D2D1::ColorF(0x414953);
+        D2D1_COLOR_F ink = style::Dark() ? material::Text() : D2D1::ColorF(colour::kFieldInk);
         D2D1_COLOR_F muted = ink;
         muted.a = .58f;
-        brush->SetColor(style::Dark() ? D2D1::ColorF(0x434B56) : D2D1::ColorF(0xFFFFFF, .94f));
+        brush->SetColor(style::Dark() ? D2D1::ColorF(colour::kFieldDark) : D2D1::ColorF(colour::kWhite, .94f));
         context->FillRoundedRectangle(D2D1::RoundedRect(box, height / 2, height / 2), brush.Get());
         glyphs::Draw(context, "search", muted, D2D1::Point2F(box.left + 18, box.top + height / 2), 14);
         field.Draw(context, D2D1::RectF(box.left + 32, box.top, box.right - 12, box.bottom), 12, ink, L"검색", muted);
@@ -54,7 +55,7 @@ void LauncherField::DrawSearchText(ID2D1DeviceContext*& context, const D2D1_RECT
         fluid_look::Rim(context, shown, round, 1.6f, .08f, field.Focused() ? 1.f : .6f);
     } else {
         context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());
-        brush->SetColor(field.Focused() ? D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1) : D2D1::ColorF(0x7F / 255.f, 0x8B / 255.f, 0x9B / 255.f, 0x50 / 255.f));
+        brush->SetColor(field.Focused() ? D2D1::ColorF(colour::kFieldFocus) : D2D1::ColorF(colour::kFieldEdge, 0x50 / 255.f));
         context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
     }
     if (growing) {

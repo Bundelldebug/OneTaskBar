@@ -1,4 +1,5 @@
 #include "gfx/FrameClock.h"
+#include "gfx/Colours.h"
 #include "launcher/DetailPanel.h"
 
 #include "ui/Draw.h"
@@ -30,7 +31,7 @@ D2D1_RECT_F DetailPanel::DrawReferenceConnection(ID2D1DeviceContext* context) {
     auto ink = material::Text();
     D2D1_RECT_F group = D2D1::RectF(20, 208, width - 20, height - 68);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(0x364758, .22f), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kGlassCard, .22f), brush.Put());
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(group, 32, 32), brush.Get());
     RevealRow(context, 0, [&] {
         DrawRescanControl(context, ink);
@@ -42,9 +43,9 @@ D2D1_RECT_F DetailPanel::DrawReferenceConnection(ID2D1DeviceContext* context) {
                     D2D1::RectF(group.left + 28, radioKey.top, group.right - 70, radioKey.bottom), ink, false);
         float x = group.right - 34, y = (radioKey.top + radioKey.bottom) / 2;
         if (!brush) return;
-        brush->SetColor(on ? D2D1::ColorF(0x387EF7) : D2D1::ColorF(0x687888));
+        brush->SetColor(on ? D2D1::ColorF(colour::kSwitchOn) : D2D1::ColorF(colour::kSwitchOff));
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x - 16, y - 9, x + 16, y + 9), 9, 9), brush.Get());
-        brush->SetColor(D2D1::ColorF(0xFFFFFF));
+        brush->SetColor(D2D1::ColorF(colour::kWhite));
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + (on ? 7.f : -7.f), y), 7, 7), brush.Get());
     });
     float center = width / 2, bottom = group.bottom;

@@ -1,4 +1,5 @@
 #include "ui/Headline.h"
+#include "gfx/Colours.h"
 #include "ui/CompactActivityFace.h"
 #include "launcher/ActivityChips.h"
 #include "core/RustFeatures.h"
@@ -63,7 +64,7 @@ void Fill(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D
 // A progress ring around a chip's symbol disc.
 void Ring(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float radius, double progress, D2D1_COLOR_F color) {
     Com<ID2D1SolidColorBrush> track, brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .18f), track.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, .18f), track.Put());
     context->CreateSolidColorBrush(color, brush.Put());
     if (!track || !brush) return;
     context->DrawEllipse(D2D1::Ellipse(centre, radius, radius), track.Get(), 2.2f);
@@ -89,7 +90,7 @@ void Ring(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float radius, doubl
 
 // The dock's charging colours (BatteryPill.ChargeBrush at rest: purple, cyan and blue) across a disc.
 Com<ID2D1Brush> ChargeBrush(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    D2D1_GRADIENT_STOP stops[] = {{0.f, Rgb(0x38C3F4)}, {.48f, Rgb(0x1D4EF5)}, {1.f, Rgb(0x8160FD)}};
+    D2D1_GRADIENT_STOP stops[] = {{0.f, Rgb(colour::kChargeBlue)}, {.48f, Rgb(colour::kChargeDeep)}, {1.f, Rgb(colour::kChargeViolet)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> run;
     context->CreateGradientStopCollection(stops, 3, collection.Put());
@@ -128,7 +129,7 @@ std::wstring Identity(const activity::Item& item) { return activity::Key(item); 
 void Dots(ID2D1DeviceContext* context, const D2D1_RECT_F& box, int count, int index) {
     if (count < 2) return;
     Com<ID2D1SolidColorBrush> dot;
-    context->CreateSolidColorBrush(Rgb(0xFFFFFF), dot.Put());
+    context->CreateSolidColorBrush(Rgb(colour::kWhite), dot.Put());
     float middle = (box.left + box.right) / 2;
     for (int d = 0; dot && d < count && d < 8; ++d) {
         dot->SetOpacity(d == index ? .95f : .35f);
@@ -155,7 +156,7 @@ void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activit
     const D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     const float r = size / 2;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(0x111216), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kChipCard), brush.Put());
     if (!brush) return;
     context->FillEllipse(D2D1::Ellipse(centre, r, r), brush.Get());
     Com<ID2D1EllipseGeometry> label;
@@ -168,18 +169,18 @@ void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activit
     if (auto* bitmap = item.icon.empty() ? nullptr : Icons::Get(context, item.icon, int(art * scale + .5f), item.icon, false)) {
         context->DrawBitmap(bitmap, D2D1::RectF(centre.x - art / 2, centre.y - art / 2, centre.x + art / 2, centre.y + art / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     } else {
-        brush->SetColor(D2D1::ColorF(0x7B61FF));
+        brush->SetColor(D2D1::ColorF(colour::kRingViolet));
         context->FillEllipse(D2D1::Ellipse(centre, r - 3, r - 3), brush.Get());
         // a light streak shows the turning even without a picture
-        brush->SetColor(D2D1::ColorF(0xFFFFFF, .35f));
+        brush->SetColor(D2D1::ColorF(colour::kWhite, .35f));
         context->FillRectangle(D2D1::RectF(centre.x - 1.2f, centre.y - r, centre.x + 1.2f, centre.y - 4), brush.Get());
     }
     context->SetTransform(before);
     if (label) context->PopLayer();
     // the record's grooves and a fixed sheen (no spindle hole: the cover stays whole)
-    brush->SetColor(D2D1::ColorF(0x000000, .28f));
+    brush->SetColor(D2D1::ColorF(colour::kBlack, .28f));
     for (float g : {.86f, .7f}) context->DrawEllipse(D2D1::Ellipse(centre, r * g, r * g), brush.Get(), .8f);
-    brush->SetColor(D2D1::ColorF(0xFFFFFF, .18f));
+    brush->SetColor(D2D1::ColorF(colour::kWhite, .18f));
     context->DrawEllipse(D2D1::Ellipse(centre, r - .6f, r - .6f), brush.Get(), 1.2f);
 }
 }  // namespace
@@ -1136,14 +1137,14 @@ void ActivityChips::DrawChipClose(auto& local, const bool& fluid, const double& 
 
 void ActivityChips::DrawCopyKey(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
     const bool& copied) {
-    const D2D1_COLOR_F blue = Rgb(0x3D7BFF), green = Rgb(0x2FC26B);
+    const D2D1_COLOR_F blue = Rgb(colour::kCodeBlue), green = Rgb(colour::kDoneGreen);
     const D2D1_RECT_F mark = D2D1::RectF(box.left + 16, box.top + 14, box.left + 44, box.top + 42);
     Fill(context, mark, 14, copied ? green : blue);
     Symbol(context, copied ? L"\xE73E" : L"\xE72E", 13, mark, light);
     draw::Label(context, loc::T(L"로그인 코드"), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(mark.right + 10, box.top + 12, box.right - 110, box.top + 30),
-                Rgb(0xFFFFFF), false);
+                Rgb(colour::kWhite), false);
     draw::Label(context, item.detail, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(mark.right + 10, box.top + 28, box.right - 110, box.top + 44),
-                Rgb(0xFFFFFF, .6f), false);
+                Rgb(colour::kWhite, .6f), false);
     const std::wstring button = copied ? loc::T(L"복사됨") : loc::T(L"복사");
     const float buttonWidth = draw::TextWidth(button, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD) + (copied ? 40 : 28);
     const D2D1_RECT_F copyKey = D2D1::RectF(box.right - 16 - buttonWidth, box.top + 14, box.right - 16, box.top + 42);
@@ -1163,7 +1164,7 @@ void ActivityChips::DrawCopyKey(const D2D1_COLOR_F& light, ID2D1DeviceContext*& 
         const D2D1_RECT_F cellBox = D2D1::RectF(left, box.top + 58, left + cell, box.top + 102);
         // after the copy each box goes green, one after another (about 55 ms apart).
         float turn = copied ? std::clamp(float((since - double(i) * 55) / 120), 0.f, 1.f) : 0.f;
-        D2D1_COLOR_F face = Rgb(0xFFFFFF, .1f);
+        D2D1_COLOR_F face = Rgb(colour::kWhite, .1f);
         face = D2D1::ColorF(face.r + (green.r - face.r) * turn, face.g + (green.g - face.g) * turn, face.b + (green.b - face.b) * turn, .1f + .75f * turn);
         Fill(context, cellBox, 9, face);
         draw::Label(context, std::wstring(1, digits[i]), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, cellBox, light, false);
@@ -1196,13 +1197,13 @@ float ActivityChips::ComputeKeyGrowth(const double& atNow, const bool& reveal, c
 
 void ActivityChips::DrawRecordingCard(const D2D1_COLOR_F& light, ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha) {
     const D2D1_RECT_F stopBtn = D2D1::RectF(box.left + 14, box.bottom - 42, box.left + 128, box.bottom - 12);
-    Fill(context, stopBtn, 15, Rgb(0xD93B4B, pressed == kStop ? .72f : .95f));
+    Fill(context, stopBtn, 15, Rgb(colour::kDangerRed, pressed == kStop ? .72f : .95f));
     draw::Label(context, loc::T(L"녹화 중지"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, stopBtn, light, false);
     spots.push_back(Spot{stopBtn, kStop});
     draw::Label(context, loc::T(L"화면 녹화 중"), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                D2D1::RectF(box.left + 16, box.top + 14, box.right - 110, box.top + 38), Rgb(0xFFFFFF, alpha), false);
+                D2D1::RectF(box.left + 16, box.top + 14, box.right - 110, box.top + 38), Rgb(colour::kWhite, alpha), false);
     draw::Label(context, activity::Text(item, false), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
-                D2D1::RectF(box.right - 120, box.top + 12, box.right - 16, box.top + 42), Rgb(0xFF453A, alpha), false);
+                D2D1::RectF(box.right - 120, box.top + 12, box.right - 16, box.top + 42), Rgb(colour::kDeepRed, alpha), false);
 }
 
 void ActivityChips::PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
@@ -1229,14 +1230,14 @@ void ActivityChips::PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceConte
         const float mid = (box.left + box.right) * .5f;
         const D2D1_RECT_F openBtn = D2D1::RectF(box.left + 14, box.bottom - 42, mid - 4, box.bottom - 12);
         const D2D1_RECT_F closeBtn = D2D1::RectF(mid + 4, box.bottom - 42, box.right - 14, box.bottom - 12);
-        Fill(context, openBtn, 15, Rgb(0xFF9F0A, pressed == kOpen ? .22f : .34f));
-        Fill(context, closeBtn, 15, Rgb(0xFFFFFF, pressed == kClose ? .12f : .18f));
+        Fill(context, openBtn, 15, Rgb(colour::kOrange, pressed == kOpen ? .22f : .34f));
+        Fill(context, closeBtn, 15, Rgb(colour::kWhite, pressed == kClose ? .12f : .18f));
         draw::Label(context, loc::T(L"열기"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, openBtn, light, false);
         draw::Label(context, loc::T(L"숨기기"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, closeBtn, light, false);
         spots.push_back(Spot{openBtn, kOpen});
         spots.push_back(Spot{closeBtn, kClose});
         draw::Label(context, activity::Text(item, item.kind == activity::Kind::Stopwatch), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                    D2D1::RectF(box.left + 16, box.top + 14, box.right - 16, box.top + 46), Rgb(0xFF9F0A, alpha), false);
+                    D2D1::RectF(box.left + 16, box.top + 14, box.right - 16, box.top + 46), Rgb(colour::kOrange, alpha), false);
         return;
     }
 }
@@ -1253,7 +1254,7 @@ void ActivityChips::PaintChipContents(ID2D1DeviceContext*& context, auto& item, 
                 ink, false);
     draw::Label(context, activity::Text(item), 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                 D2D1::RectF(disc.right + 8, box.top + 22, textRight, box.bottom - 4),
-                pill ? Rgb(0xFFFFFF, item.running ? .66f : .45f) : live_view::Ink(item, item.running ? .66f : .45f), false);
+                pill ? Rgb(colour::kWhite, item.running ? .66f : .45f) : live_view::Ink(item, item.running ? .66f : .45f), false);
     context->PopAxisAlignedClip();
     context->PopLayer();
     // The turns: in one bar, or the last place when not all fit.
@@ -1287,9 +1288,9 @@ void ActivityChips::DrawCardBackground(const D2D1_COLOR_F& ground, ID2D1DeviceCo
     float radius = std::max(1.f, std::min(box.bottom - box.top, box.right - box.left) / 2);
     radius = std::min(radius, 34.f);
     Fill(context, box, radius, item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
-    D2D1_COLOR_F accent = item.kind == activity::Kind::Charging ? Rgb(0x38C3F4) : Rgb(live_view::Accent(item));
+    D2D1_COLOR_F accent = item.kind == activity::Kind::Charging ? Rgb(colour::kChargeBlue) : Rgb(live_view::Accent(item));
     if (pill_look::On()) {
-        if (accent.r + accent.g + accent.b < .35f) accent = Rgb(0x9AA4B8);
+        if (accent.r + accent.g + accent.b < .35f) accent = Rgb(colour::kQuietAccent);
         pill_look::Halo(context, box, radius, accent, std::clamp(expansion, 0.f, 1.f));
     } else if (item.kind != activity::Kind::Timer && item.kind != activity::Kind::Stopwatch) {
         Glow(context, box, radius, D2D1::Point2F(box.left + 34, (box.top + box.bottom) / 2), accent, std::clamp(expansion, 0.f, 1.f));
@@ -1298,7 +1299,7 @@ void ActivityChips::DrawCardBackground(const D2D1_COLOR_F& ground, ID2D1DeviceCo
     if (style::Fluid()) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
     if (outlined) {
         Com<ID2D1SolidColorBrush> rim;
-        context->CreateSolidColorBrush(Rgb(0xFFFFFF, 0x66 / 255.f), rim.Put());
+        context->CreateSolidColorBrush(Rgb(colour::kWhite, 0x66 / 255.f), rim.Put());
         if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), radius - .5f, radius - .5f), rim.Get(), 1);
     }
 }
@@ -1310,7 +1311,7 @@ void ActivityChips::DrawChipSymbol(const D2D1_COLOR_F& light, ID2D1DeviceContext
     if (style::Fluid() && !pill) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
     if (outlined) {
         Com<ID2D1SolidColorBrush> rim;
-        context->CreateSolidColorBrush(Rgb(0xFFFFFF, 0x66 / 255.f), rim.Put());
+        context->CreateSolidColorBrush(Rgb(colour::kWhite, 0x66 / 255.f), rim.Put());
         if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), radius - .5f, radius - .5f), rim.Get(), 1);
     }
     double progress = item.progress;
@@ -1350,7 +1351,7 @@ static void DrawChipLoading(ID2D1DeviceContext* context, const activity::Item& i
         const float trackL = box.left + 16.f, trackR = box.right - 16.f;
         const float trackW = std::max(1.f, trackR - trackL);
         const float trackY = box.bottom - 4.f;
-        Fill(context, D2D1::RectF(trackL, trackY, trackR, trackY + 2.5f), 1.25f, Rgb(0xFFFFFF, .16f));
+        Fill(context, D2D1::RectF(trackL, trackY, trackR, trackY + 2.5f), 1.25f, Rgb(colour::kWhite, .16f));
         if (!light) return;
         const float from = trackL + LoadingLight(trackW);
         const float sL = std::max(trackL, from);
@@ -1377,10 +1378,10 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
         if (shape && brush) context->FillGeometry(shape.Get(), brush.Get());
         if (!cardRim) headline::Rim(context, box, radius, face.accent, 1);
         const auto tile = D2D1::RectF(box.left + 4, box.top + 4, box.left + 40, box.top + 40);
-        headline::Icon(context, item, tile, 4, radius, clock ? Rgb(0x625DE0) : face.accent);
+        headline::Icon(context, item, tile, 4, radius, clock ? Rgb(colour::kClockViolet) : face.accent);
         if (box.right - box.left > 62)
             draw::Label(context, live_view::CompactText(item), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
-                        D2D1::RectF(box.left + 44, box.top, box.right - 8, box.bottom), D2D1::ColorF(1,1,1,1), false);
+                        D2D1::RectF(box.left + 44, box.top, box.right - 8, box.bottom), D2D1::ColorF(colour::kWhite,1), false);
         context->PopLayer();
         return;
     }
@@ -1600,7 +1601,7 @@ void ActivityChips::MakeLifts() {
         } else {
             const float lead = LoadingLead();
             const float track = std::max(1.f, box.w - lead - 16), light = track * .34f;
-            const auto accent = live_view::CompactPalette(items[i], pill_look::On(), Rgb(0x000000, .94f)).accent;
+            const auto accent = live_view::CompactPalette(items[i], pill_look::On(), Rgb(colour::kBlack, .94f)).accent;
             const D2D1_RECT_F bar = D2D1::RectF(left + lead * scale, top + (box.h - 4) * scale, left + (lead + track) * scale, top + (box.h - 1.5f) * scale);
             const RECT window{LONG(std::floor(bar.left)), LONG(std::floor(bar.top)), LONG(std::ceil(bar.right)), LONG(std::ceil(bar.bottom))};
             const int width = int(std::ceil(light * scale)) + 1, height = int(window.bottom - window.top);
@@ -1648,7 +1649,7 @@ void ActivityChips::Paint() {
     spots.clear();
     lifted = style::Animations() && discTimer && Still();
     auto local = [this](const Box& box) { return D2D1::RectF(box.x - host.x, box.y - host.y, box.x - host.x + box.w, box.y - host.y + box.h); };
-    const D2D1_COLOR_F ground = Rgb(0x000000, .94f), light = Rgb(0xFFFFFF);
+    const D2D1_COLOR_F ground = Rgb(colour::kBlack, .94f), light = Rgb(colour::kWhite);
     const bool fluid = style::FluidMotion() && style::Animations();
     const double now = FrameClock::Paced();
     // The window takes the pointer only on its pieces.

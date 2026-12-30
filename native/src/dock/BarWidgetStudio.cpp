@@ -1,4 +1,5 @@
 #include "dock/BarWidgets.h"
+#include "gfx/Colours.h"
 #include "dock/ReferenceLocalWidgets.h"
 #include "activity/OrielActivities.h"
 #include "system/AiUsage.h"
@@ -39,7 +40,7 @@ struct Canvas {
         muted.a=.65f;
         hair.a=.16f;
         field.a=.07f;
-        accent=D2D1::ColorF(light?0x1765B5:0x80B9FA);
+        accent=D2D1::ColorF(light?colour::kStudioAccentLight:colour::kStudioAccent);
         c->CreateSolidColorBrush(ink,b.Put());
     }
     void rect(float x,float y,float w,float h,float r,D2D1_COLOR_F col){
@@ -186,7 +187,7 @@ void BarWidgets::DrawStudioForecast(ID2D1DeviceContext*& ctx, auto& canvas, cons
             int code=reportedCode(day);
             canvas.text(date(day.date,L"ddd"),19,y,54,y+23,12,canvas.ink,true);
             if(code>=0){
-                const float cx=61,cy=y+12;auto col=code<=1?D2D1::ColorF(0xEAC575):code>=51?D2D1::ColorF(0x7BB4F4):canvas.muted;
+                const float cx=61,cy=y+12;auto col=code<=1?D2D1::ColorF(colour::kStudioSun):code>=51?D2D1::ColorF(colour::kStudioRain):canvas.muted;
                 if(code<=1){canvas.b->SetColor(col);ctx->FillEllipse(D2D1::Ellipse({cx,cy},3.2f,3.2f),canvas.b.Get());for(int j=0;j<8;++j){double a=j*pi/4;canvas.line(cx+5*float(cos(a)),cy+5*float(sin(a)),cx+6.5f*float(cos(a)),cy+6.5f*float(sin(a)),col);}}
                 else {canvas.b->SetColor(col);ctx->FillEllipse(D2D1::Ellipse({cx-1,cy},4,3),canvas.b.Get());ctx->FillEllipse(D2D1::Ellipse({cx+2,cy-2},3.4f,3.4f),canvas.b.Get());if(code>=51)canvas.line(cx,cy+4,cx-2,cy+7,col);}
             }
@@ -261,11 +262,11 @@ void BarWidgets::DrawStudioClock(ID2D1DeviceContext*& ctx, auto& canvas, const f
     canvas.text(date(st,nullptr),19,231,width-19,255,13,canvas.muted,false,Align::Center);
     canvas.text(translate(L"로컬 시간 대비")+L"  "+off,19,256,width-19,282,12,canvas.muted,false,Align::Center);
     const float x=width/2,y=112,r=66;
-    canvas.b->SetColor(D2D1::ColorF(0xEEEEEF));ctx->FillEllipse(D2D1::Ellipse({x,y},r+10,r+10),canvas.b.Get());for(int i=0;i<12;++i){double a=i*pi/6;
-        float co=float(std::cos(a)),si=float(std::sin(a));canvas.line(x+(r-3)*co,y+(r-3)*si,x+r*co,y+r*si,i%3?D2D1::ColorF(0xB1B1B4):D2D1::ColorF(0x323235),i%3?2.3f:4.f);}
+    canvas.b->SetColor(D2D1::ColorF(colour::kStudioDial));ctx->FillEllipse(D2D1::Ellipse({x,y},r+10,r+10),canvas.b.Get());for(int i=0;i<12;++i){double a=i*pi/6;
+        float co=float(std::cos(a)),si=float(std::sin(a));canvas.line(x+(r-3)*co,y+(r-3)*si,x+r*co,y+r*si,i%3?D2D1::ColorF(colour::kStudioTick):D2D1::ColorF(colour::kStudioHour),i%3?2.3f:4.f);}
     auto hand=[&](double t,float length,float thick,D2D1_COLOR_F col){double a=t*2*pi-pi/2;canvas.line(x,y,x+length*float(std::cos(a)),y+length*float(std::sin(a)),col,thick);};
-    hand((st.wHour%12+st.wMinute/60.)/12.,30,7,D2D1::ColorF(0x171719));hand(st.wMinute/60.,52,4.5f,D2D1::ColorF(0x56AAC5));
-    canvas.b->SetColor(D2D1::ColorF(0x55ABC8));ctx->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),4,4),canvas.b.Get());
+    hand((st.wHour%12+st.wMinute/60.)/12.,30,7,D2D1::ColorF(colour::kStudioHand));hand(st.wMinute/60.,52,4.5f,D2D1::ColorF(colour::kStudioMinute));
+    canvas.b->SetColor(D2D1::ColorF(colour::kStudioHub));ctx->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),4,4),canvas.b.Get());
 }
 
 void BarWidgets::DrawStudioTimer(auto& canvas, const float& width, auto& translate, auto& hero, auto& row) {

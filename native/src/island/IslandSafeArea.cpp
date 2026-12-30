@@ -1,4 +1,5 @@
 #include "island/Island.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -85,7 +86,7 @@ void Island::UpdateCurtainBounds(const HMONITOR& monitor, MONITORINFO& info, con
     if (!EqualRect(&bounds, &safeBounds)) {
         safeBounds = bounds;
         safeCurtain->Place(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
-        safeCurtain->Draw([](ID2D1DeviceContext* context) { context->Clear(D2D1::ColorF(0x000000)); });
+        safeCurtain->Draw([](ID2D1DeviceContext* context) { context->Clear(D2D1::ColorF(colour::kBlack)); });
     }
     if (changed || !safeCurtain->Visible()) {
         safeCurtain->Show();

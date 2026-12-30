@@ -1,4 +1,5 @@
 #include "settings/SettingsWindow.h"
+#include "gfx/Colours.h"
 #include "settings/SettingsLayout.h"
 #include "ui/FluidLook.h"
 #include "ui/Motion.h"
@@ -27,7 +28,7 @@ void SettingsWindow::PreparePlate() {
         if (!fluid)
             return;
         auto all = D2D1::RectF(0, 0, w, h);
-        Fill(context, all, corner, style::Day() ? Rgb(0xF3F1F0, .78f) : Rgb(0x181B27, .88f));
+        Fill(context, all, corner, style::Day() ? Rgb(colour::kSettingsFluid, .78f) : Rgb(colour::kSettingsFluidDark, .88f));
         fluid_look::Field(context, all, all, corner, fluid_look::FieldAlpha(2));
         fluid_look::Rim(context, D2D1::RectF(.7f, .7f, w - .7f, h - .7f), corner, 1.2f, .16f, .85f);
     });

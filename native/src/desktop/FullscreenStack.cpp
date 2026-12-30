@@ -1,4 +1,5 @@
 #include "desktop/FullscreenMedia.h"
+#include "gfx/Colours.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FrameTimer.h"
 #include "gfx/Surface.h"
@@ -136,7 +137,7 @@ void FullscreenMedia::DrawBackCards(ID2D1DeviceContext* c, const D2D1_RECT_F& fr
     for (int i = depth; i > 0; --i) {
         const float back = (i - std::min(1.f, std::abs(offset) / (100 * scale))) * scale;
         const auto box = D2D1::RectF(front.left + back * 14, front.top - back * 8, front.right - back * 14, front.bottom - back * 9);
-        brush->SetColor(D2D1::ColorF(i == 1 ? 0x526078 : 0x8793a6, .89f));
+        brush->SetColor(D2D1::ColorF(i == 1 ? colour::kStackDotOn : colour::kStackDot, .89f));
         c->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
     }
     c->PopLayer();
@@ -149,7 +150,7 @@ void FullscreenMedia::DrawActivityFace(ID2D1DeviceContext* c, const companion::R
     const auto card = D2D1::RectF(0, 0, (box.right - box.left) / scale, (box.bottom - box.top) / scale);
     const float radius = 42 - 14 * e;
     Com<ID2D1SolidColorBrush> brush;
-    c->CreateSolidColorBrush(item ? live_view::Background(*item) : D2D1::ColorF(0x182137, .97f), brush.Put());
+    c->CreateSolidColorBrush(item ? live_view::Background(*item) : D2D1::ColorF(colour::kStackGround, .97f), brush.Put());
     if (!brush) return;
     D2D1_MATRIX_3X2_F before;
     c->GetTransform(&before);
@@ -174,7 +175,7 @@ void FullscreenMedia::DrawActivityFace(ID2D1DeviceContext* c, const companion::R
     });
     if (!own || e < .75f) within(own ? std::min(1.f, (.75f - e) * 4) : 1.f, [&] {
         const float x = 40, y = card.bottom / 2;
-        const auto ink = item ? live_view::Ink(*item) : D2D1::ColorF(1, 1, 1, 1);
+        const auto ink = item ? live_view::Ink(*item) : D2D1::ColorF(colour::kWhite, 1);
         if (item) live_view::Icon(c, *item, D2D1::RectF(x - 21, y - 21, x + 21, y + 21));
         else glyphs::Draw(c, row.glyph.empty() ? "notification" : row.glyph.c_str(), ink, D2D1::Point2F(x, y), 30);
         draw::Label(c, row.title, 16 + 4 * e, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 34, y - 25 - e * 10, card.right - 24, y), ink, false);

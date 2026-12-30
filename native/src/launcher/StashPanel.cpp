@@ -1,4 +1,5 @@
 #include "launcher/StashPanel.h"
+#include "gfx/Colours.h"
 
 #include <windowsx.h>
 #include <shellapi.h>
@@ -29,7 +30,7 @@ std::wstring Leaf(const std::wstring& path) {
     return slash == std::wstring::npos ? path : path.substr(slash + 1);
 }
 
-D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
+D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(colour::kWhite, alpha); }
 }  // namespace
 
 StashPanel::StashPanel() : surface(L"One TaskBar · 보관함", false, true) {
@@ -115,7 +116,7 @@ void StashPanel::Hide() {
 
 void StashPanel::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
-        context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        context->Clear(D2D1::ColorF(colour::kBlack, 0));
         const D2D1_RECT_F body = D2D1::RectF(2, 2, width - 2, height - 2);
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(material::Wash(dropping ? .14f : 0.f), brush.Put());
@@ -146,7 +147,7 @@ void StashPanel::Render() {
             std::wstring folder = row.path.substr(0, row.path.size() - Leaf(row.path).size());
             draw::VerbatimLabel(context, row.facts.empty() ? folder : row.facts + L"  ·  " + folder, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                                 D2D1::RectF(row.box.left + 48, middle + 1, row.remove.left - 4, row.box.bottom - 4),
-                                row.missing ? D2D1::ColorF(0xFF8A90, .95f) : White(.5f));
+                                row.missing ? D2D1::ColorF(colour::kMissingRed, .95f) : White(.5f));
             if (int(i) == hover) glyphs::Draw(context, "close", White(.75f), D2D1::Point2F((row.remove.left + row.remove.right) / 2, middle), 12);
         }
     });

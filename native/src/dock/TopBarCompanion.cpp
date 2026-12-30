@@ -1,4 +1,5 @@
 #include "ui/CompactActivityFace.h"
+#include "gfx/Colours.h"
 #include "ui/PillLook.h"
 #include "ui/NowPlayingFace.h"
 #include "ui/ArtworkPalette.h"
@@ -117,7 +118,7 @@ void TopBar::DrawGlanceShape(auto& row, const float& height, const float& mid, c
     glance->Draw([&](ID2D1DeviceContext* c){
         if (glanceHover) companion_look::Solid(c, {0, 0, width, height}, mid, CompactDockInk(2, .065f));
         PaintGlanceFace(c,row,caption,width,.4f+.6f*glanceAmount,true);
-        if(sourceDropKey==row.key)companion_look::Solid(c,shape,mid,D2D1::ColorF(1,1,1,.17f));
+        if(sourceDropKey==row.key)companion_look::Solid(c,shape,mid,D2D1::ColorF(colour::kWhite,.17f));
     });
 }
 
@@ -185,7 +186,7 @@ void TopBar::DrawSourceMedia(ID2D1DeviceContext*& context, auto& row, const std:
         live_view::Icon(context,*source,{9,7,29,27});
     } else {
         const char* glyph=source&&face.copied?"check":row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
-        glyphs::Draw(context,glyph,source?D2D1::ColorF(0xFFFFFF,a):tone(.9f*a),{glyphX,mid},home?15.f:15.5f);
+        glyphs::Draw(context,glyph,source?D2D1::ColorF(colour::kWhite,a):tone(.9f*a),{glyphX,mid},home?15.f:15.5f);
     }
     const D2D1_RECT_F title={36,1,(home||glanceRows.size()>1)?width-26:width-10,height-1};
     draw::Label(context,caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,title,ink,false);
@@ -224,7 +225,7 @@ bool TopBar::DrawGlanceIcon(ID2D1DeviceContext*& context, auto& row, const std::
         draw::VerbatimLabel(context,caption,two?12.f:13.f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{39,two?1.f:0.f,end,two?17.f:height},ink);
         if(two)draw::VerbatimLabel(context,row.detail,11.5f,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{39,16,end,33},sub);
         if(badge){
-            companion_look::Solid(context,{width-23,8,width-5,26},9,D2D1::ColorF(1,1,1,.13f*a));
+            companion_look::Solid(context,{width-23,8,width-5,26},9,D2D1::ColorF(colour::kWhite,.13f*a));
             draw::VerbatimLabel(context,std::to_wstring(inlineSenderCount),10,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,{width-23,8,width-5,26},ink);
         }
         return true;
@@ -264,14 +265,14 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
             source=&activities[row.source];
         live_view::CompactFace face{};
         if(source){
-            face=live_view::CompactPalette(*source,pill_look::On(),D2D1::ColorF(0x000000,.94f));
+            face=live_view::CompactPalette(*source,pill_look::On(),D2D1::ColorF(colour::kBlack,.94f));
             auto bg=SourceTint(row);bg.a*=a;
             companion_look::Solid(c,{0,0,w,h},mid,bg);
 
             if(face.pill)pill_look::Halo(c,{0,0,w,h},mid,face.accent,(source->running?1.f:.55f)*a);
         }
         if(!source && row.key!=L"@day"){auto bg=SourceTint(row);bg.a*=a;companion_look::Solid(c,{0,0,w,h},mid,bg);}
-        auto ink=row.key==L"@day"?tone(1):D2D1::ColorF(0xFFFFFF);ink.a*=a;
+        auto ink=row.key==L"@day"?tone(1):D2D1::ColorF(colour::kWhite);ink.a*=a;
         if (DrawGlanceIcon(c, row, caption, w, a, mid, h, ink)) return;
         if(row.key==L"@media" && media.active){
             if (DrawGlanceCover(c, w, h, mid, ink)) return;

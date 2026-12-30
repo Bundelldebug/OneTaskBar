@@ -1,4 +1,5 @@
 #include "desktop/WidgetTiles.h"
+#include "gfx/Colours.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -10,11 +11,11 @@ void WidgetTile::DrawBriefing(ID2D1DeviceContext* context, const TileScheme& sch
     float w = Width(), h = Height();
     Com<ID2D1GradientStopCollection> stops;
     Com<ID2D1LinearGradientBrush> glow;
-    D2D1_GRADIENT_STOP colours[] = {{0, D2D1::ColorF(0xE9C564)}, {1, D2D1::ColorF(0x28C7CD)}};
+    D2D1_GRADIENT_STOP colours[] = {{0, D2D1::ColorF(colour::kBriefingStart)}, {1, D2D1::ColorF(colour::kBriefingEnd)}};
     context->CreateGradientStopCollection(colours, 2, stops.Put());
     if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 14), D2D1::Point2F(0, 48)), stops.Get(), glow.Put());
     if (glow) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(34, 32), 17, 17), glow.Get());
-    glyphs::Draw(context, "brightness", D2D1::ColorF(0xFFFFFF), D2D1::Point2F(34, 32), 21);
+    glyphs::Draw(context, "brightness", D2D1::ColorF(colour::kWhite), D2D1::Point2F(34, 32), 21);
     const wchar_t* heading = now.wHour < 12 ? L"아침 브리핑입니다" : now.wHour < 17 ? L"오후 브리핑입니다" : L"저녁 브리핑입니다";
     draw::Label(context, heading, 24, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, D2D1::RectF(18, 59, w - 18, 94), scheme.ink, false);
     Weather& weather = Weather::Instance();

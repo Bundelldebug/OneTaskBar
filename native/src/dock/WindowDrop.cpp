@@ -1,4 +1,5 @@
 #include "dock/WindowDrop.h"
+#include "gfx/Colours.h"
 
 #include <dwmapi.h>
 #include <shellscalingapi.h>
@@ -24,10 +25,6 @@ float MonitorScale(HMONITOR monitor) {
     UINT x = 96, y = 96;
     if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)) || !x) return 1;
     return x / 96.f;
-}
-
-D2D1_COLOR_F Argb(unsigned value) {
-    return D2D1::ColorF(((value >> 16) & 255) / 255.f, ((value >> 8) & 255) / 255.f, (value & 255) / 255.f, (value >> 24) / 255.f);
 }
 
 void Panel(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F fill, D2D1_COLOR_F edge, float width) {
@@ -118,18 +115,18 @@ void WindowDropPreview::PlanDropArea(auto& plan, auto& pin, float& scale) {
     D2D1_RECT_F box = D2D1::RectF(0, 0, (next.right - next.left) / a, (next.bottom - next.top) / a);
     area->SetGlassShape(box, 24);
     area->Draw([&](ID2D1DeviceContext* context) {
-        Panel(context, box, 24, Argb(0x755A6868), Argb(0xDDFFFFFF), 1.5f);
+        Panel(context, box, 24, D2D1::ColorF(colour::kSnapPanel, 0x75 / 255.f), D2D1::ColorF(colour::kWhite, 0xDD / 255.f), 1.5f);
         float cx = box.right / 2, cy = box.bottom / 2;
         if (auto* bitmap = Icons::Get(context, DockIconSource(pin), int(52 * a + .5f), DockIconIdentity(pin)))
             context->DrawBitmap(bitmap, D2D1::RectF(cx - 26, cy - 51, cx + 26, cy + 1), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         float half = std::min(140.f, box.right / 2 - 8);
         draw::Label(context, pin.name, 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - half, cy + 15, cx + half, cy + 37),
-                    Argb(0xFFFFFFFF), false);
+                    D2D1::ColorF(colour::kWhite), false);
         const wchar_t* caption = plan.kind == WindowDropPlan::Popup   ? L"팝업으로 열기"
                                  : plan.kind == WindowDropPlan::Left ? L"왼쪽 분할 화면으로 열기"
                                                                      : L"오른쪽 분할 화면으로 열기";
         draw::Label(context, caption, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - half, cy + 43, cx + half, cy + 61),
-                    Argb(0xCCFFFFFF), false);
+                    D2D1::ColorF(colour::kWhite, 0xCC / 255.f), false);
     });
     area->Show();
     areaVisible = true;
@@ -153,8 +150,8 @@ void WindowDropPreview::Update(const WindowDropPlan& plan, const Pin& pin) {
         D2D1_RECT_F box = D2D1::RectF(0, 0, hintWidth / h, hintHeight / h);
         hint->SetGlassShape(box, 17);
         hint->Draw([&](ID2D1DeviceContext* context) {
-            Panel(context, box, 17, Argb(0x9A202730), cancel ? Argb(0xFFFFFFFF) : Argb(0x60FFFFFF), 1);
-            draw::Label(context, L"×  취소 · Esc", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, Argb(0xFFFFFFFF), false);
+            Panel(context, box, 17, D2D1::ColorF(colour::kSnapHint, 0x9A / 255.f), cancel ? D2D1::ColorF(colour::kWhite) : D2D1::ColorF(colour::kWhite, 0x60 / 255.f), 1);
+            draw::Label(context, L"×  취소 · Esc", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, D2D1::ColorF(colour::kWhite), false);
         });
         hint->Show();
         hintVisible = true;

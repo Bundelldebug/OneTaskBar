@@ -1,4 +1,5 @@
 #include "ui/IconShape.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -79,10 +80,10 @@ Analysis Analyze(const std::vector<BYTE>& data) {
 
 // Artwork that is not a filled shape sits on white; a mark that is nearly all white gets black (ReadBackground).
 D2D1_COLOR_F Background(const std::vector<BYTE>& data) {
-    if (data.size() < 64 * 64 * 4) return D2D1::ColorF(1, 1, 1);
+    if (data.size() < 64 * 64 * 4) return D2D1::ColorF(colour::kWhite);
     OtbIconAnalysis raw{};
     otb_icon_analyze_64(data.data(), &raw);
-    return raw.bg_dark ? D2D1::ColorF(0, 0, 0) : D2D1::ColorF(1, 1, 1);
+    return raw.bg_dark ? D2D1::ColorF(colour::kBlack) : D2D1::ColorF(colour::kWhite);
 }
 
 std::wstring Lower(std::wstring text) {
@@ -254,10 +255,10 @@ static Com<ID2D1Bitmap> RenderIconLight(ID2D1DeviceContext*& draw, auto& target,
     const float widths[] = {11, 6.5f, 3}, light[] = {.10f, .16f, .26f}, shade[] = {.06f, .10f, .16f};
     for (int i = 0; i < 3; ++i) {
         D2D1_GRADIENT_STOP stops[] = {
-            {0.f, D2D1::ColorF(1, 1, 1, std::min(1.f, light[i] * 2.2f))},
-            {.35f, D2D1::ColorF(1, 1, 1, light[i] * .5f)},
-            {.55f, D2D1::ColorF(0, 0, 0, 0)},
-            {1.f, D2D1::ColorF(0, 0, 0, shade[i])},
+            {0.f, D2D1::ColorF(colour::kWhite, std::min(1.f, light[i] * 2.2f))},
+            {.35f, D2D1::ColorF(colour::kWhite, light[i] * .5f)},
+            {.55f, D2D1::ColorF(colour::kBlack, 0)},
+            {1.f, D2D1::ColorF(colour::kBlack, shade[i])},
         };
         Com<ID2D1GradientStopCollection> collection;
         Com<ID2D1LinearGradientBrush> rim;
@@ -291,7 +292,7 @@ Com<ID2D1Bitmap> RenderTile(IWICBitmapSource* source, int pixels, D2D1_COLOR_F t
     draw->SetTarget(target.Get());
     draw->SetDpi(96, 96);
     draw->BeginDraw();
-    draw->Clear(D2D1::ColorF(0, 0, 0, 0));
+    draw->Clear(D2D1::ColorF(colour::kBlack, 0));
     draw->SetTransform(D2D1::Matrix3x2F::Translation(-2, -2) * D2D1::Matrix3x2F::Scale(unit, unit));
     Com<ID2D1SolidColorBrush> fill;
     draw->CreateSolidColorBrush(tint, fill.Put());
@@ -379,7 +380,7 @@ Com<ID2D1Bitmap> Apply(ID2D1DeviceContext* context, IWICBitmapSource* original, 
     auto data = Sample(original);
     Analysis analysis = Analyze(data);
     if (analysis.squircle) return Plain(context, original);
-    if (Spotify(identity)) result = Tile(original, pixels, D2D1::ColorF(0, 0, 0), 72);
+    if (Spotify(identity)) result = Tile(original, pixels, D2D1::ColorF(colour::kBlack), 72);
     else result = Automatic(original, pixels, Compact(identity), analysis, data);
     return result ? result : Plain(context, original);
 }
@@ -434,7 +435,7 @@ Com<IWICBitmap> iconshape::ReadBack(ID2D1Bitmap* bitmap, int size) {
     draw->SetTarget(target.Get());
     draw->SetDpi(96, 96);
     draw->BeginDraw();
-    draw->Clear(D2D1::ColorF(0, 0, 0, 0));
+    draw->Clear(D2D1::ColorF(colour::kBlack, 0));
     D2D1_SIZE_F full = bitmap->GetSize();
     float fit = size / std::max(full.width, full.height), w = full.width * fit, h = full.height * fit;
     draw->DrawBitmap(bitmap, D2D1::RectF((size - w) / 2, (size - h) / 2, (size + w) / 2, (size + h) / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);

@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "launcher/QuickPanel.h"
+#include "gfx/Colours.h"
 #include "launcher/QuickToggles.h"
 #include "gfx/FrameClock.h"
 #include "ui/Draw.h"
@@ -24,8 +25,6 @@ using draw::TextWidth;
 namespace {
 
 constexpr float kLeft = 18, kRight = 18;
-
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 bool Inside(const D2D1_RECT_F& r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
 
@@ -149,7 +148,7 @@ void QuickPanel::DrawEditFrame(ID2D1DeviceContext* context, const QuickSlot& slo
     float w = rect.right - rect.left, h = rect.bottom - rect.top;
     float corner = slot.columns == 1 || slot.rows == 1 ? std::min(w, h) / 2 : std::min(32.f, std::min(w, h) / 2);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(Argb(0x88, 255, 255, 255), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, 0x88 / 255.f), brush.Put());
     context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(rect, 1, 1), std::max(0.f, corner - 1), std::max(0.f, corner - 1)), brush.Get(), 2);
     // QuickResizeGrip: "M 7,28 C 17,26 26,17 28,7" in its 32 box, 3 wide with round ends.
     D2D1_RECT_F grip = GripRect(rect);
@@ -165,13 +164,13 @@ void QuickPanel::DrawEditFrame(ID2D1DeviceContext* context, const QuickSlot& slo
                                             D2D1::Point2F(grip.left + 28, grip.top + 7)));
         sink->EndFigure(D2D1_FIGURE_END_OPEN);
         sink->Close();
-        brush->SetColor(Argb(0xFF, 0xF4, 0xF8, 0xF5));
+        brush->SetColor(D2D1::ColorF(colour::kControlWhite));
         context->DrawGeometry(curve.Get(), brush.Get(), 3, round.Get());
     }
     D2D1_RECT_F remove = RemoveRect(rect);
     auto minus = [&] {
-        Fill(context, remove, 11.5f, Argb(0xFF, 0xF4, 0xF8, 0xF5));
-        Label(context, L"−", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, remove, Argb(0xFF, 0xF6, 0x6C, 0x77), false);
+        Fill(context, remove, 11.5f, D2D1::ColorF(colour::kControlWhite));
+        Label(context, L"−", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, remove, D2D1::ColorF(colour::kRemoveRed), false);
     };
     // While the group's contents are edited the other widgets take nothing.
     if (contents) minus();
@@ -179,8 +178,8 @@ void QuickPanel::DrawEditFrame(ID2D1DeviceContext* context, const QuickSlot& slo
     if (slot.key == L"toggles" && !contents) {
         D2D1_RECT_F edit = ContentsRect(rect);
         Press(context, kContentEdit, edit, [&] {
-            Fill(context, edit, 14, Argb(0xC7, 0x2D, 0x35, 0x3A));
-            Label(context, L"편집", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, edit, Argb(0xFF, 0xF4, 0xF8, 0xF5), false);
+            Fill(context, edit, 14, D2D1::ColorF(colour::kEditKey, 0xC7 / 255.f));
+            Label(context, L"편집", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, edit, D2D1::ColorF(colour::kControlWhite), false);
         });
     }
 }

@@ -2,6 +2,7 @@
 // or the activity's tile and its words at the right, slivers beside it for the activities before and after, a split
 // into two blobs when it changes, and a card that drops below, turns to the cover's dark glass and fills in.
 #include "island/Island.h"
+#include "gfx/Colours.h"
 #include "gfx/FrameClock.h"
 #include "ui/MediaCard.h"
 #include "ui/LiveActivityView.h"
@@ -27,7 +28,7 @@ using namespace island;
 namespace {
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
-D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
+D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(colour::kWhite, alpha); }
 
 float Smooth(double t) {
     float k = float(std::clamp(t, 0.0, 1.0));
@@ -71,7 +72,7 @@ void Art(ID2D1DeviceContext* context, ID2D1Bitmap* bitmap, const D2D1_RECT_F& bo
     auto shape = Squircle(box, radius, kTile);
     if (!shape) return;
     if (!bitmap) {
-        Tile(context, box, radius, Rgb(0x3A3F4A, opacity));
+        Tile(context, box, radius, Rgb(colour::kCoverPlaceholder, opacity));
         return;
     }
     auto size = bitmap->GetSize();
@@ -151,7 +152,7 @@ void Island::ReadTone() {
 
 D2D1_COLOR_F Island::RimColour(Source source) const {
     const auto* item = Activity(source);
-    return source == Source::Media ? rim : Rgb(item ? TileColour(item->kind) : 0x698AFF);
+    return source == Source::Media ? rim : Rgb(item ? TileColour(item->kind) : colour::kRimBlue);
 }
 
 void Island::DrawCurrentSource(ID2D1DeviceContext*& context, auto& now, float& words, float& leaving, float& radius,
@@ -168,7 +169,7 @@ void Island::DrawCurrentSource(ID2D1DeviceContext*& context, auto& now, float& w
             D2D1_RECT_F box;
             if (!Sliver(side, box)) continue;
             Com<ID2D1SolidColorBrush> ink;
-            context->CreateSolidColorBrush(D2D1::ColorF(.24f, .27f, .33f, .92f * dress), ink.Put());
+            context->CreateSolidColorBrush(colour::Of(colour::kIslandTrack, .92f * dress), ink.Put());
             Com<ID2D1PathGeometry> arc;
             Graphics::Instance().D2DFactory()->CreatePathGeometry(arc.Put());
             Com<ID2D1GeometrySink> sink;
@@ -233,8 +234,8 @@ void Island::RenderWholeSquircle(ID2D1DeviceContext*& context, auto& now, float&
         old.left = whole.left + share + gap;
         fresh.right = whole.left + share;
     }
-    Fill(context, old, radius, Rgb(0x000000));
-    Fill(context, fresh, radius, Rgb(0x000000));
+    Fill(context, old, radius, Rgb(colour::kBlack));
+    Fill(context, fresh, radius, Rgb(colour::kBlack));
     headline::Rim(context, old, std::min(radius, (old.right - old.left) / 2), RimColour(before.source), 1 - k);
     headline::Rim(context, fresh, std::min(radius, (fresh.right - fresh.left) / 2), RimColour(now.source), std::min(1.f, k * 3));
     draw(before, from, leaving, old, radius);
@@ -257,14 +258,14 @@ void Island::RenderSquircle(ID2D1DeviceContext* context) {
     if (now.kind == Kind::Card) radius = std::min(kSquircleCardRadius, (current.bottom - current.top) / 2);
 
     // The body: black, lighter while pressed; the media card turns to the cover's dark glass as it grows.
-    D2D1_COLOR_F face = pressed && now.kind == Kind::Compact ? Rgb(0x1A1A1A) : Rgb(0x000000);
+    D2D1_COLOR_F face = pressed && now.kind == Kind::Compact ? Rgb(colour::kIslandPressed) : Rgb(colour::kBlack);
     D2D1_COLOR_F glass = D2D1::ColorF(tone.r * .6f, tone.g * .6f, tone.b * .6f, .96f);
     if (now.kind == Kind::Card && now.source == Source::Media) {
-        face = Blend(Rgb(0x000000), glass, Smooth((contentAge - .12) / .2));
+        face = Blend(Rgb(colour::kBlack), glass, Smooth((contentAge - .12) / .2));
         // As on the phone, the screen shows through the card while it takes its colour.
         face.a -= .2f * std::sin(3.14159f * std::clamp(float(contentAge - .12) / .24f, 0.f, 1.f));
     }
-    else if (before.kind == Kind::Card && before.source == Source::Media && contentAge < .12) face = Blend(glass, Rgb(0x000000), Smooth(contentAge / .1));
+    else if (before.kind == Kind::Card && before.source == Source::Media && contentAge < .12) face = Blend(glass, Rgb(colour::kBlack), Smooth(contentAge / .1));
 
     // The pill's old or new content, laid out in `box`.
     auto draw = [&](const Content& what, const D2D1_RECT_F& box, float opacity, const D2D1_RECT_F& within, float corner) {
@@ -297,7 +298,7 @@ void Island::FeatherWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, fl
     }
     auto& mask = compactMask;
     if (!mask) {
-        const D2D1_GRADIENT_STOP colors[] = {{0, D2D1::ColorF(0, 1.f)}, {.55f, D2D1::ColorF(0, .35f)}, {1, D2D1::ColorF(0, 0.f)}};
+        const D2D1_GRADIENT_STOP colors[] = {{0, D2D1::ColorF(colour::kBlack, 1.f)}, {.55f, D2D1::ColorF(colour::kBlack, .35f)}, {1, D2D1::ColorF(colour::kBlack, 0.f)}};
         Com<ID2D1GradientStopCollection> stops;
         context->CreateGradientStopCollection(colors, 3, stops.Put());
         if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(), D2D1::Point2F(1, 0)), stops.Get(), mask.Put());
@@ -331,7 +332,7 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
     if (!item) return;
     const D2D1_RECT_F tile = D2D1::RectF(box.left + kInset, box.top + kInset, box.left + high - kInset, box.bottom - kInset);
     const bool clock = item->kind == activity::Kind::Timer || item->kind == activity::Kind::Stopwatch;
-    headline::Icon(context, *item, tile, kInset, high / 2, Rgb(clock ? 0x625DE0 : item->notice ? item->accent : TileColour(item->kind)));
+    headline::Icon(context, *item, tile, kInset, high / 2, Rgb(clock ? colour::kClockViolet : item->notice ? item->accent : TileColour(item->kind)));
     draw::Label(context, activity::Text(*item), 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
                 D2D1::RectF(tile.right + 6, box.top, box.right - 9, box.bottom), item->running ? White() : White(.6f), false);
 }

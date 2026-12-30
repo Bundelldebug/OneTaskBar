@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "gfx/Graphics.h"
+#include "gfx/Colours.h"
 #include "ui/Glyphs.h"
 #include "ui/LiveActivityView.h"
 #include "ui/Shapes.h"
@@ -65,7 +66,7 @@ inline void Icon(ID2D1DeviceContext* c, const activity::Item& item, const D2D1_R
     if (!shape || FAILED(c->CreateSolidColorBrush(colour, brush.Put()))) return;
     c->FillGeometry(shape.Get(), brush.Get());
     if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) {
-        glyphs::Draw(c, activity::Glyph(item.kind), D2D1::ColorF(1, 1, 1), D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2),
+        glyphs::Draw(c, activity::Glyph(item.kind), D2D1::ColorF(colour::kWhite), D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2),
                      (box.bottom - box.top) * .62f);
         return;
     }

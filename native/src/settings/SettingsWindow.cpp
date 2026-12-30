@@ -1,4 +1,5 @@
 #include "settings/SettingsWindow.h"
+#include "gfx/Colours.h"
 
 #include <imm.h>
 #include <windowsx.h>
@@ -155,12 +156,12 @@ void SettingsWindow::RefreshAppearance() {
     int theme = prefs.Int("UITheme", 0);
     palette = PaletteFor(theme == 2 || (theme == 0 && SystemDark()));
     if (style::Fluid()) {
-        palette.surface = style::Day() ? Rgb(0xEBC5B1, .88f) : Rgb(0x292532, .9f);
+        palette.surface = style::Day() ? Rgb(colour::kSettingsFluidSurface, .88f) : Rgb(colour::kSettingsFluidDarkSurface, .9f);
         palette.card = fluid_look::Card();
         palette.text = fluid_look::Ink();
         palette.muted = fluid_look::Faded();
-        palette.stroke = style::Day() ? Rgb(0x83736E, .18f) : Rgb(0xE2D2F8, .18f);
-        palette.accentLight = style::Day() ? Rgb(0xF5EDFA, .9f) : Rgb(0x77718C, .3f);
+        palette.stroke = style::Day() ? Rgb(colour::kSettingsFluidStroke, .18f) : Rgb(colour::kSettingsFluidDarkStroke, .18f);
+        palette.accentLight = style::Day() ? Rgb(colour::kSettingsFluidTint, .9f) : Rgb(colour::kSettingsFluidDarkTint, .3f);
     }
     plateDirty = true;
 }

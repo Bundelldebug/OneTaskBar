@@ -2,6 +2,7 @@
 #include <algorithm>
 
 #include "dock/Dock.h"
+#include "gfx/Colours.h"
 #include "dock/DexLayout.h"
 #include "gfx/FrameClock.h"
 #include "ui/Draw.h"
@@ -99,25 +100,25 @@ void Dock::DrawDexSearch(ID2D1DeviceContext*& context, auto& brush) {
     D2D1_MATRIX_3X2_F outer;
     context->GetTransform(&outer);
     context->SetTransform(D2D1::Matrix3x2F::Scale(grow, grow, centre) * outer);
-    brush->SetColor(D2D1::ColorF(0xFFFFFF, 0x59 / 255.f));
+    brush->SetColor(D2D1::ColorF(colour::kWhite, 0x59 / 255.f));
     D2D1_RECT_F pill = D2D1::RectF(dexLeft, (kBar - kPillHeight) / 2, dexLeft + kPillWidth, (kBar + kPillHeight) / 2);
     context->FillRoundedRectangle(D2D1::RoundedRect(pill, kPillHeight / 2, kPillHeight / 2), brush.Get());
-    glyphs::Draw(context, "search", D2D1::ColorF(0x2F7FE0), D2D1::Point2F(dexLeft + 11 + 7.5f, kBar / 2), 15);
+    glyphs::Draw(context, "search", D2D1::ColorF(colour::kBlue), D2D1::Point2F(dexLeft + 11 + 7.5f, kBar / 2), 15);
     if(kPillWidth>60)draw::Label(context, L"파인더", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(dexLeft + 33, pill.top, pill.right - 8, pill.bottom),
-                D2D1::ColorF(0x4E5A66), false);
+                D2D1::ColorF(colour::kDexHint), false);
     context->SetTransform(outer);
 }
 
 // Behind the apps: the bar's tint and top edge, the finder pill and the keys.
 void Dock::DrawDexBar(ID2D1DeviceContext* context) {
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(0x14181E, 0x44 / 255.f), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kDexField, 0x44 / 255.f), brush.Put());
     context->FillRectangle(D2D1::RectF(0, 0, appsWidth, kBar), brush.Get());
-    brush->SetColor(D2D1::ColorF(0xFFFFFF, 0x20 / 255.f));
+    brush->SetColor(D2D1::ColorF(colour::kWhite, 0x20 / 255.f));
     context->FillRectangle(D2D1::RectF(0, 0, appsWidth, 1), brush.Get());
     // A key scales and fades with Motion.Dock like the other buttons.
     // The dock ink: dark over a light backdrop.
-    auto Ink = [this](float alpha) { return darkInk[1] ? D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha) : D2D1::ColorF(0xFFFFFF, alpha); };
+    auto Ink = [this](float alpha) { return darkInk[1] ? D2D1::ColorF(colour::kDarkInk, alpha) : D2D1::ColorF(colour::kWhite, alpha); };
     auto key = [&](int slot, const char* glyph, float centre, float size) {
         const DockPress* motion = PressOf(slot);
         float cell = motion ? motion->cell.scale.value : 1.f;

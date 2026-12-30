@@ -1,4 +1,5 @@
 #include "gfx/FrameClock.h"
+#include "gfx/Colours.h"
 #include "gfx/FramePacer.h"
 #include "ui/FluidArrival.h"
 #include "ui/GlassMenu.h"
@@ -55,21 +56,21 @@ void Render(int index) {
     Level& level = active->levels[index];
     level.surface->Draw([&](ID2D1DeviceContext* context) {
         active->arrivals[index].Content(context, D2D1::RectF(0, 0, level.width, level.height), style::Glass95() ? kRadius : 18, [&] {
-        context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        context->Clear(D2D1::ColorF(colour::kBlack, 0));
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0x22 / 255.f), brush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, 0x22 / 255.f), brush.Put());
         if (!brush) return;
         for (size_t i = 0; i < level.items.size(); ++i) {
             const auto& item = level.items[i];
             const D2D1_RECT_F& row = level.rows[i];
             if (Separator(item)) {
-                brush->SetColor(D2D1::ColorF(0, 0, 0, 0x27 / 255.f));
+                brush->SetColor(D2D1::ColorF(colour::kBlack, 0x27 / 255.f));
                 context->FillRectangle(D2D1::RectF(row.left + 13, row.top + 6, row.right - 13, row.top + 7), brush.Get());
                 continue;
             }
             bool open = index == 0 && int(i) == active->openParent;
             if ((int(i) == level.hover || open) && item.enabled) {
-                brush->SetColor(D2D1::ColorF(0, 0, 0, 0x22 / 255.f));
+                brush->SetColor(D2D1::ColorF(colour::kBlack, 0x22 / 255.f));
                 context->FillRoundedRectangle(D2D1::RoundedRect(row, 12, 12), brush.Get());
             }
             D2D1_COLOR_F ink = material::Text(item.enabled ? 1.f : .4f);

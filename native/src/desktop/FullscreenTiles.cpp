@@ -1,4 +1,5 @@
 #include "desktop/FullscreenTiles.h"
+#include "gfx/Colours.h"
 
 #include <windowsx.h>
 #include <algorithm>
@@ -22,8 +23,8 @@ void Round(ID2D1DeviceContext* c, D2D1_RECT_F r, float radius, D2D1_COLOR_F colo
     if (b)
         c->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b.Get());
 }
-const D2D1_COLOR_F kWhite = D2D1::ColorF(1, 1, 1);
-const D2D1_COLOR_F kPanel = D2D1::ColorF(.137f, .165f, .192f, .95f);
+const D2D1_COLOR_F kWhite = D2D1::ColorF(colour::kWhite);
+const D2D1_COLOR_F kPanel = colour::Of(colour::kCornerPanel, .95f);
 std::vector<std::wstring> List(const Json& value) {
     std::vector<std::wstring> result;
     for (const auto& item : value.Items())
@@ -192,7 +193,7 @@ void FullscreenTiles::DrawTileEntry(ID2D1DeviceContext*& context, auto& scheme, 
         if (brush)
             context->DrawRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get(), selected == int(index) ? 2.5f : 1.f);
         D2D1_RECT_F badge = D2D1::RectF(box.left - 8, box.top - 8, box.left + 16, box.top + 16);
-        Round(context, badge, 12, D2D1::ColorF(0xD64545));
+        Round(context, badge, 12, D2D1::ColorF(colour::kCloseRed));
         glyphs::Draw(context, "close", kWhite, D2D1::Point2F(box.left + 4, box.top + 4), 11);
         spots.push_back({badge, kRemove, int(index)});
     }
@@ -230,7 +231,7 @@ void FullscreenTiles::FitTileCells(ID2D1DeviceContext*& context, float& width, f
         if (lifting && int(i) != selected && !entries[i].action &&
             pointer.x >= box.left && pointer.x <= box.right && pointer.y >= box.top && pointer.y <= box.bottom) {
             const float at = pointer.x < (box.left + box.right) / 2 ? box.left - 6 : box.right + 6;
-            Round(context, D2D1::RectF(at-2, box.top+6, at+2, box.bottom-6), 2, D2D1::ColorF(0x64B6FF));
+            Round(context, D2D1::RectF(at-2, box.top+6, at+2, box.bottom-6), 2, D2D1::ColorF(colour::kTileBlue));
         }
         DrawTileEntry(context, scheme, now, media, i, box);
     }
@@ -287,7 +288,7 @@ void FullscreenTiles::Editor(ID2D1DeviceContext* c, float width, float bottom) {
     for (const auto& key : keys) {
         D2D1_RECT_F box = D2D1::RectF(x, y + 6, x + key.width, y + 38);
         if (key.role == kSize && entries[size_t(selected)].token.ends_with(L":" + key.value))
-            Round(c, box, 16, D2D1::ColorF(1, 1, 1, .25f));
+            Round(c, box, 16, D2D1::ColorF(colour::kWhite, .25f));
         draw::Label(c, key.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, kWhite, false);
         spots.push_back({box, key.role, selected, key.value});
         x += key.width;

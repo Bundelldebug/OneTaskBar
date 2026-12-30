@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "dock/Dock.h"
+#include "gfx/Colours.h"
 #include "core/RustFeatures.h"
 #include "shell/AppWindows.h"
 #include "ui/Access.h"
@@ -177,10 +178,10 @@ void Dock::DrawStop(ID2D1DeviceContext* context, HWND window) const {
         const D2D1_RECT_F box = D2D1::RectF(place.left + 2, place.top + 2, place.right - 2, place.bottom - 2);
         const float round = window == start.Handle() ? 18.f : 12.f;
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, .45f), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, .45f), line.Put());
         if (!line) return;
         context->DrawRoundedRectangle(D2D1::RoundedRect(box, round, round), line.Get(), 3.5f);
-        line->SetColor(D2D1::ColorF(0x409CFF));
+        line->SetColor(D2D1::ColorF(colour::kFocusBlue));
         context->DrawRoundedRectangle(D2D1::RoundedRect(box, round, round), line.Get(), 2);
     }
 }

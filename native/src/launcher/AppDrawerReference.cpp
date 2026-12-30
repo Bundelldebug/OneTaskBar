@@ -1,4 +1,5 @@
 #include "launcher/AppDrawer.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +14,7 @@ namespace otb {
 
 bool AppDrawer::SolidPlate(D2D1_COLOR_F& color) const {
     if (!DexReference()) return false;
-    color = style::Dark() ? D2D1::ColorF(0x20252D, .9f) : D2D1::ColorF(0xF3F7FA, .83f);
+    color = style::Dark() ? D2D1::ColorF(colour::kSheetDark, .9f) : D2D1::ColorF(colour::kSheetLight, .83f);
     return true;
 }
 
@@ -75,7 +76,7 @@ void AppDrawer::DrawReferenceColumns(ID2D1DeviceContext*& context, D2D1_COLOR_F&
 }
 
 void AppDrawer::DrawReferenceGrid(ID2D1DeviceContext* context) {
-    D2D1_COLOR_F ink = style::Dark() ? material::Text() : D2D1::ColorF(0x20262E);
+    D2D1_COLOR_F ink = style::Dark() ? material::Text() : D2D1::ColorF(colour::kSheetInk);
     D2D1_COLOR_F soft = ink;
     soft.a = .58f;
     float right = width - 20, top = 14;

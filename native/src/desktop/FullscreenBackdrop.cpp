@@ -1,4 +1,5 @@
 #include "desktop/FullscreenMedia.h"
+#include "gfx/Colours.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -21,7 +22,7 @@ void FullscreenMedia::PrepareBackdrop(ID2D1DeviceContext* context) {
     effect->SetInput(0, backdrop.Get());
     target->SetDpi(96, 96);
     target->BeginDraw();
-    target->Clear(D2D1::ColorF(0, 0));
+    target->Clear(D2D1::ColorF(colour::kBlack, 0));
     draw->DrawImage(effect.Get());
     if (SUCCEEDED(target->EndDraw())) target->GetBitmap(frostedBackdrop.Put());
 }

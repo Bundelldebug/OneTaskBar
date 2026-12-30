@@ -1,4 +1,5 @@
 #include "dock/Dock.h"
+#include "gfx/Colours.h"
 #include "launcher/AppDrawer.h"
 #include "ui/Loc.h"
 
@@ -377,7 +378,7 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
             context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     float labelTop = icon.bottom + (dexReference ? 3.f : reference ? 4.f : 7.f);
-    D2D1_COLOR_F ink = reference && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
+    D2D1_COLOR_F ink = reference && !style::Dark() ? D2D1::ColorF(colour::kSheetInk) : material::Text();
     Label(context, NameOf(tile), reference ? 10.5f : 12.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
             D2D1::RectF(cell.left + (reference ? 2.f : 7.f), labelTop, cell.right - (reference ? 2.f : 7.f), labelTop + (dexReference ? 18.f : reference ? 28.f : 34.f)),
             ink, !dexReference, true);

@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include "gfx/Colours.h"
 #include "gfx/Graphics.h"
 #include "ui/ArtworkPalette.h"
 #include <algorithm>
@@ -56,7 +57,7 @@ void TopBar::PrepareArtwork(ID2D1DeviceContext* context) {
         paletteKnown = false;
     }
     if (!paletteKnown) {
-        chipTone = cover ? ArtworkPalette::Read(cover).background : D2D1::ColorF(48 / 255.f, 52 / 255.f, 60 / 255.f);
+        chipTone = cover ? ArtworkPalette::Read(cover).background : D2D1::ColorF(colour::kBarPlaceholder);
         chipTone.a = 235 / 255.f;
         paletteKnown = true;
     }

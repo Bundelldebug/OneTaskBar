@@ -1,4 +1,5 @@
 #include "ui/BatteryPill.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,9 +17,7 @@ namespace otb {
 
 namespace {
 
-D2D1_COLOR_F Hex(UINT32 argb) {
-    return D2D1::ColorF(((argb >> 16) & 255) / 255.f, ((argb >> 8) & 255) / 255.f, (argb & 255) / 255.f, (argb >> 24) / 255.f);
-}
+D2D1_COLOR_F Hex(UINT32 rgb) { return D2D1::ColorF(rgb); }
 
 D2D1_COLOR_F Mix(D2D1_COLOR_F from, D2D1_COLOR_F to, float amount) {
     return D2D1::ColorF(from.r + (to.r - from.r) * amount, from.g + (to.g - from.g) * amount,
@@ -101,9 +100,9 @@ static Com<ID2D1LinearGradientBrush> MakeChargeBrush(ID2D1DeviceContext*& contex
     float blend = (std::sin(phase * 6.2831853f) + 1) / 2;
     auto mix = [blend, colourAmount](UINT32 a, UINT32 b) {
         D2D1_COLOR_F x = Hex(a), y = Hex(b);
-        return Mix(Hex(style::DockDark() ? 0xFFFFFFFF : 0xFF0F1512), Mix(x, y, blend), colourAmount);
+        return Mix(Hex(style::DockDark() ? colour::kWhite : colour::kPillInk), Mix(x, y, blend), colourAmount);
     };
-    const UINT32 purple = 0xFF9D70FF, cyan = 0xFF1BDBF1, blue = 0xFF1D26F6;
+    const UINT32 purple = colour::kClockRingStart, cyan = colour::kClockRingMiddle, blue = colour::kClockRingEnd;
     D2D1_GRADIENT_STOP stops[] = {{0.f, mix(purple, cyan)}, {.48f, mix(cyan, blue)}, {1.f, mix(blue, purple)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> run;
@@ -138,11 +137,11 @@ static void DrawBatteryFill(ID2D1DeviceContext*& context, auto& charge, D2D1_REC
 
 static void DrawWattCharge(ID2D1DeviceContext*& context, D2D1_RECT_F& rect, auto& brush, const bool& onDark,
     const bool& coloredCharge, auto& chargeBrush, double& share, float& edge) {
-    context->CreateSolidColorBrush(Hex(onDark ? 0xFF55605B : 0xFF2A322E), brush.Put());
+    context->CreateSolidColorBrush(Hex(onDark ? colour::kPillShellDark : colour::kPillShell), brush.Put());
     context->FillRectangle(rect, brush.Get());
     auto run = coloredCharge ? chargeBrush(custom::kEndPhase, rect.left, rect.right) : Com<ID2D1LinearGradientBrush>{};
     if (!run) {
-        brush->SetColor(Hex(onDark ? 0xFFFFFFFF : 0xFF0F1512));
+        brush->SetColor(Hex(onDark ? colour::kWhite : colour::kPillInk));
         context->FillRectangle(D2D1::RectF(rect.left, rect.top, edge, rect.bottom), brush.Get());
     }
     if (run && share > 0) context->FillRectangle(D2D1::RectF(rect.left, rect.top, edge, rect.bottom), run.Get());
@@ -151,7 +150,7 @@ static void DrawWattCharge(ID2D1DeviceContext*& context, D2D1_RECT_F& rect, auto
 static void DrawWattLabel(ID2D1DeviceContext*& context, D2D1_RECT_F& rect, auto& brush, const bool& onDark,
     auto& clipped, auto& digits, D2D1_COLOR_F& restInk, std::wstring& label, float& right) {
     clipped([&] {
-        brush->SetColor(Hex(onDark ? 0xFFFFFFFF : 0xFF0F1512));
+        brush->SetColor(Hex(onDark ? colour::kWhite : colour::kPillInk));
         context->FillRectangle(D2D1::RectF(rect.left, rect.top, right, rect.bottom), brush.Get());
         digits(label, 0, restInk, restInk, right);
     });
@@ -186,7 +185,7 @@ struct BatteryPaint {
 static void PaintDesktopPower(BatteryPaint& paint, D2D1_COLOR_F restInk, UINT32 track,
                               auto& chargeBrush, auto& clipped, auto& digits) {
     auto& [context, rect, width, capsule, brush, watts, onDark, coloredCharge, colourAmount] = paint;
-    const D2D1_COLOR_F white = D2D1::ColorF(1, 1, 1);
+    const D2D1_COLOR_F white = D2D1::ColorF(colour::kWhite);
     if (desktopWatts <= 0) return;
     double share = watts >= 0 ? std::clamp(watts / desktopWatts, 0.0, 1.0) : 1.0;
     std::wstring label = watts >= 0 ? custom::PowerText(watts) : std::to_wstring(desktopWatts) + L" W";
@@ -199,7 +198,7 @@ static void PaintDesktopPower(BatteryPaint& paint, D2D1_COLOR_F restInk, UINT32 
         });
         return;
     }
-    context->CreateSolidColorBrush(Mix(Hex(onDark ? 0xFFA7B0AB : 0xFF2A322E), Hex(track), colourAmount), brush.Put());
+    context->CreateSolidColorBrush(Mix(Hex(onDark ? colour::kPillTrackDark : colour::kPillShell), Hex(track), colourAmount), brush.Put());
     context->FillRoundedRectangle(capsule, brush.Get());
     return DrawPowerReading(context, rect, width, brush, watts, onDark, clipped, digits, restInk, share, label);
 }
@@ -207,11 +206,11 @@ static void PaintDesktopPower(BatteryPaint& paint, D2D1_COLOR_F restInk, UINT32 
 static void PaintBatteryState(BatteryPaint& paint, int level, bool connected, const BatteryCharge* charge,
                               const PillOptions* options, const char*& mark, auto& chargeBrush, auto& clipped, auto& digits) {
     auto& [context, rect, width, capsule, brush, watts, onDark, coloredCharge, colourAmount] = paint;
-    const D2D1_COLOR_F white = D2D1::ColorF(1, 1, 1), lightInk = Hex(0xFF14201C);
-    UINT32 track = onDark ? 0xFFA7B0AB : 0xFF2A322E;
+    const D2D1_COLOR_F white = D2D1::ColorF(colour::kWhite), lightInk = Hex(colour::kDeepInk);
+    UINT32 track = onDark ? colour::kPillTrackDark : colour::kPillShell;
     D2D1_COLOR_F restInk = onDark ? lightInk : white;
     bool plugged = connected || charge;
-    if (plugged && coloredCharge && onDark) track = 0xFF55605B;
+    if (plugged && coloredCharge && onDark) track = colour::kPillShellDark;
     if (level < 0) {
         PaintDesktopPower(paint, restInk, track, chargeBrush, clipped, digits);
         return;
@@ -230,9 +229,9 @@ static void PaintBatteryState(BatteryPaint& paint, int level, bool connected, co
         mark = "power-saving";
         reveal = 1;
     }
-    UINT32 rest = low ? (onDark ? 0xFFE0606C : 0xFFB92835) : (onDark ? (plugged && coloredCharge ? 0xFF8A9690 : 0xFFFFFFFF) : 0xFF0F1512);
+    UINT32 rest = low ? (onDark ? colour::kPillLowDark : colour::kPillLow) : (onDark ? (plugged && coloredCharge ? colour::kPillRest : colour::kWhite) : colour::kPillInk);
     clipped([&] {
-        context->CreateSolidColorBrush(Mix(Hex(onDark ? 0xFFA7B0AB : 0xFF2A322E), Hex(track), colourAmount), brush.Put());
+        context->CreateSolidColorBrush(Mix(Hex(onDark ? colour::kPillTrackDark : colour::kPillShell), Hex(track), colourAmount), brush.Put());
         context->FillRectangle(rect, brush.Get());
         if (fillWidth > 0) {
             DrawBatteryFill(context, charge, rect, brush, coloredCharge, chargeBrush, plugged, fillRight, rest);

@@ -1,4 +1,5 @@
 #include "desktop/WidgetTiles.h"
+#include "gfx/Colours.h"
 #include "ui/Loc.h"
 
 #include <algorithm>
@@ -56,25 +57,25 @@ TileScheme TileScheme::Tinted(COLORREF average) {
     scheme.muted = D2D1::ColorF(ink.r, ink.g, ink.b, 190 / 255.f);
     scheme.track = D2D1::ColorF(ink.r, ink.g, ink.b, 52 / 255.f);
     scheme.fill = D2D1::ColorF(ink.r, ink.g, ink.b, 96 / 255.f);
-    scheme.surface = bright ? FromHsl(hue, std::min(.5, saturation), std::max(.35, light - .08), 62) : Argb(34, 255, 255, 255);
+    scheme.surface = bright ? FromHsl(hue, std::min(.5, saturation), std::max(.35, light - .08), 62) : D2D1::ColorF(colour::kWhite, 34 / 255.f);
     return scheme;
 }
 
 TileScheme TileScheme::Plain(bool dark) {
     TileScheme scheme;
-    scheme.ink = dark ? Argb(255, 0xF5, 0xF5, 0xF7) : Argb(255, 0x11, 0x11, 0x14);
-    scheme.muted = dark ? Argb(255, 0xA8, 0xA8, 0xB0) : Argb(255, 0x6B, 0x6B, 0x73);
-    scheme.track = scheme.fill = dark ? Argb(255, 0x3A, 0x3C, 0x42) : Argb(255, 0xE6, 0xE6, 0xEA);
-    scheme.surface = dark ? Argb(255, 0x26, 0x28, 0x2C) : Argb(255, 0xFB, 0xFB, 0xFD);
+    scheme.ink = dark ? D2D1::ColorF(colour::kWidgetPale) : D2D1::ColorF(colour::kWidgetDark);
+    scheme.muted = dark ? D2D1::ColorF(colour::kWidgetDarkMuted) : D2D1::ColorF(colour::kWidgetMuted);
+    scheme.track = scheme.fill = dark ? D2D1::ColorF(colour::kWidgetDarkTrack) : D2D1::ColorF(colour::kWidgetTrack);
+    scheme.surface = dark ? D2D1::ColorF(colour::kWidgetDarkCard) : D2D1::ColorF(colour::kWidgetCard);
     return scheme;
 }
 
 TileScheme TileScheme::Navy() {
     TileScheme scheme;
-    scheme.ink = Argb(255, 255, 255, 255);
-    scheme.muted = Argb(255, 0xC9, 0xD6, 0xF2);
-    scheme.track = scheme.fill = Argb(0x40, 255, 255, 255);
-    scheme.surface = Argb(255, 0x1F, 0x3C, 0x78);
+    scheme.ink = D2D1::ColorF(colour::kWhite);
+    scheme.muted = D2D1::ColorF(colour::kWidgetNavyMuted);
+    scheme.track = scheme.fill = D2D1::ColorF(colour::kWhite, 0x40 / 255.f);
+    scheme.surface = D2D1::ColorF(colour::kWidgetNavyTrack);
     scheme.navy = true;
     return scheme;
 }
@@ -192,7 +193,7 @@ void WidgetTile::DrawTodayHighlight(ID2D1DeviceContext*& context, auto& scheme, 
     if (calendarShift == 0 && day == now.wDay) {
         float r = large ? 12.f : 5.f;
         // On a widget colour today is a white face with dark ink.
-        todayFill->SetColor(scheme.coloured ? Argb(240, 255, 255, 255) : scheme.track);
+        todayFill->SetColor(scheme.coloured ? D2D1::ColorF(colour::kWhite, 240 / 255.f) : scheme.track);
         context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), todayFill.Get());
     }
 }
@@ -219,10 +220,10 @@ struct WidgetTile::CalendarLayout {
 
 void WidgetTile::DrawCalendarDays(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now,
     CalendarLayout& layout, int year, int month, bool pale, D2D1_COLOR_F sunday) {
-    D2D1_COLOR_F saturday = pale ? Argb(255, 0xA9, 0xCC, 0xFF) : Argb(255, 0x16, 0x47, 0x9B);
+    D2D1_COLOR_F saturday = pale ? D2D1::ColorF(colour::kWidgetNavyFill) : D2D1::ColorF(colour::kWidgetNavy);
     if (scheme.coloured) {
-        sunday = Argb(255, 0xFF, 0xE0, 0x9A);
-        saturday = Argb(255, 0xD2, 0xEA, 0xFF);
+        sunday = D2D1::ColorF(colour::kWidgetWarn);
+        saturday = D2D1::ColorF(colour::kWidgetCool);
     }
     float left = layout.margin, right = layout.width - layout.margin, top = layout.margin;
     SYSTEMTIME first{};
@@ -252,7 +253,7 @@ void WidgetTile::DrawCalendarDays(ID2D1DeviceContext* context, const TileScheme&
         bool isHoliday = holiday != holidays.end();
         DrawTodayHighlight(context, scheme, now, layout.large, todayFill, day, box);
         D2D1_COLOR_F ink = isHoliday || column == 0 ? sunday : column == 6 ? saturday : scheme.ink;
-        if (scheme.coloured && calendarShift == 0 && day == now.wDay) ink = Argb(255, 0x1B, 0x1D, 0x26);
+        if (scheme.coloured && calendarShift == 0 && day == now.wDay) ink = D2D1::ColorF(colour::kWidgetOnFill);
         Label(context, std::to_wstring(day), layout.daySize, isHoliday ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, ink, false);
     }
 }
@@ -268,7 +269,7 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
     int month = now.wMonth - 1 + calendarShift, year = now.wYear + (month < 0 ? (month - 11) / 12 : month / 12);
     ResolveCalendarMonth(month, year);
     bool pale = Luminance(scheme.ink) > .5;
-    D2D1_COLOR_F sunday = pale ? Argb(255, 0xFF, 0xA8, 0xA8) : Argb(255, 0x9A, 0x22, 0x33);
+    D2D1_COLOR_F sunday = pale ? D2D1::ColorF(colour::kWidgetRed) : D2D1::ColorF(colour::kWidgetDeepRed);
     DrawCalendarDays(context, scheme, now, layout, year, month, pale, sunday);
 }
 

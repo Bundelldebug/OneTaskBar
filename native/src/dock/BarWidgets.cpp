@@ -1,4 +1,5 @@
 #include "dock/BarWidgets.h"
+#include "gfx/Colours.h"
 #include "dock/WidgetPlacement.h"
 #include "dock/ReferenceLocalWidgets.h"
 
@@ -41,7 +42,7 @@ constexpr UINT kWeatherMessage = WM_APP + 41, kInkMessage = WM_APP + 42;
 constexpr float kGap = 0, kCardWidth = 252, kCardHeight = 138, kCardRadius = 22;
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
-D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
+D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(colour::kWhite, alpha); }
 
 void Round(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour) {
     Com<ID2D1SolidColorBrush> brush;
@@ -125,7 +126,7 @@ void WeatherMark(ID2D1DeviceContext* context, int code, bool day, D2D1_POINT_2F 
     Com<ID2D1SolidColorBrush> brush;
     const bool clear = code <= 1, rain = code >= 51;
     if (clear) {
-        context->CreateSolidColorBrush(day ? Rgb(0xFFC233) : Rgb(0xD8DEF0), brush.Put());
+        context->CreateSolidColorBrush(day ? Rgb(colour::kSun) : Rgb(colour::kMoon), brush.Put());
         if (!brush) return;
         context->FillEllipse(D2D1::Ellipse(c, size * .3f, size * .3f), brush.Get());
         if (day)
@@ -143,7 +144,7 @@ void WeatherMark(ID2D1DeviceContext* context, int code, bool day, D2D1_POINT_2F 
     context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(c.x - size * .36f, c.y, c.x + size * .36f, c.y + size * .2f), size * .1f, size * .1f), brush.Get());
     if (rain) {
         Com<ID2D1SolidColorBrush> drop;
-        context->CreateSolidColorBrush(Rgb(0x6FB6FF), drop.Put());
+        context->CreateSolidColorBrush(Rgb(colour::kRain), drop.Put());
         if (drop)
             for (int i = -1; i <= 1; ++i)
                 context->DrawLine(D2D1::Point2F(c.x + i * size * .2f, c.y + size * .3f), D2D1::Point2F(c.x + i * size * .2f - size * .06f, c.y + size * .44f), drop.Get(),
@@ -1308,7 +1309,7 @@ void BarWidgets::DrawBatteryCard(ID2D1DeviceContext*& context, const D2D1_RECT_F
     const D2D1_RECT_F track = D2D1::RectF(120, 48, kCardWidth - 18, 60);
     Round(context, track, 6, White(.14f));
     Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * std::max(battery, 0) / 100.f, track.bottom), 6,
-          battery >= 0 && battery < 20 && !charging ? Rgb(0xFF5A5A) : White(.9f));
+          battery >= 0 && battery < 20 && !charging ? Rgb(colour::kBarLowBatteryRed) : White(.9f));
     if (charging) label(loc::T(L"충전 중"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
     else if (batteryMinutes > 0) {
         swprintf(text, 96, loc::T(L"%d시간 %d분 남음").c_str(), batteryMinutes / 60, batteryMinutes % 60);
@@ -1580,13 +1581,13 @@ void BarWidgets::CheckWorldColor(auto& expect, auto& topBar, auto& settleUpper, 
     const auto compactPng=DataFolder()+L"\\studio-dock-palette-compact.png";
     const auto expandedPng=DataFolder()+L"\\studio-dock-palette-expanded.png";
     const bool compactShot = companion_capture::Save(topBar.strip.Handle(), stripBounds,
-        compactPng, 0x15181D);
+        compactPng, colour::kCaptureGround);
     RECT cardBounds{};
     bool expandedShot = false;
     if (choose("world") && topBar.card.VisibleFootprint(cardBounds)) {
         MapWindowPoints(nullptr, topBar.card.Handle(), reinterpret_cast<POINT*>(&cardBounds), 2);
         expandedShot = companion_capture::Save(topBar.card.Handle(), cardBounds,
-            expandedPng, 0x15181D);
+            expandedPng, colour::kCaptureGround);
     }
     // Compare the actual saved surfaces rather than two racy desktop GetPixel reads.
     if(compactShot)compactColor=pngColor(compactPng,int(std::lround(4*topBar.strip.Scale())));
@@ -1668,7 +1669,7 @@ void BarWidgets::CheckNeighborMotion(auto& expect, auto& topBar) {
         {second.kind, topBar.CompactInkArea(second), .90}};
     LRESULT ignored = 0;
     topBar.Message(kInkMessage, 1, reinterpret_cast<LPARAM>(samples), ignored);
-    expect(topBar.Ink(0, 1).r == 1.f && topBar.Ink(1, 1).r == D2D1::ColorF(0x19221E).r,
+    expect(topBar.Ink(0, 1).r == 1.f && topBar.Ink(1, 1).r == D2D1::ColorF(colour::kDarkInk).r,
            "neighboring top widgets use independent dock ink against dark and light samples");
     topBar.compactDarkInk.clear();
 }

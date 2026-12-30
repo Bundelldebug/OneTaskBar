@@ -1,4 +1,5 @@
 #include "dock/CompanionClock.h"
+#include "gfx/Colours.h"
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "dock/Dock.h"
@@ -873,9 +874,9 @@ void Dock::DrawStart() {
         float grow = startGrow.value * startPress.cell.scale.value;
         float size = 23 * grow * startPress.Scale();
         D2D1_COLOR_F ink = Ink(startPress.cell.opacity.value);
-        if (systemStart) ink = D2D1::ColorF(0x1975DD, startPress.cell.opacity.value);
+        if (systemStart) ink = D2D1::ColorF(colour::kStartBlue, startPress.cell.opacity.value);
         // Custom StartIconWindows: the Windows logo in the dock's opposite ink (the same start screen opens).
-        else if (startLogo) ink = style::DockDark() ? D2D1::ColorF(1, 1, 1, startPress.cell.opacity.value) : D2D1::ColorF(0x14201C, startPress.cell.opacity.value);
+        else if (startLogo) ink = style::DockDark() ? D2D1::ColorF(colour::kWhite, startPress.cell.opacity.value) : D2D1::ColorF(colour::kDeepInk, startPress.cell.opacity.value);
         glyphs::Draw(context, systemStart || startLogo ? "windows-start" : "apps", ink, D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * grow), size);
         DrawStop(context, start.Handle());
     });
@@ -975,8 +976,8 @@ constexpr float kAttentionReach = .78f, kAttentionSwell = .12f;  // of the icon'
 static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float fade) {
     float phase = float(GetTickCount64() % 1800) / 1800.f;
     float pulse = .5f + .5f * std::sin(phase * 6.2831853f);
-    D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(0xFF3B30, (.55f + .35f * pulse) * fade)}, {.6f, D2D1::ColorF(0xFF3B30, (.25f + .2f * pulse) * fade)},
-                                  {1.f, D2D1::ColorF(0xFF3B30, 0)}};
+    D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(colour::kRed, (.55f + .35f * pulse) * fade)}, {.6f, D2D1::ColorF(colour::kRed, (.25f + .2f * pulse) * fade)},
+                                  {1.f, D2D1::ColorF(colour::kRed, 0)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> glow;
     context->CreateGradientStopCollection(stops, 3, collection.Put());
@@ -1077,7 +1078,7 @@ void Dock::DrawAppIndicator(const ULONGLONG& now, bool& animateLoading, ID2D1Dev
         context->FillRoundedRectangle(D2D1::RoundedRect(track, half, half), brush.Get());
         D2D1_RECT_F done = track;
         done.right = done.left + (track.right - track.left) * float(progress);
-        brush->SetColor(D2D1::ColorF(0x34C759, fade));
+        brush->SetColor(D2D1::ColorF(colour::kGreen, fade));
         if (done.right > done.left + .5f) context->FillRoundedRectangle(D2D1::RoundedRect(done, half, half), brush.Get());
         brush->SetColor(Ink());
     } else if (launching.count(item.pin.key) || progress == -2) {
@@ -1096,7 +1097,7 @@ void Dock::DrawAppIndicator(const ULONGLONG& now, bool& animateLoading, ID2D1Dev
             return;
         }
         const float startX = lo + (hi - lo - 8 * cell) * phase;
-        brush->SetColor(D2D1::ColorF(0x409CFF, fade));
+        brush->SetColor(D2D1::ColorF(colour::kFocusBlue, fade));
         context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(startX, cy-half, startX+8*cell, cy+half)), half, half), brush.Get());
         brush->SetColor(Ink());
     } else if (runningDots && !item.windows.empty()) {
@@ -1139,15 +1140,15 @@ void Dock::DrawAppBadge(ID2D1DeviceContext*& context, auto& brush, size_t& index
         float wide = text.size() > 1 ? 9.f + 5.f * float(text.size() - 1) : 8.f;
         D2D1_RECT_F badge = D2D1::RectF(box.right - wide + 2, box.top - 3, box.right + wide - 6 + 2, box.top + 11);
         badge.right = std::max(badge.right, badge.left + 14);
-        brush->SetColor(D2D1::ColorF(0xFF3B30, fade));
+        brush->SetColor(D2D1::ColorF(colour::kRed, fade));
         context->FillRoundedRectangle(D2D1::RoundedRect(badge, 7, 7), brush.Get());
-        draw::Label(context, text, 9.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, badge, D2D1::ColorF(1, 1, 1, fade), false);
+        draw::Label(context, text, 9.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, badge, D2D1::ColorF(colour::kWhite, fade), false);
         brush->SetColor(Ink());
     } else if (dot) {
         D2D1_POINT_2F at = D2D1::Point2F(box.right - 1, box.top + 3);
-        brush->SetColor(D2D1::ColorF(0xFF3B30, fade));
+        brush->SetColor(D2D1::ColorF(colour::kRed, fade));
         context->FillEllipse(D2D1::Ellipse(at, 6.5f, 6.5f), brush.Get());
-        brush->SetColor(D2D1::ColorF(1, 1, 1, fade));
+        brush->SetColor(D2D1::ColorF(colour::kWhite, fade));
         context->FillEllipse(D2D1::Ellipse(at, 2.6f, 2.6f), brush.Get());
         brush->SetColor(Ink());
     }
@@ -1160,7 +1161,7 @@ void Dock::DrawMuteMark(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush
     brush->SetColor(Ink(.94f * fade));
     context->FillEllipse(D2D1::Ellipse(at, 7.5f * cell, 7.5f * cell), brush);
     brush->SetColor(ink);
-    glyphs::Draw(context, "mute", D2D1::ColorF(ink.r > .5f ? 0x1B1E22 : 0xFFFFFF, fade), at, 10 * cell);
+    glyphs::Draw(context, "mute", D2D1::ColorF(ink.r > .5f ? colour::kMuteInk : colour::kWhite, fade), at, 10 * cell);
 }
 
 void Dock::DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scale, ID2D1DeviceContext*& context,
@@ -1282,7 +1283,7 @@ bool Dock::PlaceRunner(size_t index) {
     if (fresh || runner->at.right - runner->at.left != at.right - at.left || (upright ? runner->at.left != at.left : runner->at.top != at.top)) {
         runner->picture.Draw(0, {0, 0, width, height}, [&](ID2D1DeviceContext* context) {
             Com<ID2D1SolidColorBrush> blue;
-            context->CreateSolidColorBrush(D2D1::ColorF(0x409CFF), blue.Put());
+            context->CreateSolidColorBrush(D2D1::ColorF(colour::kFocusBlue), blue.Put());
             const auto body = D2D1::RectF(insetX, insetY, insetX + at.right - at.left, insetY + at.bottom - at.top);
             if (blue) context->FillRoundedRectangle(D2D1::RoundedRect(body, 1.55f, 1.55f), blue.Get());
         });
@@ -1388,7 +1389,7 @@ bool dock_look::SampleDarkInk(double sampled, bool known, bool dark) {
 }
 
 D2D1_COLOR_F dock_look::Ink(float dark, float alpha) {
-    const auto ink = D2D1::ColorF(0x19221E, alpha);
+    const auto ink = D2D1::ColorF(colour::kDarkInk, alpha);
     const float k = std::clamp(dark, 0.f, 1.f);
     if (k == 1.f) return ink;
     return D2D1::ColorF(1.f + (ink.r - 1.f) * k, 1.f + (ink.g - 1.f) * k, 1.f + (ink.b - 1.f) * k, alpha);
@@ -1627,10 +1628,10 @@ void Dock::PaintStatusDot(ID2D1DeviceContext*& context, const bool& clockTaken) 
         float w = noticeCount > 9 ? 20.f : 15.f;
         D2D1_RECT_F dot = D2D1::RectF(clockX + clockWidth - w, 2, clockX + clockWidth, 17);
         Com<ID2D1SolidColorBrush> red;
-        context->CreateSolidColorBrush(D2D1::ColorF(0xEF / 255.f, 0x4C / 255.f, 0x4C / 255.f), red.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBadgeRed), red.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(dot, 7.5f, 7.5f), red.Get());
-        red->SetColor(D2D1::ColorF(1, 1, 1));
-        draw::Label(context, count, 9, DWRITE_FONT_WEIGHT_BOLD, Align::Center, dot, D2D1::ColorF(1, 1, 1), false);
+        red->SetColor(D2D1::ColorF(colour::kWhite));
+        draw::Label(context, count, 9, DWRITE_FONT_WEIGHT_BOLD, Align::Center, dot, D2D1::ColorF(colour::kWhite), false);
     }
 }
 
@@ -3098,7 +3099,7 @@ void Dock::LoadDockOptions(auto& settings) {
         StartKey::SetFindMouse(settings["FindMouse"].Bool(false));
         static const int kDarker[] = {20, 35, 50};
         otb_darker_set(settings["ScreenDarker"].Bool(false) ? kDarker[std::clamp(int(settings["ScreenDarkerLevel"].Number(0)), 0, 2)] : 0);
-        otb_edge_set(settings["ActiveWindowEdge"].Bool(false), 0x2F7FE0);
+        otb_edge_set(settings["ActiveWindowEdge"].Bool(false), colour::kBlue);
         otb_alt_drag_set(settings["AltDragWindows"].Bool(false), 0x4F54424B);
         otb_keys_shown_set(settings["ShowKeys"].Bool(false));
         otb_clicks_set(settings["ShowClicks"].Bool(false));

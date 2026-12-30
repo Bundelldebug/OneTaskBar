@@ -1,4 +1,5 @@
 #include "launcher/Overview.h"
+#include "gfx/Colours.h"
 #include "shell/AdminSupport.h"
 
 #include <objbase.h>
@@ -216,7 +217,7 @@ void Overview::SafeInsets(const MONITORINFO& info, float scale, bool hasDock, fl
 void Overview::DrawBackdropPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, int mode) {
     if (mode == 1) {
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0x0B / 255.f, 0x0E / 255.f, 0x14 / 255.f, style::Day() ? .22f : .34f), brush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kOverviewShade, style::Day() ? .22f : .34f), brush.Put());
         if (brush) context->FillRectangle(shape, brush.Get());
         return;
     }
@@ -238,7 +239,7 @@ void Overview::DrawBackdropPlate(ID2D1DeviceContext* context, const D2D1_RECT_F&
                         effect->SetInput(0, source.Get());
                         target->SetDpi(96, 96);
                         target->BeginDraw();
-                        target->Clear(D2D1::ColorF(0, 0));
+                        target->Clear(D2D1::ColorF(colour::kBlack, 0));
                         draw->DrawImage(effect.Get());
                         if (SUCCEEDED(target->EndDraw())) target->GetBitmap(frosted.Put());
                     }
@@ -257,7 +258,7 @@ void Overview::DrawBackdropPlate(ID2D1DeviceContext* context, const D2D1_RECT_F&
             if (fill) context->FillRectangle(shape, fill.Get());
         }
         Com<ID2D1SolidColorBrush> scrim;
-        context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, style::Day() ? .18f : .36f), scrim.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, style::Day() ? .18f : .36f), scrim.Put());
         if (scrim) context->FillRectangle(shape, scrim.Get());
         return;
     }
@@ -556,7 +557,7 @@ void Overview::DrawWindowImage(ID2D1DeviceContext*& context, auto& brush, auto& 
     fill(box, 18, 1, 1, 1, chosen ? 0x42 / 255.f : 0x12 / 255.f);
     if (hover == kDesktop + int(index) && !chosen) fill(box, 18, 1, 1, 1, .08f);
     if (chosen) {
-        brush->SetColor(D2D1::ColorF(1, 1, 1, 0xB0 / 255.f));
+        brush->SetColor(D2D1::ColorF(colour::kWhite, 0xB0 / 255.f));
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + .5f, box.top + .5f, box.right - .5f, box.bottom - .5f), 18, 18), brush.Get(), 1);
     }
     if (box.right > stripLeft && box.left < stripRight)
@@ -643,9 +644,9 @@ void Overview::Render() {
     // The header drops from above, the footer rises from below.
     float travel = style::FluidMotion() ? 22.f : 12.f, away = travel * float(1 - progress);
     surface.Draw([&](ID2D1DeviceContext* context) {
-        context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        context->Clear(D2D1::ColorF(colour::kBlack, 0));
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0, 0.f), brush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, 0.f), brush.Put());
         if (!brush) return;
         float scale = surface.Scale();
         auto fill = [&](const D2D1_RECT_F& box, float radius, float r, float g, float b, float a) {

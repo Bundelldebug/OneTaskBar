@@ -1,4 +1,5 @@
 #include "StartupCommands.h"
+#include "gfx/Colours.h"
 #include <windows.h>
 #include <mmsystem.h>
 #include <dwmapi.h>
@@ -100,7 +101,7 @@ static void CheckGlassPanel(auto& result, auto& pump) {
     glass.SetGlassShape(box, 28, true);
     glass.Draw([&](ID2D1DeviceContext* context) {
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0x10141C, .55f), brush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kTipFace, .55f), brush.Put());
         auto shape = Squircle(box, 28);
         if (shape) context->FillGeometry(shape.Get(), brush.Get());
     });
@@ -341,12 +342,12 @@ void ShowGlassDemo() {
     glass.SetGlassShape(box, 34, true);
     glass.Draw([&](ID2D1DeviceContext* context) {
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0x1A1F29, .38f), brush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kTipShade, .38f), brush.Put());
         auto shape = Squircle(box, 34);
         if (shape) context->FillGeometry(shape.Get(), brush.Get());
-        brush->SetColor(D2D1::ColorF(0xFFFFFF, .22f));
+        brush->SetColor(D2D1::ColorF(colour::kWhite, .22f));
         if (shape) context->DrawGeometry(shape.Get(), brush.Get(), 1.f);
-        brush->SetColor(D2D1::ColorF(0xFFFFFF, 1));
+        brush->SetColor(D2D1::ColorF(colour::kWhite, 1));
         Text::Draw(context, L"네이티브 유리 · Direct2D + Composition", Text::Format(15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center), box,
                    brush.Get());
     });

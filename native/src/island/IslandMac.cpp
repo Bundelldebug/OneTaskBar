@@ -1,5 +1,6 @@
 // The island's pictures, measured from the owner's MacBook island videos (points taken as DIPs).
 #include "island/Island.h"
+#include "gfx/Colours.h"
 #include "ui/MediaCard.h"
 #include "ui/LiveActivityView.h"
 
@@ -23,7 +24,7 @@ using namespace island;
 namespace {
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
-D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
+D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(colour::kWhite, alpha); }
 
 void Round(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F color) {
     Com<ID2D1SolidColorBrush> brush;
@@ -46,7 +47,7 @@ void Sign(ID2D1DeviceContext* context, const wchar_t* sign, float size, const D2
 // The cover filling `box` (cut at its sides when it is not that shape), rounded.
 void Art(ID2D1DeviceContext* context, ID2D1Bitmap* bitmap, const D2D1_RECT_F& box, float radius) {
     if (!bitmap) {
-        Round(context, box, radius, Rgb(0x3A3F4A));
+        Round(context, box, radius, Rgb(colour::kCoverPlaceholder));
         return;
     }
     auto size = bitmap->GetSize();
@@ -67,7 +68,7 @@ std::wstring Clock(double seconds) {
     return text;
 }
 
-const D2D1_COLOR_F kOrange = D2D1::ColorF(0xFF9F0A), kRed = D2D1::ColorF(0xFF453A);
+const D2D1_COLOR_F kOrange = D2D1::ColorF(colour::kOrange), kRed = D2D1::ColorF(colour::kDeepRed);
 
 }  // namespace
 
@@ -138,7 +139,7 @@ void Island::BlendLevelColors(ID2D1DeviceContext*& context, float& radius, auto&
         D2D1_COLOR_F x = Rgb(a), y = Rgb(b);
         return D2D1::ColorF(x.r + (y.r - x.r) * blend, x.g + (y.g - x.g) * blend, x.b + (y.b - x.b) * blend);
     };
-    D2D1_GRADIENT_STOP stops[] = {{0.f, mix(0x1D4EF6, 0x1B8CF1)}, {.5f, mix(0x1BA8F1, 0x2A5CF6)}, {1.f, mix(0x2A5CF6, 0x36C6F4)}};
+    D2D1_GRADIENT_STOP stops[] = {{0.f, mix(colour::kLightDeep, colour::kLightSky)}, {.5f, mix(colour::kLightCyan, colour::kLightBlue)}, {1.f, mix(colour::kLightBlue, colour::kLightIce)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> blue;
     context->CreateGradientStopCollection(stops, 3, collection.Put());
@@ -183,7 +184,7 @@ void Island::DrawLevelTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& box
         if (!number.empty()) draw::Label(context, number, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, place, ink, false);
     };
     words(White());
-    if (fill > 0) inside(level.Get(), [&] { words(Rgb(0x232A35)); });
+    if (fill > 0) inside(level.Get(), [&] { words(Rgb(colour::kLevelInk)); });
 }
 
 void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
@@ -319,7 +320,7 @@ void Island::DrawActivityShape(ID2D1DeviceContext*& context, const D2D1_RECT_F& 
         key(kStop, L"\xE71A", kRed, White());
         draw::Label(context, loc::T(L"화면 녹화"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 4, box.top, x + 90, box.bottom), White(), false);
     } else {
-        key(kOpen, L"\xE8A7", Rgb(0xFF9F0A, .28f), kOrange);
+        key(kOpen, L"\xE8A7", Rgb(colour::kOrange, .28f), kOrange);
         key(kClose, L"\xE711", White(.16f), White());
     }
     draw::Label(context, activity::Text(*item, content.source == Source::Stopwatch), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,

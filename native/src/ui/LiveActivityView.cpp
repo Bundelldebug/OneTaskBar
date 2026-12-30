@@ -1,4 +1,5 @@
 #include "ui/LiveActivityView.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,7 +18,7 @@ bool HasCardImage(const activity::Item& item) {
     return item.notice && (item.notice->artwork || item.notice->picture);
 }
 D2D1_COLOR_F Background(const activity::Item& item) {
-    return D2D1::ColorF(item.notice ? item.accent : activity::Live(item.kind) ? Accent(item) : 0x000000, .96f);
+    return D2D1::ColorF(item.notice ? item.accent : activity::Live(item.kind) ? Accent(item) : colour::kBlack, .96f);
 }
 D2D1_COLOR_F Ink(const activity::Item& item, float alpha) {
     bool light = !item.notice || item.lightInk;
@@ -25,7 +26,7 @@ D2D1_COLOR_F Ink(const activity::Item& item, float alpha) {
         const auto colour = Background(item);
         light = .2126f * colour.r + .7152f * colour.g + .0722f * colour.b < .55f;
     }
-    return D2D1::ColorF(light ? 0xFFFFFF : 0x10151C, alpha);
+    return D2D1::ColorF(light ? colour::kWhite : colour::kBarDarkInk, alpha);
 }
 static void ResolveActivityArtwork(ID2D1DeviceContext*& context, auto& item, const D2D1_RECT_F& box, const D2D1_POINT_2F& center,
     const float& edge, auto& drawFit) {
@@ -219,7 +220,7 @@ static void DrawBudsArt(ID2D1DeviceContext*& context, auto& item, float& alpha, 
             if (art.heroTransparent) {
                 // a soft light behind the dark pods, not a hard panel.
                 Com<ID2D1GradientStopCollection> stops;
-                const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(0xB9CCF0, .34f * alpha)}, {1.f, D2D1::ColorF(0xB9CCF0, 0.f)}};
+                const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(colour::kBudsGlow, .34f * alpha)}, {1.f, D2D1::ColorF(colour::kBudsGlow, 0.f)}};
                 Com<ID2D1RadialGradientBrush> glow;
                 context->CreateGradientStopCollection(list, 2, stops.Put());
                 const auto centre = D2D1::Point2F(x + dw / 2, y + dh * .3f);
@@ -239,9 +240,9 @@ static void DrawBudsChip(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, f
     draw::Label(context, name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, box.top + 14, right, box.top + 36), white, false);
     // Connected: a green dot and the state; the battery chips carry the numbers.
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(0x4CD97B, alpha), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kBatteryGreen, alpha), brush.Put());
     if (brush) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(left + 4, box.top + 46), 3.5f, 3.5f), brush.Get());
-    draw::Label(context, loc::T(L"연결됨"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 14, box.top + 37, right, box.top + 55), D2D1::ColorF(1, 1, 1, .78f * alpha), false);
+    draw::Label(context, loc::T(L"연결됨"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 14, box.top + 37, right, box.top + 55), D2D1::ColorF(colour::kWhite, .78f * alpha), false);
     const auto levels = BudsLevels(notice.body + L" " + notice.title);
     if (!levels.empty()) {
         const float gap = 6.f;
@@ -250,21 +251,21 @@ static void DrawBudsChip(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, f
             const float x = left + float(i) * (chipW + gap);
             const auto chip = D2D1::RectF(x, box.top + 62, x + chipW, box.top + 62 + 38);
             Com<ID2D1SolidColorBrush> face;
-            context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .10f * alpha), face.Put());
+            context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, .10f * alpha), face.Put());
             if (face) context->FillRoundedRectangle(D2D1::RoundedRect(chip, 11, 11), face.Get());
             const float level = std::clamp(levels[i].percent / 100.f, 0.f, 1.f);
             const auto bar = D2D1::RectF(chip.left + 8, chip.bottom - 8, chip.right - 8, chip.bottom - 5);
             if (face) {
-                face->SetColor(D2D1::ColorF(1, 1, 1, .18f * alpha));
+                face->SetColor(D2D1::ColorF(colour::kWhite, .18f * alpha));
                 context->FillRoundedRectangle(D2D1::RoundedRect(bar, 1.5f, 1.5f), face.Get());
-                face->SetColor(level < .2f ? D2D1::ColorF(0xFF6B5E, alpha) : D2D1::ColorF(0x4CD97B, alpha));
+                face->SetColor(level < .2f ? D2D1::ColorF(colour::kLowBatteryRed, alpha) : D2D1::ColorF(colour::kBatteryGreen, alpha));
                 context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left, bar.top, bar.left + (bar.right - bar.left) * level, bar.bottom), 1.5f, 1.5f), face.Get());
             }
             draw::Label(context, loc::T(levels[i].label.c_str()) + L" " + std::to_wstring(levels[i].percent) + L"%", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
                         D2D1::RectF(chip.left, chip.top + 3, chip.right, chip.top + 24), white, false);
         }
     } else {
-        if (notice.body != L"연결됨") draw::Label(context, notice.body, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, box.top + 60, right, box.top + 100), D2D1::ColorF(1, 1, 1, .7f * alpha), true);
+        if (notice.body != L"연결됨") draw::Label(context, notice.body, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, box.top + 60, right, box.top + 100), D2D1::ColorF(colour::kWhite, .7f * alpha), true);
     }
 }
 
@@ -275,7 +276,7 @@ static bool DrawBudsDetails(ID2D1DeviceContext*& context, auto& item, const D2D1
     // Deep night-blue glass over the accent the caller filled, so the card reads the same on any wallpaper.
     {
         Com<ID2D1GradientStopCollection> stops;
-        const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(0x233B6E, .98f * alpha)}, {1.f, D2D1::ColorF(0x0B1020, .98f * alpha)}};
+        const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(colour::kBudsTop, .98f * alpha)}, {1.f, D2D1::ColorF(colour::kBudsBottom, .98f * alpha)}};
         Com<ID2D1LinearGradientBrush> fill;
         context->CreateGradientStopCollection(list, 2, stops.Put());
         if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)), stops.Get(), fill.Put());
@@ -283,13 +284,13 @@ static bool DrawBudsDetails(ID2D1DeviceContext*& context, auto& item, const D2D1
     }
     if (picture) {
         // Samsung Settings' own picture (the earbuds and their battery levels) straight on the card under the name.
-        const auto white = D2D1::ColorF(1, 1, 1, alpha);
+        const auto white = D2D1::ColorF(colour::kWhite, alpha);
         std::wstring name = notice.title.empty() ? L"Galaxy Buds" : notice.title;
         draw::Label(context, name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(box.left + 18, box.top + 10, box.right - 100, box.top + 32), white, false);
         Com<ID2D1SolidColorBrush> dot;
-        context->CreateSolidColorBrush(D2D1::ColorF(0x4CD97B, alpha), dot.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBatteryGreen, alpha), dot.Put());
         if (dot) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(box.right - 76, box.top + 21), 3.5f, 3.5f), dot.Get());
-        draw::Label(context, loc::T(L"연결됨"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.right - 68, box.top + 11, box.right - 12, box.top + 31), D2D1::ColorF(1, 1, 1, .8f * alpha), false);
+        draw::Label(context, loc::T(L"연결됨"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.right - 68, box.top + 11, box.right - 12, box.top + 31), D2D1::ColorF(colour::kWhite, .8f * alpha), false);
         const auto panel = D2D1::RectF(box.left + 12, box.top + 38, box.right - 12, box.bottom - 40);
         const auto& hero = notice.artwork ? notice.artwork : notice.picture;
         DrawBudsArt(context, item, alpha, panel, hero);
@@ -315,7 +316,7 @@ void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D
     const auto centre = D2D1::Point2F(box.left + 18 + plate / 2, box.top + 16 + plate / 2);
     {
         Com<ID2D1GradientStopCollection> stops;
-        const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(0x5AA2FF, .55f * alpha)}, {.6f, D2D1::ColorF(0x3E6FD8, .16f * alpha)}, {1.f, D2D1::ColorF(0x3E6FD8, 0.f)}};
+        const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(colour::kPhoneGlow, .55f * alpha)}, {.6f, D2D1::ColorF(colour::kPhoneDeep, .16f * alpha)}, {1.f, D2D1::ColorF(colour::kPhoneDeep, 0.f)}};
         Com<ID2D1RadialGradientBrush> glow;
         context->CreateGradientStopCollection(list, 3, stops.Put());
         if (stops) context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(0, 0), plate * .72f, plate * .72f), stops.Get(), glow.Put());
@@ -324,7 +325,7 @@ void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D
     std::wstring deviceName = notice.title;
     if (BudsModelName(deviceName).empty() && !notice.body.empty()) deviceName += L" " + notice.body;
     const std::wstring target = IsBudsName(deviceName) ? deviceName : L"Galaxy Buds";
-    const auto white = D2D1::ColorF(1, 1, 1, alpha);
+    const auto white = D2D1::ColorF(colour::kWhite, alpha);
     if (!DrawOutputBuds(context, target, white, centre, plate * .86f)) glyphs::Draw(context, "earbuds", white, centre, plate * .7f);
 
     DrawBudsChip(context, box, alpha, notice, plate, white);
@@ -461,7 +462,7 @@ void ClockCard(ID2D1DeviceContext* context, const activity::Item& item, const D2
     ClockSurface(context, box, 24, alpha);
     const auto icon = D2D1::RectF(box.left + 14, box.top + 14, box.left + 56, box.top + 56);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, alpha), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, alpha), brush.Put());
     ClockIcon(context, item, icon, alpha);
     draw::Label(context, activity::Text(item, watch), 27, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                 D2D1::RectF(icon.right + 14, box.top + 8, box.right - 18, box.top + 43), white, false);
@@ -477,7 +478,7 @@ void ClockCard(ID2D1DeviceContext* context, const activity::Item& item, const D2
     const auto left = D2D1::RectF(box.left + 12, box.bottom - 37, center - 7, box.bottom - 7);
     const auto right = D2D1::RectF(center + 7, box.bottom - 37, box.right - 12, box.bottom - 7);
     if (brush) {
-        brush->SetColor(D2D1::ColorF(1, 1, 1, alpha * .24f));
+        brush->SetColor(D2D1::ColorF(colour::kWhite, alpha * .24f));
         context->DrawLine(D2D1::Point2F(center, box.bottom - 30), D2D1::Point2F(center, box.bottom - 14), brush.Get(), 1);
     }
     const auto leftAction = watch && item.running ? activity::Control::Lap : activity::Control::Reset;

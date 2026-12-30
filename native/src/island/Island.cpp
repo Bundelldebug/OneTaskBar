@@ -1,4 +1,5 @@
 #include "custom/MaximizedArea.h"
+#include "gfx/Colours.h"
 #include "island/Island.h"
 #include "launcher/ActivityOrigin.h"
 
@@ -951,7 +952,7 @@ void Island::DrawIslandCircle() {
     float radius = std::min(round, height / 2);
     surface.Draw([&](ID2D1DeviceContext* context) {
         Com<ID2D1SolidColorBrush> black;
-        context->CreateSolidColorBrush(D2D1::ColorF(0x000000), black.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack), black.Put());
         if (!black) return;
         // The neighbours come out from behind the pill.
         if (content.kind == Kind::Compact) {

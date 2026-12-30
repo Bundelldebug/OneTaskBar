@@ -1,4 +1,5 @@
 #include "launcher/CalendarPanel.h"
+#include "gfx/Colours.h"
 #include "core/RustFeatures.h"
 #include "desktop/Holidays.h"
 #include "system/GoogleTasks.h"
@@ -21,8 +22,6 @@ namespace otb {
 using draw::Label;
 
 namespace {
-
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 int DaysIn(int year, int month) {
     static const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
@@ -273,18 +272,18 @@ void CalendarPanel::DrawCalendarCell(ID2D1DeviceContext*& context, D2D1_COLOR_F&
     D2D1_RECT_F round = D2D1::RectF(cx - r, cy - r, cx + r, cy + r);
     if (isToday) {
         Com<ID2D1SolidColorBrush> accent;
-        context->CreateSolidColorBrush(Argb(0xFF, 0x34, 0x78, 0xFD), accent.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kAccent), accent.Put());
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), accent.Get());
     } else if (chosen) {
         material::Card(context, round, r);
     }
-    D2D1_COLOR_F color = isToday ? Argb(0xFF, 0xF4, 0xF8, 0xF5) : red ? Argb(0xFF, 0xE6, 0x6B, 0x71) : ink;
+    D2D1_COLOR_F color = isToday ? D2D1::ColorF(colour::kControlWhite) : red ? D2D1::ColorF(colour::kHolidayRed) : ink;
     if (!current) color.a *= .35f;
     Label(context, std::to_wstring(day), 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, cell, color, false);
     if (!marked) return;
     // Something is due that day.
     Com<ID2D1SolidColorBrush> dot;
-    D2D1_COLOR_F mark = isToday ? color : Argb(0xFF, 0x5C, 0x96, 0xFF);
+    D2D1_COLOR_F mark = isToday ? color : D2D1::ColorF(colour::kCalendarMark);
     if (!current) mark.a *= .45f;
     context->CreateSolidColorBrush(mark, dot.Put());
     context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy + r - 5), 2, 2), dot.Get());
@@ -300,7 +299,7 @@ void CalendarPanel::DrawChosenDay(ID2D1DeviceContext* context, const D2D1_RECT_F
     draw::VerbatimLabel(context, name + L"  ·  " + rust::Take(otb_day_summary(DayOf(selected), DayOf(today), rust::Lang())), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, first, ink);
     if (!things) return;
     Com<ID2D1SolidColorBrush> dot;
-    context->CreateSolidColorBrush(Argb(0xFF, 0x5C, 0x96, 0xFF), dot.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kCalendarMark), dot.Put());
     context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(box.left + 3, (middle + box.bottom) / 2), 2.5f, 2.5f), dot.Get());
     const std::wstring more = things->size() > 1 ? L"+" + std::to_wstring(things->size() - 1) : L"";
     const float tail = more.empty() ? 0 : 28;

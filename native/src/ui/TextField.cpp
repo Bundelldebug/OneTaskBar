@@ -1,4 +1,5 @@
 #include "ui/TextField.h"
+#include "gfx/Colours.h"
 #include "ui/Loc.h"
 
 #include <imm.h>
@@ -282,7 +283,7 @@ void TextField::DrawTextLayout(ID2D1DeviceContext*& context, const D2D1_RECT_F& 
         std::vector<DWRITE_HIT_TEST_METRICS> ranges(count);
         if (count && SUCCEEDED(layout->HitTestTextRange(UINT32(from), UINT32(to - from), 0, 0, ranges.data(), count, &count))) {
             Com<ID2D1SolidColorBrush> selection;
-            context->CreateSolidColorBrush(D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1, .45f), selection.Put());
+            context->CreateSolidColorBrush(D2D1::ColorF(colour::kFieldFocus, .45f), selection.Put());
             for (const auto& r : ranges)
                 context->FillRectangle(D2D1::RectF(left + r.left, box.top + r.top, left + r.left + r.width, box.top + r.top + r.height), selection.Get());
         }

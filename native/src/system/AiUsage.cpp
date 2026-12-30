@@ -1,4 +1,5 @@
 #include "system/AiUsage.h"
+#include "gfx/Colours.h"
 
 #include <windows.h>
 #include <appmodel.h>
@@ -191,7 +192,7 @@ Entry ScanChatGPT(const std::wstring& profile, const std::wstring& localApp, ULO
     Entry e;
     e.service = Service::ChatGPT;
     e.name = L"ChatGPT";
-    e.color = 0x10A37F;
+    e.color = colour::kChatGPT;
     const bool hasChatGptPkg = HasPackageFamily(L"OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0");
     const bool hasCodexPkg = HasPackageFamily(L"OpenAI.Codex_2p2nqsd0c76g0");
     const std::wstring codexDir = profile + L"\\.codex";
@@ -246,7 +247,7 @@ Entry ScanClaude(const std::wstring& profile, const std::wstring& localApp, cons
     Entry e;
     e.service = Service::Claude;
     e.name = L"Claude";
-    e.color = 0xD97757;
+    e.color = colour::kClaude;
     const bool hasPkg = HasPackageFamily(L"Claude_pzs8sxrjxfjjc");
     const std::wstring claudeHome = profile + L"\\.claude";
     const std::wstring claudeLocal = localApp + L"\\AnthropicClaude";
@@ -279,7 +280,7 @@ Entry ScanAntigravity(const std::wstring& profile, const std::wstring& localApp,
     Entry e;
     e.service = Service::Antigravity;
     e.name = L"Antigravity · Gemini";
-    e.color = 0x4285F4;
+    e.color = colour::kGemini;
     const std::wstring agyDir = profile + L"\\.gemini\\antigravity";
     const std::wstring agyExe = localApp + L"\\Programs\\Antigravity\\Antigravity.exe";
     e.installed = PathExists(agyDir) || PathExists(agyExe) || HasAppsFolderItem(L"Electron.App.Antigravity");

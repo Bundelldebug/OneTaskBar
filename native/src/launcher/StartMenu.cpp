@@ -1,4 +1,5 @@
 #include "dock/Dock.h"
+#include "gfx/Colours.h"
 #include "launcher/StartMenu.h"
 #include "system/WindowsUpdate.h"
 #include "ui/Style.h"
@@ -497,7 +498,7 @@ void StartMenu::DrawPhoneStatus(ID2D1DeviceContext*& context, D2D1_RECT_F& inner
         float batteryText = phone.battery.empty() ? 0 : TextWidth(phone.battery, 12, DWRITE_FONT_WEIGHT_NORMAL);
         float row = 14 + 12 + (phone.bluetooth >= 0 ? 15 + 12 : 0) + (phone.battery.empty() ? 0 : 17 + 5 + batteryText);
         float x = centerX - row / 2, mid = y + 9;
-        D2D1_COLOR_F linked = phone.connected == 1 ? D2D1::ColorF(0x9B / 255.f, 0xE4 / 255.f, 0xC1 / 255.f) : material::Muted();
+        D2D1_COLOR_F linked = phone.connected == 1 ? D2D1::ColorF(colour::kPhoneLinked) : material::Muted();
         glyphs::Draw(context, "network", linked, D2D1::Point2F(x + 7, mid), 14);
         x += 14 + 12;
         if (phone.bluetooth >= 0) {
@@ -533,7 +534,7 @@ void StartMenu::DrawPhoneFrame(ID2D1DeviceContext*& context, float& centerX, flo
         // A 52x108 frame (radius 9, #101713 with a 1.5 #65FFFFFF edge) around the 46x100 picture.
         D2D1_RECT_F frame = D2D1::RectF(centerX - 26, y, centerX + 26, y + 108);
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0x10 / 255.f, 0x17 / 255.f, 0x13 / 255.f), brush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kPhoneGround), brush.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(frame, 9, 9), brush.Get());
         draw::Cover(context, phoneImage.Get(), D2D1::RectF(centerX - 23, y + 4, centerX + 23, y + 104), 6);
         brush->SetColor(material::Wash(0x65 / 255.f));

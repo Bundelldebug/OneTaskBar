@@ -1,4 +1,5 @@
 #include "launcher/DetailPanel.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include "ui/BudsSymbol.h"
@@ -14,7 +15,7 @@ bool DetailPanel::ReferenceOutput() const {
 
 void DetailPanel::DrawOutputSummary(ID2D1DeviceContext*& context, auto& fill, auto& ink, auto& soft,
     const D2D1_RECT_F& card) {
-    fill(D2D1::RectF(card.left, card.top, card.right, card.top + 78), 32, 0x08090A);
+    fill(D2D1::RectF(card.left, card.top, card.right, card.top + 78), 32, colour::kOutputTop);
     const auto art = D2D1::RectF(card.left + 18, card.top + 20, card.left + 58, card.top + 60);
     if (coverBitmap) {
         draw::Cover(context, coverBitmap.Get(), art, 8);
@@ -33,7 +34,7 @@ void DetailPanel::DrawOutputSummary(ID2D1DeviceContext*& context, auto& fill, au
     });
     const auto play = D2D1::RectF(card.right - 66, card.top + 15, card.right - 18, card.top + 63);
     Press(context, kMediaPlay, play, [&] {
-        fill(play, 24, 0x242628);
+        fill(play, 24, colour::kOutputPlay);
         glyphs::Draw(context, media.playing ? "pause" : "play", ink,
                      D2D1::Point2F((play.left + play.right) / 2, (play.top + play.bottom) / 2), 24);
     });
@@ -49,7 +50,7 @@ void DetailPanel::DrawOutputSlider(ID2D1DeviceContext*& context, auto& fill, aut
         }
     };
     if (output.current) {
-        fill(row, 15, 0x36393B);
+        fill(row, 15, colour::kOutputRow);
         Current(row, 15, kOutputs + int(index));
         if (firstCard.right <= firstCard.left) firstCard = row;
         Press(context, kMute, D2D1::RectF(row.left + 8, row.top + 18, row.left + 56, row.bottom - 12), icon);
@@ -57,9 +58,9 @@ void DetailPanel::DrawOutputSlider(ID2D1DeviceContext*& context, auto& fill, aut
                     D2D1::RectF(row.left + 67, row.top + 9, row.right - 16, row.top + 38), ink, false, true);
         const auto slider = D2D1::RectF(row.left + 67, row.top + 48, row.right - 22, row.top + 69);
         const float level = muted ? 0.f : std::clamp(volume / 100.f, 0.f, 1.f);
-        fill(slider, 10.5f, 0x56595B);
+        fill(slider, 10.5f, colour::kOutputSlider);
         if (level > 0) {
-            fill(D2D1::RectF(slider.left, slider.top, slider.left + (slider.right - slider.left) * level, slider.bottom), 10.5f, 0xF4F5F7);
+            fill(D2D1::RectF(slider.left, slider.top, slider.left + (slider.right - slider.left) * level, slider.bottom), 10.5f, colour::kSoftWhite);
         }
         volumeRect = slider;
         volumeRect.top = std::max(view.top, volumeRect.top);
@@ -71,7 +72,7 @@ void DetailPanel::DrawOutputSlider(ID2D1DeviceContext*& context, auto& fill, aut
             draw::Label(context, output.name, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                         D2D1::RectF(row.left + 67, row.top, row.right - 12, row.bottom), soft, false, true);
         });
-        fill(D2D1::RectF(row.left + 67, row.bottom + 2, row.right - 14, row.bottom + 2.7f), 0, 0x393C3E);
+        fill(D2D1::RectF(row.left + 67, row.bottom + 2, row.right - 14, row.bottom + 2.7f), 0, colour::kOutputLine);
     }
 }
 
@@ -119,7 +120,7 @@ void DetailPanel::DrawReferenceOutput(ID2D1DeviceContext* context) {
     if (!outputBrush || outputContext != context) {
         outputBrush.Reset();
         outputContext = context;
-        context->CreateSolidColorBrush(D2D1::ColorF(0x202324), outputBrush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kOutputCard), outputBrush.Put());
     }
     if (!outputBrush) {
         return;
@@ -128,7 +129,7 @@ void DetailPanel::DrawReferenceOutput(ID2D1DeviceContext* context) {
         outputBrush->SetColor(D2D1::ColorF(color));
         context->FillRoundedRectangle(D2D1::RoundedRect(box, corner, corner), outputBrush.Get());
     };
-    const auto ink = D2D1::ColorF(0xF4F5F7), soft = D2D1::ColorF(0xB5B8BA);
+    const auto ink = D2D1::ColorF(colour::kSoftWhite), soft = D2D1::ColorF(colour::kOutputMuted);
     const auto headerInk = material::Text();
     Press(context, kBack, D2D1::RectF(26, 10, 64, 48), [&] {
         glyphs::Draw(context, "back", headerInk, D2D1::Point2F(45, 29), 19);
@@ -137,7 +138,7 @@ void DetailPanel::DrawReferenceOutput(ID2D1DeviceContext* context) {
         glyphs::Draw(context, "settings", headerInk, D2D1::Point2F(width - 45, 29), 19);
     });
     const auto card = D2D1::RectF(20, 50, width - 20, height - 20);
-    fill(card, 32, 0x202324);
+    fill(card, 32, colour::kOutputCard);
     UpdateCover(context);
     // The compact player stays fixed while the endpoint list scrolls below it.
     if (media.active) {

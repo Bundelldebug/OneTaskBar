@@ -1,4 +1,5 @@
 #include "settings/SettingsPaint.h"
+#include "gfx/Colours.h"
 #include "ui/Access.h"
 #include "ui/Loc.h"
 
@@ -25,10 +26,10 @@ void MeasurePaint(PaintStats* statistics) {
 
 Palette PaletteFor(bool dark) {
     if (dark)
-        return {Rgb(0x0E1015), Rgb(0x1B1E26), Rgb(0x363A46), Rgb(0xF8F9FB), Rgb(0xB8C0CF),
-                Rgb(0x3B82F6), Rgb(0x283246), Rgb(0xFF8585), Rgb(0x7E8494), Rgb(0xFFFFFF)};
-    return {Rgb(0xF2F4F8), Rgb(0xFFFFFF), Rgb(0xDCDFE6), Rgb(0x13161C), Rgb(0x4E5565),
-            Rgb(0x2563EB), Rgb(0xE8EFFD), Rgb(0xC52E40), Rgb(0x9BA2B0), Rgb(0xFFFFFF)};
+        return {Rgb(colour::kSettingsDark), Rgb(colour::kSlate), Rgb(colour::kSettingsDarkStroke), Rgb(colour::kSettingsDarkInk), Rgb(colour::kSettingsDarkMuted),
+                Rgb(colour::kSettingsDarkAccent), Rgb(colour::kSettingsDarkTint), Rgb(colour::kSettingsDarkRed), Rgb(colour::kSettingsDarkFaint), Rgb(colour::kWhite)};
+    return {Rgb(colour::kSettingsLight), Rgb(colour::kWhite), Rgb(colour::kSettingsStroke), Rgb(colour::kSettingsInk), Rgb(colour::kSettingsMuted),
+            Rgb(colour::kSettingsAccent), Rgb(colour::kSettingsTint), Rgb(colour::kSettingsRed), Rgb(colour::kSettingsFaint), Rgb(colour::kWhite)};
 }
 
 D2D1_COLOR_F Argb(const std::wstring& value, UINT32 fallback) {

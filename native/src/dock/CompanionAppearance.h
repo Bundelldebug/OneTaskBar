@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "ui/Material.h"
+#include "gfx/Colours.h"
 #include "ui/Style.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -11,7 +12,7 @@ namespace otb::companion_look {
 // The compact controls and the expanding center share the dock material, independent of the panel theme.
 inline bool DarkStrip() { return style::Fluid() ? !style::Day() : style::DockDark(); }
 inline D2D1_COLOR_F StripInk(float alpha=1) {
-    return DarkStrip() ? D2D1::ColorF(0xF5F7FA,alpha) : D2D1::ColorF(0x19221E,alpha);
+    return DarkStrip() ? D2D1::ColorF(colour::kPaleInk,alpha) : D2D1::ColorF(colour::kDarkInk,alpha);
 }
 // Accent marks an actual value or primary action, never an inferred toggle state.
 inline D2D1_COLOR_F Accent(float a=1){
@@ -26,7 +27,7 @@ inline void Solid(ID2D1DeviceContext* c, D2D1_RECT_F box, float radius, D2D1_COL
 inline void Strip(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner,float hovered=0) {
     // These three input-shaped hosts have no backdrop layer. Keep the dock's glass treatment,
     // but give text a readable neutral underlay even against a white window, not a second colored rim.
-    Solid(c,box,corner,DarkStrip()?D2D1::ColorF(0x121720,.81f):D2D1::ColorF(0xDEE7ED,.88f));
+    Solid(c,box,corner,DarkStrip()?D2D1::ColorF(colour::kPanelDark,.81f):D2D1::ColorF(colour::kPanelLight,.88f));
     material::DockPlate(c,box,corner);
     if(hovered>0) Solid(c,box,corner,StripInk(.065f*std::clamp(hovered,0.f,1.f)));
 }
@@ -34,8 +35,8 @@ inline void Strip(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner,float hov
 // readable even over an extreme backdrop, and use the panel's existing lens rim only once.
 inline void RibbonGlass(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner, bool live) {
     const bool dark = DarkStrip();
-    D2D1_COLOR_F tint = dark ? D2D1::ColorF(0x141923, live ? .73f : 1.f)
-                            : D2D1::ColorF(0xE0EDF0, live ? .70f : 1.f);
+    D2D1_COLOR_F tint = dark ? D2D1::ColorF(colour::kRibbonDark, live ? .73f : 1.f)
+                            : D2D1::ColorF(colour::kRibbonLight, live ? .70f : 1.f);
     D2D1_COLOR_F custom{};
     if (live && dark && dock_look::PanelFill(true, custom)) {
         custom.a = .76f;
@@ -45,7 +46,7 @@ inline void RibbonGlass(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner, bo
     if (!style::Light()) material::GlassEdge(c, box, corner);
 }
 inline void Panel(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner) {
-    Solid(c,box,corner,style::Day()?D2D1::ColorF(0xDEE7ED,.96f):D2D1::ColorF(0x121720,.89f));
+    Solid(c,box,corner,style::Day()?D2D1::ColorF(colour::kPanelLight,.96f):D2D1::ColorF(colour::kPanelDark,.89f));
     material::GlassPlate(c,box,corner);
 }
 // The home face becomes a single property list on narrow or magnified displays.

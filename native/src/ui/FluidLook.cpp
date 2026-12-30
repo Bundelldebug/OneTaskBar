@@ -1,4 +1,5 @@
 #include "ui/FluidLook.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,7 @@ namespace {
 constexpr float kPi = 3.14159265f;
 
 // The design's colours, turned to the chosen glow.
+D2D1_COLOR_F Argb(int a, UINT32 rgb) { return fluid::Tint(D2D1::ColorF(rgb, a / 255.f)); }
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return fluid::Tint(D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f)); }
 
 float Smooth(double a, double b, double x) {
@@ -33,10 +35,10 @@ Com<ID2D1LinearGradientBrush> Linear(ID2D1DeviceContext* context, const D2D1_GRA
 
 // White, peach and lavender once round, along a line through `centre` turned by `turn`.
 Com<ID2D1LinearGradientBrush> Light(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float reach, float turn, float opacity) {
-    D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(255, 255, 255, 255)},
-                                  {.28f, Argb(255, 255, 211, 150)},
-                                  {.62f, Argb(255, 232, 190, 208)},
-                                  {1.f, Argb(255, 174, 156, 232)}};
+    D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(255, colour::kWhite)},
+                                  {.28f, Argb(255, colour::kFluidAmber)},
+                                  {.62f, Argb(255, colour::kFluidRose)},
+                                  {1.f, Argb(255, colour::kFluidViolet)}};
     float x = std::cos(turn * 2 * kPi) * reach, y = std::sin(turn * 2 * kPi) * reach;
     return Linear(context, stops, 4, D2D1::Point2F(centre.x - x, centre.y - y), D2D1::Point2F(centre.x + x, centre.y + y), opacity);
 }
@@ -51,20 +53,20 @@ float Round(const D2D1_RECT_F& box, float radius) { return std::min(radius, std:
 
 }  // namespace
 
-D2D1_COLOR_F fluid_look::Card(float alpha) { return D2D1::ColorF(1, 1, 1, (style::Day() ? .9f : .13f) * alpha); }
+D2D1_COLOR_F fluid_look::Card(float alpha) { return D2D1::ColorF(colour::kWhite, (style::Day() ? .9f : .13f) * alpha); }
 D2D1_COLOR_F fluid_look::Pill(float alpha) {
-    return style::Day() ? D2D1::ColorF(252 / 255.f, 252 / 255.f, 253 / 255.f, alpha) : D2D1::ColorF(38 / 255.f, 40 / 255.f, 52 / 255.f, alpha);
+    return style::Day() ? D2D1::ColorF(colour::kFluidWhite, alpha) : D2D1::ColorF(colour::kFluidInk, alpha);
 }
 D2D1_COLOR_F fluid_look::Ink(float alpha) {
-    return style::Day() ? D2D1::ColorF(18 / 255.f, 19 / 255.f, 22 / 255.f, alpha) : D2D1::ColorF(245 / 255.f, 247 / 255.f, 250 / 255.f, alpha);
+    return style::Day() ? D2D1::ColorF(colour::kFluidFace, alpha) : D2D1::ColorF(colour::kPaleInk, alpha);
 }
 D2D1_COLOR_F fluid_look::Faded(float alpha) {
-    return style::Day() ? D2D1::ColorF(110 / 255.f, 113 / 255.f, 122 / 255.f, alpha) : D2D1::ColorF(178 / 255.f, 183 / 255.f, 198 / 255.f, alpha);
+    return style::Day() ? D2D1::ColorF(colour::kFluidMuted, alpha) : D2D1::ColorF(colour::kFluidDarkMuted, alpha);
 }
 
 Com<ID2D1LinearGradientBrush> fluid_look::FieldBrush(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, float alpha) {
-    D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(255, 36, 68, 82)}, {.38f, Argb(255, 36, 38, 52)}, {.68f, Argb(255, 62, 42, 58)}, {1.f, Argb(255, 100, 54, 40)}};
-    D2D1_GRADIENT_STOP day[] = {{0.f, Argb(255, 233, 170, 136)}, {.38f, Argb(255, 236, 188, 168)}, {.68f, Argb(255, 236, 184, 164)}, {1.f, Argb(255, 238, 206, 192)}};
+    D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(255, colour::kFluidTeal)}, {.38f, Argb(255, colour::kFluidNight)}, {.68f, Argb(255, colour::kFluidPlum)}, {1.f, Argb(255, colour::kFluidUmber)}};
+    D2D1_GRADIENT_STOP day[] = {{0.f, Argb(255, colour::kFluidCopper)}, {.38f, Argb(255, colour::kFluidPeach)}, {.68f, Argb(255, colour::kFluidApricot)}, {1.f, Argb(255, colour::kFluidShell)}};
     if (style::Day()) return Linear(context, day, 4, D2D1::Point2F(panel.left, panel.top), D2D1::Point2F(panel.right, panel.bottom), alpha);
     return Linear(context, stops, 4, D2D1::Point2F(panel.left, panel.top), D2D1::Point2F(panel.right, panel.bottom), alpha);
 }
@@ -131,7 +133,7 @@ void fluid_look::Thread(ID2D1DeviceContext* context, const D2D1_RECT_F& from, co
     sink->EndFigure(D2D1_FIGURE_END_CLOSED);
     if (FAILED(sink->Close())) return;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .82f : .4f) * opacity), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, (style::Day() ? .82f : .4f) * opacity), brush.Put());
     if (!brush) return;
     context->FillGeometry(path.Get(), brush.Get());
 }
@@ -159,7 +161,7 @@ void fluid_look::Orb(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float ra
     float tilt = std::sin(turn * kPi * .65f) * 14.f;
     context->SetTransform(D2D1::Matrix3x2F::Scale(squeeze, 1.f, centre) * D2D1::Matrix3x2F::Rotation(tilt, centre) * before);
     // Layered ambient halo around the torus.
-    D2D1_GRADIENT_STOP glow[] = {{0.f, Argb(32, 255, 255, 255)}, {.48f, Argb(14, 255, 228, 214)}, {.72f, Argb(92, 255, 228, 214)}, {1.f, Argb(0, 190, 170, 240)}};
+    D2D1_GRADIENT_STOP glow[] = {{0.f, Argb(32, colour::kWhite)}, {.48f, Argb(14, colour::kFluidGlint)}, {.72f, Argb(92, colour::kFluidGlint)}, {1.f, Argb(0, colour::kFluidLilac)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> halo;
     float reach = r * 1.75f;
@@ -173,7 +175,7 @@ void fluid_look::Orb(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float ra
     }
     // Dual counter-orbiting specular glints for liquid glass depth.
     Com<ID2D1SolidColorBrush> glint;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .92f * opacity), glint.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, .92f * opacity), glint.Put());
     if (glint) {
         float angle = turn * 2 * kPi - 2.1f, path = r - thickness / 2;
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(centre.x + std::cos(angle) * path, centre.y + std::sin(angle) * path), thickness * .30f, thickness * .30f),
@@ -190,7 +192,7 @@ void fluid_look::Hollow(ID2D1DeviceContext* context, const D2D1_RECT_F& area, fl
     if (area.right - area.left <= 0 || area.bottom - area.top <= 0) return;
     D2D1_PRIMITIVE_BLEND before = context->GetPrimitiveBlend();
     context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-    Fill(context, area, Round(area, radius), D2D1::ColorF(0, 0, 0, 0));
+    Fill(context, area, Round(area, radius), D2D1::ColorF(colour::kBlack, 0));
     context->SetPrimitiveBlend(before);
 }
 
@@ -211,7 +213,7 @@ void fluid_look::Morph(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float 
             ID2D1Geometry* both[] = {outer.Get(), inner.Get()};
             if (SUCCEEDED(factory->CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, both, 2, group.Put()))) {
                 Com<ID2D1SolidColorBrush> nothing;
-                context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0), nothing.Put());
+                context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, 0), nothing.Put());
                 D2D1_PRIMITIVE_BLEND before = context->GetPrimitiveBlend();
                 context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
                 if (nothing) context->FillGeometry(group.Get(), nothing.Get());
@@ -295,10 +297,10 @@ D2D1_RECT_F fluid_look::Typing(const D2D1_RECT_F& box, double seconds) {
 void fluid_look::Ghost(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
     if (opacity <= .01f || box.right - box.left < 3 || box.bottom - box.top < 3) return;
     float r = Round(box, radius);
-    Fill(context, box, r, D2D1::ColorF(1, 1, 1, (style::Day() ? .2f : .09f) * opacity));
+    Fill(context, box, r, D2D1::ColorF(colour::kWhite, (style::Day() ? .2f : .09f) * opacity));
     // A bright edge with a softer one just inside it.
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .8f : .46f) * opacity), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, (style::Day() ? .8f : .46f) * opacity), brush.Put());
     if (!brush) return;
     auto inset = [&](float by) { return D2D1::RectF(box.left + by, box.top + by, box.right - by, box.bottom - by); };
     context->DrawRoundedRectangle(D2D1::RoundedRect(inset(.6f), r - .6f, r - .6f), brush.Get(), 1.2f);
@@ -321,9 +323,9 @@ void fluid_look::Wipe(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float
     float fade = Smooth(0, .15, head) * (1 - Smooth(.72, 1, head));
     if (fade <= .01f) return;
     D2D1_POINT_2F centre = D2D1::Point2F(std::clamp(edge - w * soft * .75f, box.left, box.right), (box.top + box.bottom) / 2);
-    D2D1_GRADIENT_STOP glow[] = {{0.f, D2D1::ColorF(1, 1, 1, (style::Day() ? .85f : .38f) * fade)},
-                                 {.55f, Argb(int(42 * fade), 255, 224, 208)},
-                                 {1.f, D2D1::ColorF(1, 1, 1, 0)}};
+    D2D1_GRADIENT_STOP glow[] = {{0.f, D2D1::ColorF(colour::kWhite, (style::Day() ? .85f : .38f) * fade)},
+                                 {.55f, Argb(int(42 * fade), colour::kFluidGlow)},
+                                 {1.f, D2D1::ColorF(colour::kWhite, 0)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> brush;
     float reach = std::max(14.f, h * .95f);
@@ -338,10 +340,10 @@ void fluid_look::Sweep(ID2D1DeviceContext* context, const D2D1_RECT_F& box, floa
     float r = Round(box, radius), half = std::max(18.f, w * .22f);
     float at = box.left - half * .45f + (w + half * 1.5f) * head;
     float strength = Smooth(0, .14, head) * (1 - Smooth(.68, 1, head));
-    D2D1_GRADIENT_STOP band[] = {{0.f, D2D1::ColorF(1, 1, 1, 0)},
-                                 {.48f, Argb(int(72 * strength), 255, 228, 214)},
-                                 {.64f, D2D1::ColorF(1, 1, 1, .56f * strength)},
-                                 {1.f, D2D1::ColorF(1, 1, 1, 0)}};
+    D2D1_GRADIENT_STOP band[] = {{0.f, D2D1::ColorF(colour::kWhite, 0)},
+                                 {.48f, Argb(int(72 * strength), colour::kFluidGlint)},
+                                 {.64f, D2D1::ColorF(colour::kWhite, .56f * strength)},
+                                 {1.f, D2D1::ColorF(colour::kWhite, 0)}};
     if (auto brush = Linear(context, band, 4, D2D1::Point2F(at - half, box.top), D2D1::Point2F(at + half * .65f, box.top + std::min(22.f, h * .35f))))
         context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), brush.Get());
 }
@@ -378,7 +380,7 @@ void fluid_look::Reveal(ID2D1DeviceContext* context, const D2D1_RECT_F& area, fl
     if (head <= 0) return;
     constexpr float soft = .38f;
     float w = area.right - area.left, edge = area.left + w * head * (1 + soft);
-    D2D1_GRADIENT_STOP seen[] = {{0.f, D2D1::ColorF(0, 0, 0, 1)}, {1.f, D2D1::ColorF(0, 0, 0, 0)}};
+    D2D1_GRADIENT_STOP seen[] = {{0.f, D2D1::ColorF(colour::kBlack, 1)}, {1.f, D2D1::ColorF(colour::kBlack, 0)}};
     auto mask = Linear(context, seen, 2, D2D1::Point2F(edge - w * soft, 0), D2D1::Point2F(edge, 0));
     D2D1_MATRIX_3X2_F before;
     context->GetTransform(&before);

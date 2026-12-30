@@ -1,4 +1,5 @@
 #include "gfx/Surface.h"
+#include "gfx/Colours.h"
 #include "gfx/FramePacer.h"
 #include "ui/Access.h"
 #include "shell/SamsungSelect.h"
@@ -408,7 +409,7 @@ void Surface::Paint(Layer& layer, const DrawFn& draw, const RECT* part) {
     // The premultiplied compositor target uses default grayscale text antialiasing.
     // The surface may be part of an atlas, hence the offset; the drawing itself works in DIPs.
     context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
-    context->Clear(D2D1::ColorF(0, 0, 0, 0));
+    context->Clear(D2D1::ColorF(colour::kBlack, 0));
     if (&layer == &content) {
         painting = context.Get();
         context->GetTransform(&paintBase);

@@ -6,6 +6,7 @@
 //   the notifications and the week. Moving away folds it back up.
 // The island stays black, as in every version; only its glow takes colour.
 #include "island/Island.h"
+#include "gfx/Colours.h"
 
 #include <windowsx.h>
 
@@ -36,7 +37,7 @@ constexpr UINT_PTR kHover = 11, kAway = 12, kMinute = 13;
 constexpr float kPillHeight = 28, kPillMedia = 236, kPillActivity = 214, kPillNotice = 330, kDashWidth = 360, kDashRadius = 26;
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
-D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
+D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(colour::kWhite, alpha); }
 
 float Smooth(double t) {
     float k = float(std::clamp(t, 0.0, 1.0));
@@ -51,7 +52,7 @@ void Round(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2
 
 void Art(ID2D1DeviceContext* context, ID2D1Bitmap* bitmap, const D2D1_RECT_F& box, float radius) {
     if (!bitmap) {
-        Round(context, box, radius, Rgb(0x2C313B));
+        Round(context, box, radius, Rgb(colour::kPillPlaceholder));
         glyphs::Draw(context, "headphones", White(.75f), D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2), (box.bottom - box.top) * .55f);
         return;
     }
@@ -136,9 +137,9 @@ D2D1_COLOR_F Island::PillColour(const Content& of) {
     case Kind::Volume:
         return White(.6f);
     case Kind::Charge:
-        return Rgb(0x34C759);
+        return Rgb(colour::kGreen);
     case Kind::Notice:
-        return Rgb(0x6F8BFF);
+        return Rgb(colour::kBudsBlue);
     case Kind::Dashboard:
         return White(.35f);
     default:
@@ -157,10 +158,10 @@ D2D1_COLOR_F Island::PillColour(const Content& of) {
         return media.cover ? colour : White(.6f);
     }
     if (const auto* item = Activity(of.source)) {
-        if (item->kind == activity::Kind::Timer || item->kind == activity::Kind::Stopwatch) return Rgb(0xFF9F0A);
-        if (item->kind == activity::Kind::Recording) return Rgb(0xFF453A);
+        if (item->kind == activity::Kind::Timer || item->kind == activity::Kind::Stopwatch) return Rgb(colour::kOrange);
+        if (item->kind == activity::Kind::Recording) return Rgb(colour::kDeepRed);
         D2D1_COLOR_F colour = Rgb(item->notice ? item->accent : live_view::Accent(*item));
-        if (colour.r + colour.g + colour.b < .35f) colour = Rgb(0x9AA4B8);
+        if (colour.r + colour.g + colour.b < .35f) colour = Rgb(colour::kQuietAccent);
         return colour;
     }
     return White(.5f);
@@ -219,12 +220,12 @@ void Island::RenderPill(ID2D1DeviceContext* context) {
         for (size_t i = 0; i < neighbours.size(); ++i) {
             D2D1_RECT_F circle = Satellite(current, i, grown);
             float half = (circle.right - circle.left) / 2;
-            Round(context, circle, half, Rgb(0x08090B));
+            Round(context, circle, half, Rgb(colour::kIslandPill));
             pill_look::Halo(context, circle, half, PillColour(Content{Kind::Compact, 0, false, neighbours[i]}), .7f * grown);
             DrawSatellite(context, circle, neighbours[i], Smooth((neighbourAge - .12) / .22));
         }
     }
-    Round(context, current, radius, Rgb(0x08090B));
+    Round(context, current, radius, Rgb(colour::kIslandPill));
     // The glow moves to the new colour with the shape.
     D2D1_COLOR_F glow = PillColour(content);
     if (contentAge < .3 && before.kind != content.kind) {
@@ -326,7 +327,7 @@ float Island::DashboardHeight() const {
 void Island::DrawDashboardNotes(float& y, const float& gap, auto& tile) {
     // The timer: the Clock app's, or the one started here; else a press starts one.
     std::wstring timerLine = loc::T(L"눌러서 시작");
-    D2D1_COLOR_F timerColour = Rgb(0xFF9F0A);
+    D2D1_COLOR_F timerColour = Rgb(colour::kOrange);
     for (const auto& item : activities) {
         if (item.kind == activity::Kind::Countdown || item.kind == activity::Kind::Timer) {
             timerLine = live_view::CompactText(item) + (item.running ? L"" : L"  ·  " + loc::T(L"일시 정지"));
@@ -343,15 +344,15 @@ void Island::DrawDashboardNotes(float& y, const float& gap, auto& tile) {
         if (slash != std::wstring::npos) leaf = leaf.substr(slash + 1);
         stashLine = std::to_wstring(stash.size()) + loc::T(L"개") + L" · " + leaf;
     }
-    tile(1, 0, "folder", Rgb(0x2F7FE0), loc::T(L"보관함"), stashLine, kDashStash);
+    tile(1, 0, "folder", Rgb(colour::kBlue), loc::T(L"보관함"), stashLine, kDashStash);
     const auto todos = Todos();
-    tile(0, 1, "edit", Rgb(0x34C759), loc::T(L"할 일"), todos.empty() ? loc::T(L"모두 끝냈어요") : std::to_wstring(todos.size()) + L" · " + todos.front(),
+    tile(0, 1, "edit", Rgb(colour::kGreen), loc::T(L"할 일"), todos.empty() ? loc::T(L"모두 끝냈어요") : std::to_wstring(todos.size()) + L" · " + todos.front(),
          kDashTodo);
     std::vector<NotificationFeed::Item> notes;
     if (recentNotices) notes = recentNotices();
     std::wstring noteLine = loc::T(L"새 알림 없음");
     if (!notes.empty()) noteLine = (notes.front().app.empty() ? notes.front().title : notes.front().app) + L": " + notes.front().title;
-    tile(1, 1, "notification", Rgb(0xFF453A), loc::T(L"알림") + (notes.empty() ? L"" : L"  " + std::to_wstring(notes.size())), noteLine, kDashNotices);
+    tile(1, 1, "notification", Rgb(colour::kDeepRed), loc::T(L"알림") + (notes.empty() ? L"" : L"  " + std::to_wstring(notes.size())), noteLine, kDashNotices);
     y += 58 * 2 + gap + 10;
 }
 
@@ -408,11 +409,11 @@ void Island::DrawDashboardWeek(ID2D1DeviceContext*& context, SYSTEMTIME& now, D2
         FileTimeToSystemTime(&shiftedFile, &day);
         const float x = week.left + 6 + i * column;
         const bool today = i == fromMonday;
-        const D2D1_COLOR_F weekday = day.wDayOfWeek == 0 ? Rgb(0xFF6B6B) : day.wDayOfWeek == 6 ? Rgb(0x6FA8FF) : White(.55f);
+        const D2D1_COLOR_F weekday = day.wDayOfWeek == 0 ? Rgb(colour::kSundayRed) : day.wDayOfWeek == 6 ? Rgb(colour::kMarkBlue) : White(.55f);
         draw::Label(context, DateText(day, L"ddd"), 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, week.top + 6, x + column, week.top + 22), weekday,
                     false);
         const D2D1_POINT_2F centre = D2D1::Point2F(x + column / 2, week.top + 37);
-        if (today) Round(context, D2D1::RectF(centre.x - 12, centre.y - 12, centre.x + 12, centre.y + 12), 12, Rgb(0xFF6A3D));
+        if (today) Round(context, D2D1::RectF(centre.x - 12, centre.y - 12, centre.x + 12, centre.y + 12), 12, Rgb(colour::kTodayOrange));
         draw::Label(context, std::to_wstring(day.wDay), 12.5f, today ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
                     D2D1::RectF(centre.x - 14, centre.y - 10, centre.x + 14, centre.y + 10), White(today ? 1.f : .9f), false);
     }

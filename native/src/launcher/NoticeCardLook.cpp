@@ -1,4 +1,5 @@
 #include "launcher/NoticeCardLook.h"
+#include "gfx/Colours.h"
 #include "ui/Draw.h"
 #include "ui/Loc.h"
 #include "ui/Glyphs.h"
@@ -15,11 +16,10 @@ using draw::Label;
 using draw::TextHeight;
 using draw::TextWidth;
 
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 // NotificationStyle (light): the card, its ink and muted ink.
 // NotificationStyle: pale cards with dark words, or #C92A3331 with light ones in the dark mode.
-D2D1_COLOR_F CardFace() { return style::Fluid() ? fluid_look::Pill() : style::Dark() ? Argb(0xC9, 0x2A, 0x33, 0x31) : Argb(0xBD, 0xF7, 0xFF, 0xF9); }
-D2D1_COLOR_F CardInk() { return style::Fluid() ? fluid_look::Ink() : style::Dark() ? Argb(0xFF, 0xF5, 0xF7, 0xFA) : Argb(0xFF, 0x14, 0x20, 0x1C); }
+D2D1_COLOR_F CardFace() { return style::Fluid() ? fluid_look::Pill() : style::Dark() ? D2D1::ColorF(colour::kNoticeDark, 0xC9 / 255.f) : D2D1::ColorF(colour::kNoticeLight, 0xBD / 255.f); }
+D2D1_COLOR_F CardInk() { return style::Fluid() ? fluid_look::Ink() : style::Dark() ? D2D1::ColorF(colour::kPaleInk) : D2D1::ColorF(colour::kDeepInk); }
 // in the dark look the cards are the panels' own card face (QuickPanel's film and rim, its outline when
 // that is on) instead of C#'s green-grey #2A3331, so the notification centre matches the other panels.
 void PaintCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radius, D2D1_COLOR_F face) {
@@ -28,7 +28,7 @@ void PaintCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radiu
         material::Rim(context, card, radius);
         if (custom::look.panelOutline) {
             Com<ID2D1SolidColorBrush> line;
-            context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x42 / 255.f), line.Put());
+            context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, 0x42 / 255.f), line.Put());
             if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(card, radius - .5f, radius - .5f), line.Get(), 1);
         }
         return;
@@ -38,7 +38,7 @@ void PaintCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radiu
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
 }
 
-D2D1_COLOR_F CardMuted() { return style::Fluid() ? fluid_look::Faded() : style::Dark() ? Argb(0xFF, 0xCD, 0xD4, 0xDE) : Argb(0xFF, 0x3D, 0x4B, 0x45); }
+D2D1_COLOR_F CardMuted() { return style::Fluid() ? fluid_look::Faded() : style::Dark() ? D2D1::ColorF(colour::kDarkMuted) : D2D1::ColorF(colour::kNoticeMuted); }
 
 std::wstring Time(INT64 created, bool twelveHour) {
     FILETIME utc{DWORD(created & 0xFFFFFFFF), DWORD(created >> 32)}, local{};

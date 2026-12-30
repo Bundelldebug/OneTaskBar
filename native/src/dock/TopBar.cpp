@@ -1,4 +1,5 @@
 #include "dock/CompanionClock.h"
+#include "gfx/Colours.h"
 #include "custom/MaximizedArea.h"
 #include "dock/TopBar.h"
 #include "core/RustFeatures.h"
@@ -133,7 +134,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
     if(style::companionBar)companionOutput=audio->DeviceName();
     RefreshPower(false);
     language = InputLanguageName();
-    chipTone = D2D1::ColorF(48 / 255.f, 52 / 255.f, 60 / 255.f, 235 / 255.f);
+    chipTone = D2D1::ColorF(colour::kBarPlaceholder, 235 / 255.f);
     if (reserve) Reserve(true);
     ReadMedia();
     activity::Watch(right->Handle());
@@ -204,8 +205,8 @@ void TopBar::Reserve(bool on) {
 }
 
 D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
-    if(style::companionBar)return D2D1::ColorF(0xF4F5F7,alpha);
-    return Light(side) ? D2D1::ColorF(0xF7FAFC, alpha) : D2D1::ColorF(0x10151C, alpha);
+    if(style::companionBar)return D2D1::ColorF(colour::kSoftWhite,alpha);
+    return Light(side) ? D2D1::ColorF(colour::kBarPaleInk, alpha) : D2D1::ColorF(colour::kBarDarkInk, alpha);
 }
 
 void TopBar::PlaceTopWindows(const MONITORINFO& info, float scale, float wide, float pill, float rightWidth) {
@@ -293,9 +294,9 @@ void TopBar::DrawLeft() {
         float cy = Height() / 2, half = Height() > 26 ? 12.f : 10.f;
         D2D1_RECT_F capsule = D2D1::RectF(2, cy - half, 2 + pill, cy + half);
         // A nearly clear fill so the whole piece takes the pointer.
-        Capsule(context, capsule, hover == kClock ? (Light(0) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f)) : D2D1::ColorF(0, .012f));
+        Capsule(context, capsule, hover == kClock ? (Light(0) ? D2D1::ColorF(colour::kWhite, .2f) : D2D1::ColorF(colour::kBarHover, .14f)) : D2D1::ColorF(colour::kBlack, .012f));
         if (style::companionBar) {
-            Capsule(context,capsule,D2D1::ColorF(hover==kClock?0x24262C:0x101216,.96f));
+            Capsule(context,capsule,D2D1::ColorF(hover==kClock?colour::kClockHover:colour::kBarHoverDark,.96f));
             glyphs::Draw(context, "apps", Ink(0, .8f), D2D1::Point2F(13, cy), 14);
             draw::Label(context, foregroundName, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                         D2D1::RectF(27, cy - half, capsule.right, cy + half), Ink(0), false);
@@ -367,13 +368,13 @@ void TopBar::DrawActivityTitle(ID2D1DeviceContext*& context, float& centerY, aut
         draw::Cover(context, coverArt.bitmap.Get(), art, 4);
     std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
     draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(art.right + 6, centerY - 9, chip.right - 9, centerY + 9),
-                D2D1::ColorF(0xFFFFFF), false);
+                D2D1::ColorF(colour::kWhite), false);
     return;
 }
 
 void TopBar::DrawTopChevron(ID2D1DeviceContext*& context, float& centerY, float& half, auto& part, float& x) {
     D2D1_POINT_2F centre = D2D1::Point2F(x + part.width / 2, centerY);
-    Capsule(context, D2D1::RectF(x, centerY - half, x + part.width, centerY + half), D2D1::ColorF(0, .012f));
+    Capsule(context, D2D1::RectF(x, centerY - half, x + part.width, centerY + half), D2D1::ColorF(colour::kBlack, .012f));
     D2D1_MATRIX_3X2_F outer;
     context->GetTransform(&outer);
     context->SetTransform(D2D1::Matrix3x2F::Rotation(90, centre) * outer);
@@ -401,10 +402,10 @@ void TopBar::DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float&
             DrawActivityTitle(context, centerY, part, x);
             break;
         case kCapture:
-            DrawTopGlyph(context, part, 4, centerY, half, over ? tint : D2D1::ColorF(0, .012f), "dex-capture");
+            DrawTopGlyph(context, part, 4, centerY, half, over ? tint : D2D1::ColorF(colour::kBlack, .012f), "dex-capture");
             break;
         case kLanguage:
-            Capsule(context, D2D1::RectF(x + 2, centerY - half, x + part.width - 2, centerY + half), over ? tint : D2D1::ColorF(0, .012f));
+            Capsule(context, D2D1::RectF(x + 2, centerY - half, x + part.width - 2, centerY + half), over ? tint : D2D1::ColorF(colour::kBlack, .012f));
             draw::Label(context, language, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, centerY - half, x + part.width, centerY + half), Ink(1), false);
             break;
         case kNotices: {
@@ -417,7 +418,7 @@ void TopBar::DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float&
             DrawTopChevron(context, centerY, half, part, x);
             break;
         case kUpdate:
-            DrawTopGlyph(context, part, 2, centerY, half, over ? lit : D2D1::ColorF(0, .012f), "windows-update");
+            DrawTopGlyph(context, part, 2, centerY, half, over ? lit : D2D1::ColorF(colour::kBlack, .012f), "windows-update");
             break;
         case kStatus: {
             D2D1_RECT_F capsule = D2D1::RectF(x + 3, centerY - half, x + part.width - 3, centerY + half);
@@ -436,11 +437,11 @@ void TopBar::DrawRight() {
     right->Draw([&](ID2D1DeviceContext* context) {
         PrepareArtwork(context);
         float cy = Height() / 2, half = Height() > 26 ? 12.f : 10.f;
-        D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
-        D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
+        D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(colour::kWhite, .2f) : D2D1::ColorF(colour::kBarHover, .14f);
+        D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(colour::kWhite, .32f) : D2D1::ColorF(colour::kBarHover, .22f);
         if(style::companionBar && !parts.empty()){
-            const auto& last=parts.back();Capsule(context,D2D1::RectF(2,cy-half,last.left+last.width+2,cy+half),D2D1::ColorF(0x101216,.96f));
-            tint=D2D1::ColorF(0xFFFFFF,.055f);lit=D2D1::ColorF(0xFFFFFF,.13f);
+            const auto& last=parts.back();Capsule(context,D2D1::RectF(2,cy-half,last.left+last.width+2,cy+half),D2D1::ColorF(colour::kBarHoverDark,.96f));
+            tint=D2D1::ColorF(colour::kWhite,.055f);lit=D2D1::ColorF(colour::kWhite,.13f);
         }
         pinnedTray.Draw(context, Ink(1));
         DrawDexCapture(context, cy, half, tint, lit);

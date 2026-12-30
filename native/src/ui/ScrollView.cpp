@@ -1,4 +1,5 @@
 #include "ui/ScrollView.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 
@@ -21,10 +22,10 @@ void ScrollView::Begin(ID2D1DeviceContext* context, const D2D1_RECT_F& area, flo
     layered = false;
     if ((above || below) && height > 0) {
         float feather = Feather() / height;
-        D2D1_GRADIENT_STOP stops[4] = {{0, D2D1::ColorF(0, 0, 0, above ? 0.f : 1.f)},
-                                       {feather, D2D1::ColorF(0, 0, 0, 1)},
-                                       {1 - feather, D2D1::ColorF(0, 0, 0, 1)},
-                                       {1, D2D1::ColorF(0, 0, 0, below ? 0.f : 1.f)}};
+        D2D1_GRADIENT_STOP stops[4] = {{0, D2D1::ColorF(colour::kBlack, above ? 0.f : 1.f)},
+                                       {feather, D2D1::ColorF(colour::kBlack, 1)},
+                                       {1 - feather, D2D1::ColorF(colour::kBlack, 1)},
+                                       {1, D2D1::ColorF(colour::kBlack, below ? 0.f : 1.f)}};
         Com<ID2D1GradientStopCollection> collection;
         Com<ID2D1LinearGradientBrush> mask;
         if (SUCCEEDED(context->CreateGradientStopCollection(stops, 4, collection.Put())) &&
@@ -53,7 +54,7 @@ void ScrollView::End(ID2D1DeviceContext* context) {
         context->PopAxisAlignedClip();
     if (thumb.bottom > thumb.top) {
         Com<ID2D1SolidColorBrush> brush;
-        if (SUCCEEDED(context->CreateSolidColorBrush(D2D1::ColorF(0xD5 / 255.f, 0xDF / 255.f, 0xD9 / 255.f, 0x55 / 255.f), brush.Put())))
+        if (SUCCEEDED(context->CreateSolidColorBrush(D2D1::ColorF(colour::kScrollThumb, 0x55 / 255.f), brush.Put())))
             context->FillRoundedRectangle(D2D1::RoundedRect(thumb, 2, 2), brush.Get());
     }
 }

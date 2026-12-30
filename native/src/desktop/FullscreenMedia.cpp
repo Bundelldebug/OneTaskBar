@@ -1,4 +1,5 @@
 #include "desktop/FullscreenMedia.h"
+#include "gfx/Colours.h"
 #include "ui/Loc.h"
 
 #include <windowsx.h>
@@ -32,7 +33,7 @@ constexpr float kPillWidth = 380, kPillHeight = 84, kPillArt = 44;
 // The live activity's player in its own units (NowBar: 400 wide, the large cover 288 + 178, or 130 without a cover).
 constexpr float kPlayerWidth = 400, kPlayerCover = 360, kPlayerExtra = 178, kPlayerPlain = 130, kPlayerRound = 22, kPlayerZoom = 1.8f;
 
-D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
+D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(colour::kWhite, alpha); }
 
 D2D1_RECT_F Mix(const D2D1_RECT_F& a, const D2D1_RECT_F& b, float k) {
     return D2D1::RectF(a.left + (b.left - a.left) * k, a.top + (b.top - a.top) * k, a.right + (b.right - a.right) * k,
@@ -311,7 +312,7 @@ void FullscreenMedia::DrawZoomLayer(float& openProgress, ID2D1DeviceContext*& co
 void FullscreenMedia::DrawGlassCard(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, D2D1_RECT_F& card,
     float& cardRound, float& turn) {
     if (openProgress < 1) {
-        auto fill = media.cover ? capsuleTone : fluid ? fluid_look::Pill(style::Day() ? .94f : .8f) : D2D1::ColorF(.08f, .09f, .11f, .62f);
+        auto fill = media.cover ? capsuleTone : fluid ? fluid_look::Pill(style::Day() ? .94f : .8f) : colour::Of(colour::kCapsule, .62f);
         fill.a *= 1 - openProgress;
         Fill(context, card, cardRound, fill);
     }
@@ -359,7 +360,7 @@ D2D1_POINT_2F FullscreenMedia::DrawChannelFace(float& openProgress, bool& fluid,
 void FullscreenMedia::DrawMediaCover(ID2D1DeviceContext*& context) {
     coverOf = media.cover.Get();
     cover.Reset();
-    tone = D2D1::ColorF(24 / 255.f, 26 / 255.f, 32 / 255.f);
+    tone = D2D1::ColorF(colour::kPosterGround);
     if (media.cover) {
         context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(cover.Put()));
         const auto palette = ArtworkPalette::Read(media.cover.Get());
@@ -445,7 +446,7 @@ void FullscreenMedia::DrawCloseAndLock(float& openProgress, bool& fluid, bool& a
         context->PopLayer();
         // The sheet's lit rim, and the ring riding in its groove.
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .8f), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, .8f), line.Put());
         if (line) context->DrawGeometry(outline.Get(), line.Get(), 1.4f);
         float ring = sheet.depth / 22;
         if (ring > .01f)
@@ -460,7 +461,7 @@ void FullscreenMedia::DrawRoundedArt(float& openProgress, bool& fluid, ID2D1Devi
     if (cover)
         draw::Cover(context, cover.Get(), art, round);
     else
-        Fill(context, art, round, D2D1::ColorF(0x3A3F4A));
+        Fill(context, art, round, D2D1::ColorF(colour::kCoverPlaceholder));
     if (fluid && openProgress < 1)
         fluid_look::Rim(context, D2D1::RectF(art.left - 3, art.top - 3, art.right + 3, art.bottom + 3), round + 3, 1.6f, turn + .35f,
                         .9f * (1 - openProgress));
@@ -472,7 +473,7 @@ D2D1_COLOR_F FullscreenMedia::DrawExpandedMedia(float& openProgress, bool& fluid
     if (!media.cover) {
         return expanded;
     }
-    const auto folded = capsuleDarkInk ? D2D1::ColorF(.035f, .035f, .035f, alpha) : White(alpha);
+    const auto folded = capsuleDarkInk ? colour::Of(colour::kCapsuleInk, alpha) : White(alpha);
     const float mix = Smooth(0, .72, openProgress);
     return D2D1::ColorF(folded.r + (expanded.r - folded.r) * mix, folded.g + (expanded.g - folded.g) * mix,
                        folded.b + (expanded.b - folded.b) * mix, alpha);
@@ -516,7 +517,7 @@ void FullscreenMedia::DrawZoomPill(float& openProgress, bool& fluid, ID2D1Device
 }
 
 void FullscreenMedia::FillBackdrop(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, D2D1_RECT_F& all) {
-    Fill(context, all, 0, D2D1::ColorF(0, 0, 0));
+    Fill(context, all, 0, D2D1::ColorF(colour::kBlack));
     PrepareBackdrop(context);
     if (backdrop) context->DrawBitmap(backdrop.Get(), all, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     if (frostedBackdrop && openProgress > 0) context->DrawBitmap(frostedBackdrop.Get(), all, openProgress, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
@@ -529,13 +530,13 @@ void FullscreenMedia::FillBackdrop(float& openProgress, bool& fluid, ID2D1Device
     D2D1_COLOR_F wash = tone;
     wash.a = (fluid ? style::Day() ? .16f : .36f : .35f) * openProgress;
     Fill(context, all, 0, wash);
-    if (!fluid) Fill(context, all, 0, D2D1::ColorF(0, 0, 0, .2f * openProgress));
+    if (!fluid) Fill(context, all, 0, D2D1::ColorF(colour::kBlack, .2f * openProgress));
 }
 
 bool FullscreenMedia::DrawSheetOutline(ID2D1DeviceContext*& context, auto& sheet, auto& outline) {
     sheet = Outline();
     outline = fluid_look::Membrane(context, sheet);
-    context->Clear(D2D1::ColorF(0, 0.f));
+    context->Clear(D2D1::ColorF(colour::kBlack, 0.f));
     if (!outline) return true;
     context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
     return false;
@@ -608,7 +609,7 @@ void FullscreenMedia::Paint() {
         }
         FillBackdrop(openProgress, fluid, context, all);
         bool lightWall = GetRValue(wallpaper.average) * .299 + GetGValue(wallpaper.average) * .587 + GetBValue(wallpaper.average) * .114 > 150;
-        D2D1_COLOR_F ink = openProgress < .5f && lightWall ? D2D1::ColorF(0x10151C) : fluid && openProgress >= .5f ? fluid_look::Ink() : White();
+        D2D1_COLOR_F ink = openProgress < .5f && lightWall ? D2D1::ColorF(colour::kBarDarkInk) : fluid && openProgress >= .5f ? fluid_look::Ink() : White();
         // The words on the open screen and the pill.
         auto words = [&](float alpha) -> D2D1_COLOR_F {
             return DrawExpandedMedia(openProgress, fluid, alpha);

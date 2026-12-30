@@ -1,4 +1,5 @@
 #include "dock/Dock.h"
+#include "gfx/Colours.h"
 #include "system/WindowsUpdate.h"
 #include "ui/Loc.h"
 #include "dock/DuoStatus.h"
@@ -184,7 +185,7 @@ void Dock::DrawSideClock(ID2D1DeviceContext*& context, auto& ink, auto& part) {
         }
         if (noticeBadge && noticeCount > 0) {
             Com<ID2D1SolidColorBrush> brush;
-            context->CreateSolidColorBrush(D2D1::ColorF(0xEF4C4C), brush.Put());
+            context->CreateSolidColorBrush(D2D1::ColorF(colour::kBadgeRed), brush.Put());
             const std::wstring count = noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount);
             const float badgeW = noticeCount > 9 ? 22.f : 16.f;
             const float top = y + kSideBadgeGap;
@@ -192,7 +193,7 @@ void Dock::DrawSideClock(ID2D1DeviceContext*& context, auto& ink, auto& part) {
             if (brush)
                 context->FillRoundedRectangle(D2D1::RoundedRect(badge, kSideBadge / 2, kSideBadge / 2), brush.Get());
             draw::Label(context, count, 9.5f, DWRITE_FONT_WEIGHT_BOLD, Align::Center,
-                        badge, D2D1::ColorF(1, 1, 1), false);
+                        badge, D2D1::ColorF(colour::kWhite), false);
         }
     });
 }
@@ -277,7 +278,7 @@ void Dock::DrawSideBluetooth(ID2D1DeviceContext*& context, auto& ink, bool& quic
 void Dock::DrawSideStatus() {
     status.Draw([&](ID2D1DeviceContext* c) {
         auto ink = [this](float a = 1.f) {
-            return darkInk[2] ? D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, a) : D2D1::ColorF(1, 1, 1, a);
+            return darkInk[2] ? D2D1::ColorF(colour::kDarkInk, a) : D2D1::ColorF(colour::kWhite, a);
         };
         bool quickTaken = false, clockTaken = false;  // nothing gives way
         float gap = (quickTaken ? (powerX - quickX) : clockTaken ? clockWidth : 0) * takenK;

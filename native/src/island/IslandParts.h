@@ -6,6 +6,7 @@
 #include <functional>
 
 #include "gfx/Graphics.h"
+#include "gfx/Colours.h"
 
 namespace otb::island {
 
@@ -29,7 +30,7 @@ constexpr float kBandHeight = 26;
 inline bool Inside(const D2D1_RECT_F& box, float x, float y) { return x >= box.left && x < box.right && y >= box.top && y < box.bottom; }
 
 // A black outline's edge, given more steps than the one pixel of anti-aliasing: a faint line of `ink` along it.
-inline void SoftEdge(ID2D1DeviceContext* context, ID2D1Geometry* shape, float scale, D2D1_COLOR_F ink = D2D1::ColorF(0, 0, 0, .34f)) {
+inline void SoftEdge(ID2D1DeviceContext* context, ID2D1Geometry* shape, float scale, D2D1_COLOR_F ink = D2D1::ColorF(colour::kBlack, .34f)) {
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(ink, brush.Put());
     if (brush && shape) context->DrawGeometry(shape, brush.Get(), 1.f / std::max(1.f, scale));

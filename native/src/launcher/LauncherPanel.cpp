@@ -1,4 +1,5 @@
 #include "launcher/LauncherPanel.h"
+#include "gfx/Colours.h"
 #include "dock/TopBar.h"
 #include "dock/Dock.h"
 
@@ -1483,7 +1484,7 @@ void LauncherPanel::CreateElementShape(ID2D1DeviceContext*& context, D2D1_RECT_F
     float solid = float(Smooth(0, .1, progress)) * (1 - float(Smooth(.3, .64, progress)));
     if (solid > .01f) {
         Com<ID2D1SolidColorBrush> wet;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .95f : .5f) * solid), wet.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWhite, (style::Day() ? .95f : .5f) * solid), wet.Put());
         if (wet) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), wet.Get());
     }
     fluid_look::Ghost(context, shape, r, float(Smooth(.2, .4, progress)) * (1 - float(Smooth(.78, 1, progress))));

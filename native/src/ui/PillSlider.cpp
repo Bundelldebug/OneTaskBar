@@ -1,4 +1,5 @@
 #include "ui/PillSlider.h"
+#include "gfx/Colours.h"
 
 #include <algorithm>
 #include <string>
@@ -16,8 +17,7 @@
 namespace otb {
 
 namespace {
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
-D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
+D2D1_COLOR_F ControlWhite() { return D2D1::ColorF(colour::kControlWhite); }
 
 // PillSlider.DrawValueNumber: the level at the right end of a horizontal slider, dark where the fill covers it.
 void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D1_RECT_F& filled, int value, D2D1_COLOR_F base, const SliderTone* tone = nullptr, bool silent = false) {
@@ -35,7 +35,7 @@ void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D
     Text::Draw(context, label, format, box, brush.Get());
     if (filled.right <= filled.left) return;
     context->PushAxisAlignedClip(filled, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    brush->SetColor(tone ? tone->onInk : style::Glass95() ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B));
+    brush->SetColor(tone ? tone->onInk : style::Glass95() ? material::OnInk() : D2D1::ColorF(colour::kSliderInk));
     Text::Draw(context, label, format, box, brush.Get());
     context->PopAxisAlignedClip();
 }
@@ -44,13 +44,13 @@ void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D
 static void DrawGlassTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect) {
     // GlassOptics.Draw(strong: false), light theme: a shade at the bottom and the .65 rim.
     D2D1_RECT_F box = draw::Inset(rect, .65f, .65f);
-    D2D1_GRADIENT_STOP depthStops[] = {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(19, 8, 16, 27)}};
+    D2D1_GRADIENT_STOP depthStops[] = {{0.f, D2D1::ColorF(colour::kBlack, 0 / 255.f)}, {.64f, D2D1::ColorF(colour::kBlack, 0 / 255.f)}, {1.f, D2D1::ColorF(colour::kLensShade, 19 / 255.f)}};
     Com<ID2D1GradientStopCollection> depthCollection;
     Com<ID2D1LinearGradientBrush> depth;
     context->CreateGradientStopCollection(depthStops, 3, depthCollection.Put());
     if (depthCollection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom)), depthCollection.Get(), depth.Put());
     if (depth) context->FillRectangle(box, depth.Get());
-    D2D1_GRADIENT_STOP rimStops[] = {{0.f, Argb(180, 255, 255, 255)}, {.18f, Argb(92, 234, 245, 255)}, {.52f, Argb(12, 215, 231, 250)}, {1.f, Argb(58, 84, 108, 142)}};
+    D2D1_GRADIENT_STOP rimStops[] = {{0.f, D2D1::ColorF(colour::kWhite, 180 / 255.f)}, {.18f, D2D1::ColorF(colour::kKnobLight, 92 / 255.f)}, {.52f, D2D1::ColorF(colour::kKnobGlow, 12 / 255.f)}, {1.f, D2D1::ColorF(colour::kKnobEdge, 58 / 255.f)}};
     Com<ID2D1GradientStopCollection> rimCollection;
     Com<ID2D1LinearGradientBrush> rim;
     context->CreateGradientStopCollection(rimStops, 4, rimCollection.Put());
@@ -73,7 +73,7 @@ static void DrawGlassThumb(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect
     } else {
         // PillSlider before 9.5 (Light, no border): the #3C77817F track.
         Com<ID2D1SolidColorBrush> back;
-        context->CreateSolidColorBrush(Argb(0x3C, 0x77, 0x81, 0x7F), back.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kSliderBack, 0x3C / 255.f), back.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), back.Get());
     }
 }
@@ -105,12 +105,12 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
         };
         // wherever the mark sits on the empty track (not only at 0: a low value's fill ends before it) it
         // is white; the filled part over it is drawn below in the fill's ink, so the colour splits at the fill's edge.
-        mark(tone ? tone->ink : !(glass && style::Day()) ? Argb(0xFF, 0xFF, 0xFF, 0xFF) : glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36));
+        mark(tone ? tone->ink : !(glass && style::Day()) ? D2D1::ColorF(colour::kWhite) : glass ? material::Text() : D2D1::ColorF(colour::kSliderLightInk));
         if (fillWidth > 0) {
             Com<ID2D1RoundedRectangleGeometry> clip;
             Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
-            mark(tone ? tone->onInk : glass ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B));
+            mark(tone ? tone->onInk : glass ? material::OnInk() : D2D1::ColorF(colour::kSliderInk));
             context->PopLayer();
         }
     }
@@ -125,9 +125,9 @@ namespace otb {
 void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, const std::wstring& output) {
     float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = h / 2;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(Argb(0x26, 0, 0, 0), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, 0x26 / 255.f), brush.Put());
     context->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush.Get());
-    brush->SetColor(Argb(0x28, 0x8B, 0x96, 0x92));
+    brush->SetColor(D2D1::ColorF(colour::kSliderTrack, 0x28 / 255.f));
     context->DrawRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush.Get(), .7f);
     // PillSlider.CapsuleFillBounds: a dot growing to a full circle up to 10, then a capsule to the far end.
     float p = float(std::clamp(value, 0, 100)), diameter = std::min(w, h), dot = diameter * p / 10;
@@ -148,7 +148,7 @@ void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int
         Com<ID2D1RoundedRectangleGeometry> clip;
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
         context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
-        mark(Argb(0xFF, 0x35, 0x41, 0x3B));
+        mark(D2D1::ColorF(colour::kSliderInk));
         context->PopLayer();
     }
 }

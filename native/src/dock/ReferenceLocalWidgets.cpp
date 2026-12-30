@@ -1,4 +1,5 @@
 #include "dock/ReferenceLocalWidgets.h"
+#include "gfx/Colours.h"
 #include "ui/Material.h"
 #include "ui/Style.h"
 #include "core/Json.h"
@@ -217,9 +218,9 @@ struct Paint{
         line.a=.18f;
         darkInk=foreground.r+foreground.g+foreground.b < 1.5f;
         const bool light=darkInk;
-        cyan=D2D1::ColorF(light?0x1765B5:0x80B9FA);
+        cyan=D2D1::ColorF(light?colour::kStudioAccentLight:colour::kStudioAccent);
         violet=cyan;
-        mint=D2D1::ColorF(light?0x267857:0x8AC9A8);
+        mint=D2D1::ColorF(light?colour::kStudioMintLight:colour::kStudioMint);
         c->CreateSolidColorBrush(white,b.Put());
     }
     void box(float x,float y,float x2,float y2,float rad,D2D1_COLOR_F col){if(!b||x2<=x||y2<=y)return;b->SetColor(col);c->FillRoundedRectangle(D2D1::RoundedRect({x,y,x2,y2},rad,rad),b.Get());}

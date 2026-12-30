@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "custom/Widgets.h"
+#include "gfx/Colours.h"
 #include <d2d1effects.h>
 #include "desktop/DesktopWidgets.h"
 #include "desktop/WidgetCatalog.h"
@@ -30,8 +31,6 @@ void RetryDrawing(auto& widget) {
     widget.ReleaseDrawing();
     SetTimer(widget.window, kTimer, 1000, nullptr);
 }
-
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 Com<ID2D1LinearGradientBrush> Gradient(ID2D1DeviceContext* context, std::initializer_list<D2D1_GRADIENT_STOP> stops, D2D1_POINT_2F from, D2D1_POINT_2F to) {
     std::vector<D2D1_GRADIENT_STOP> list(stops);
@@ -68,11 +67,11 @@ float Clamp01(float v) { return std::clamp(v, 0.f, 1.f); }
 
 TileScheme TileScheme::Coloured() {
     TileScheme scheme;
-    scheme.ink = Argb(255, 255, 255, 255);
-    scheme.muted = Argb(204, 255, 255, 255);
-    scheme.track = Argb(48, 255, 255, 255);
-    scheme.fill = Argb(92, 255, 255, 255);
-    scheme.surface = Argb(40, 255, 255, 255);
+    scheme.ink = D2D1::ColorF(colour::kWhite);
+    scheme.muted = D2D1::ColorF(colour::kWhite, 204 / 255.f);
+    scheme.track = D2D1::ColorF(colour::kWhite, 48 / 255.f);
+    scheme.fill = D2D1::ColorF(colour::kWhite, 92 / 255.f);
+    scheme.surface = D2D1::ColorF(colour::kWhite, 40 / 255.f);
     scheme.coloured = true;
     return scheme;
 }
@@ -149,22 +148,22 @@ void DesktopWidgets::FillWidgetBackground(auto& widget, const bool& glass, float
     D2D1_RECT_F box = D2D1::RectF(.65f, .65f, width - .65f, height - .65f);
     // Custom "위젯 윤곽선": a 1 px rim in a tone that shows on light and dark wallpapers alike.
     bool widgetDarkCard = custom::widgets.theme == 2 || (custom::widgets.theme == 0 && style::Dark());
-    D2D1_COLOR_F rimTone = custom::widgets.outline ? (widgetDarkCard ? Argb(0x5C, 255, 255, 255) : Argb(0x40, 0, 0, 0)) : Argb(0x46, 255, 255, 255);
+    D2D1_COLOR_F rimTone = custom::widgets.outline ? (widgetDarkCard ? D2D1::ColorF(colour::kWhite, 0x5C / 255.f) : D2D1::ColorF(colour::kBlack, 0x40 / 255.f)) : D2D1::ColorF(colour::kWhite, 0x46 / 255.f);
     if (!glass && !widget.bare && custom::widgets.outline) {
         Com<ID2D1SolidColorBrush> edge;
         context->CreateSolidColorBrush(rimTone, edge.Put());
         if (edge) context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f, .5f, width - .5f, height - .5f), radius - .5f, radius - .5f), edge.Get(), 1);
     }
     if (glass && !widget.bare) {
-        auto depth = Gradient(context.Get(), {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(15, 8, 16, 27)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom));
+        auto depth = Gradient(context.Get(), {{0.f, D2D1::ColorF(colour::kBlack, 0 / 255.f)}, {.64f, D2D1::ColorF(colour::kBlack, 0 / 255.f)}, {1.f, D2D1::ColorF(colour::kLensShade, 15 / 255.f)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom));
         if (depth) context->FillRectangle(box, depth.Get());
         float sheenHeight = std::min((box.bottom - box.top) * .42f, radius * 1.6f + 10);
-        auto sheen = Gradient(context.Get(), {{0.f, Argb(16, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.top + sheenHeight));
+        auto sheen = Gradient(context.Get(), {{0.f, D2D1::ColorF(colour::kWhite, 16 / 255.f)}, {1.f, D2D1::ColorF(colour::kWhite, 0 / 255.f)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.top + sheenHeight));
         if (sheen) context->FillRectangle(D2D1::RectF(box.left, box.top, box.right, box.top + sheenHeight), sheen.Get());
         material::GlassEdge(context.Get(), card, radius);
         D2D1_RECT_F inner = D2D1::RectF(1.5f, 1.5f, width - 1.5f, height - 1.5f);
         float iw = inner.right - inner.left, ih = inner.bottom - inner.top;
-        Pool(context.Get(), inner, D2D1::Point2F(inner.left + iw * .3f, inner.top + ih * .12f), iw * .75f, ih * .8f, Argb(10, 255, 255, 255));
+        Pool(context.Get(), inner, D2D1::Point2F(inner.left + iw * .3f, inner.top + ih * .12f), iw * .75f, ih * .8f, D2D1::ColorF(colour::kWhite, 10 / 255.f));
         if (custom::widgets.outline) {
         // The 1 px light rim (#46FFFFFF).
         Com<ID2D1SolidColorBrush> edge;
@@ -193,7 +192,7 @@ void DesktopWidgets::PrepareDrawingContext(auto& widget, float& scale, float& wi
                 baseContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 baseContext->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
                 baseContext->BeginDraw();
-                baseContext->Clear(D2D1::ColorF(0, 0, 0, 0));
+                baseContext->Clear(D2D1::ColorF(colour::kBlack, 0));
                 Com<ID2D1RoundedRectangleGeometry> baseShape;
                 Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(card, radius, radius), baseShape.Put());
                 baseContext->PushLayer(D2D1::LayerParameters1(card, baseShape.Get()), nullptr);
@@ -205,7 +204,7 @@ void DesktopWidgets::PrepareDrawingContext(auto& widget, float& scale, float& wi
         }
     }
     context->BeginDraw();
-    context->Clear(D2D1::ColorF(0, 0, 0, 0));
+    context->Clear(D2D1::ColorF(colour::kBlack, 0));
     Com<ID2D1RoundedRectangleGeometry> shape;
     Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(card, radius, radius), shape.Put());
     context->PushLayer(D2D1::LayerParameters1(card, shape.Get()), nullptr);
@@ -241,9 +240,9 @@ void DesktopWidgets::DrawSelectionState(auto& tile, auto& picked, auto& kind, au
     if (!picked && tile.family == L"weather") {
         WeatherReport report;
         if (Weather::Instance().Current(report)) {
-            if (report.code >= 51) top = 0x44648C, bottom = 0x5A6C8A;
-            else if (!report.day) top = 0x27315E, bottom = 0x4C4080;
-            else if (report.code >= 3) top = 0x61789A, bottom = 0x8798AE;
+            if (report.code >= 51) top = colour::kRainTop, bottom = colour::kRainBottom;
+            else if (!report.day) top = colour::kNightTop, bottom = colour::kNightBottom;
+            else if (report.code >= 3) top = colour::kCloudTop, bottom = colour::kCloudBottom;
         }
     }
     if (!picked && tile.family == L"player" && media.active && media.cover) {
@@ -289,7 +288,7 @@ void DesktopWidgets::DrawCardHitArea(D2D1_RECT_F& card, auto& context) {
     // Custom "배경 제거": no card at all; a soft shadow under the tile keeps it readable. The card's place is still
     // filled at 1/255: a layered window lets clicks through where it is fully clear.
     Com<ID2D1SolidColorBrush> catcher;
-    context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1 / 255.f), catcher.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(colour::kBlack, 1 / 255.f), catcher.Put());
     if (catcher) context->FillRectangle(card, catcher.Get());
 }
 
@@ -326,7 +325,7 @@ void DesktopWidgets::DrawSelectionOutline(const bool& glass, const float& opacit
     auto film = Gradient(context.Get(), {{0.f, Shade(top, keep, alpha)}, {1.f, Shade(bottom, keep, alpha)}}, D2D1::Point2F(width * .12f, 0), D2D1::Point2F(width * .88f, height));
     if (film) context->FillRectangle(card, film.Get());
     // The Fluid light: pale from the upper left, the second colour rising from the lower right.
-    Pool(context.Get(), card, D2D1::Point2F(width * .16f, -height * .05f), width * .85f, height * .8f, D2D1::ColorF(1, 1, 1, style::Dark() ? .16f : .3f));
+    Pool(context.Get(), card, D2D1::Point2F(width * .16f, -height * .05f), width * .85f, height * .8f, D2D1::ColorF(colour::kWhite, style::Dark() ? .16f : .3f));
     Pool(context.Get(), card, D2D1::Point2F(width * 1.0f, height * 1.05f), width * .75f, height * .75f, Shade(top, keep * 1.15f, .55f));
 }
 
@@ -344,7 +343,7 @@ void DesktopWidgets::PaintWidgetMaterial(auto& widget, const bool& glass, const 
         context->CreateSolidColorBrush(D2D1::ColorF(tint.surface.r, tint.surface.g, tint.surface.b, opacity), plain.Put());
         if (plain) context->FillRectangle(card, plain.Get());
     } else if (navy) {
-        auto film = Gradient(context.Get(), {{0.f, Argb(255, 0x1B, 0x2D, 0x66)}, {1.f, Argb(255, 0x1B, 0x45, 0x8E)}}, D2D1::Point2F(width * .1f, 0), D2D1::Point2F(width * .9f, height));
+        auto film = Gradient(context.Get(), {{0.f, D2D1::ColorF(colour::kWidgetNight)}, {1.f, D2D1::ColorF(colour::kWidgetDusk)}}, D2D1::Point2F(width * .1f, 0), D2D1::Point2F(width * .9f, height));
         if (film) context->FillRectangle(card, film.Get());
     } else {
         DrawLiftFilm(width, height, card, tint, context);
@@ -443,12 +442,12 @@ void DesktopWidgets::ComposeWidget(auto& widget, auto& face, auto& context, floa
     if (widget.sweep < 1 && widget.appear >= 1) fluid_look::Sweep(context.Get(), card, radius, widget.sweep);
     if (widget.selected) {
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(Argb(46, 92, 160, 255), brush.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(colour::kWidgetGlow, 46 / 255.f), brush.Put());
         if (brush) {
             context->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
-            brush->SetColor(Argb(255, 74, 144, 255));
+            brush->SetColor(D2D1::ColorF(colour::kWidgetGlowDeep));
             context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1.5f, 1.5f, width - 1.5f, height - 1.5f), radius - 1.5f, radius - 1.5f), brush.Get(), 3);
-            brush->SetColor(Argb(230, 255, 255, 255));
+            brush->SetColor(D2D1::ColorF(colour::kWhite, 230 / 255.f));
             context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3.5f, 3.5f, width - 3.5f, height - 3.5f), radius - 3.5f, radius - 3.5f), brush.Get(), 1);
         }
     }
@@ -477,7 +476,7 @@ void DesktopWidgets::Present(Widget& widget) {
 
     context->BeginDraw();
     context->SetTransform(D2D1::Matrix3x2F::Identity());
-    context->Clear(D2D1::ColorF(0, 0, 0, 0));
+    context->Clear(D2D1::ColorF(colour::kBlack, 0));
     if (widget.delay <= 0) {
         ComposeWidget(widget, face, context, w, h, radius, card, centre, fluid);
     }

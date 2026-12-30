@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/Log.h"
+#include "gfx/Colours.h"
 #include "desktop/WidgetTiles.h"
 #include "system/GoogleTasks.h"
 #include "ui/Draw.h"
@@ -44,7 +45,7 @@ void WidgetTile::DrawTodoHeader(ID2D1DeviceContext* context, const TileScheme& s
     Label(context, header, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
           D2D1::RectF(left, top, right - 54.f, top + 24), scheme.ink, false);
     if (google_tasks::Connected() && ink) {
-        ink->SetColor(D2D1::ColorF(0x34A853, 0.95f));
+        ink->SetColor(D2D1::ColorF(colour::kWidgetDone, 0.95f));
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(right - 56.f, top + 12.f), 3.2f, 3.2f), ink);
         ink->SetColor(scheme.ink);
     }
