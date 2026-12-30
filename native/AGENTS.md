@@ -41,6 +41,7 @@
 ```
 
 - 이 명령도 메인 지침의 불리한 조건을 다 만들지는 못합니다. 빠진 조건은 따로 만들어 재거나 "못 잼"으로 적습니다.
+- `Test-NativeSession.ps1`에 주는 파일 이름은 `OneTaskBarNative.exe`여야 합니다. 비교할 파일은 이름을 바꾸지 말고 폴더로 나눕니다.
 - 프로세서는 사이클로 센 `cyclesOneCorePercent`로 비교합니다. `cpuOneCorePercent`는 약 16 ms 단위라 짧은 측정에서 크게 흔들립니다.
 - `[loop]`, `[work]`, `[stall]`, `[clock]` 줄로 시간이 어디에 쓰였는지 찾은 뒤에 고칩니다.
 - Windows PowerShell 5.1을 PowerShell 7이나 bash에서 시작할 때는 `PSModulePath`를 비웁니다.
@@ -49,6 +50,7 @@
 
 - 파일마다 LF와 CRLF가 다릅니다. 그대로 유지하고, 스크립트로 고쳤으면 실제로 바뀌었는지 봅니다. heredoc과 `perl -e`는 역슬래시를 반으로 줄이곤 합니다.
 - `FrameClock::Tick`은 단계 목록을 복사하므로 `mutable` 람다의 상태가 사라집니다. 상태는 멤버에 두고, 애니메이션마다 열쇠를 하나씩 씁니다.
+- 끝나지 않는 움직임은 `SetTimer` 대신 `frame_timer`(`gfx/FrameTimer.h`)로 화면 주사율에 맞추고, 시각은 `FrameClock::Milliseconds()`에서 읽습니다. `GetTickCount64`는 약 16 ms씩 뛰어 초당 64번만 움직입니다. 매번 큰 패널 전체를 그리는 것은 예외입니다(`ui/MediaCard.cpp`).
 - 바뀌지 않은 갱신은 메모리를 새로 잡거나 애니메이션을 다시 시작하지 않습니다. 타이머, 배경, 이미지 캐시는 주인이 사라질 때 놓습니다.
 - 앞으로 건너뛰는 픽셀 반복은 소수 경계에서도 반드시 나아가야 합니다.
 - 자체 어두운 배경이 있는 면(Now Bar, 커버 색 카드)은 모든 모드에서 밝은 글자를 씁니다. `material::Text()`는 플루이드 밝은 모드에서 어두워집니다.

@@ -1,5 +1,16 @@
 # Validation
 
+## Native 10.0.1 A1A4 development, clean-up after the new rules, 2026-12-30
+
+Code fb80f46, reports in `.qa-data/drift-1230`. Before = 6453C5EF, after = 844CA39D; installed DBA5E8E4 differs from it in one check only. UI 100, a 120 Hz virtual display unless said.
+- Full suite (`all`, 844CA39D): 110 of 111 and the three sessions. `dock-row-motion-95` failed one line: the bar that runs there and back was compared at two moments only and stood in the same place. A moment on the way is compared as well now; a bar made to stand still fails it. `last` (DBA5E8E4): 14 of 14 runs of eight areas.
+- Earlier failures: `frames2` 4 of 18 (`live-cards` counted timer messages that no longer pass the queue; a new glow check disturbed the next one). `after4`: three lines of `dock-row-motion-100` failed once, not again in three runs each of old and new; cause not known. Both programs failed two other lines once ("With no window over it the dock stays"). `frames1` ran nothing and said it passed: `Test-All.ps1` read a comma list as one name, it refuses now.
+- New checks fail on code broken on purpose (`rep`): the display's rate alone (30.4 of 120), a card moving while Windows runs the messages, the attention glow, an opening that leaps.
+- Transitions, four other programs each keeping a core busy, in turn, before / after (`moves8`): late frames 35, 42, 39 / 35, 42, 51; lost 600, 449, 430 / 406, 455, 699 ms; longest 141, 73, 80 / 87, 86, 84 ms. On the way 89 to 109 late (`motion-after6`): the card in Start was drawn at the display's rate, and an opening began with a leap of 50 ms; both corrected.
+- With music, widgets and used panels, 60 s, in turn, before / after (`final8`): 3.01, 3.41, 5.81 / 3.79, 3.80, 5.78 % of one core by cycles; 37.6, 37.6, 40.6 / 120, 120, 180 pictures a second (the display changed to 180 Hz before the last); 233, 228, 249 / 232, 233, 221 MiB private. An earlier set (`used`, 626168D8): 2.87, 1.32, 1.47 / 2.25, 2.13, 2.28 %.
+- Pictures old against new: settings pages the same to the pixel; side docks and panels looked at, no difference but the time and what is behind.
+- Not measured: battery, several monitors, high scale, many notifications, several live activities at once, CPU use with other programs busy, the time from an input to the picture, the compositor's own share.
+
 ## Native 10.0.1 A1A4 development, 2026-12-30
 
 - `.qa-data/pr-1230` (396CD8DE, all five pull requests in): 108 of 111. `loc` refused an old entry that has no English word on purpose; the check was corrected. `buds` (95 and 100) photographed the screen without its popup; it passed on the released A1A3 and on a later build side by side. Why the popup was missing is not known.
