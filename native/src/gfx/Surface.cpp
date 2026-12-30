@@ -75,8 +75,24 @@ void Surface::CreateTarget() {
     Com<wc::ICompositorDesktopInterop> interop;
     Check(wc::Compositor::Instance().Get()->QueryInterface(wc::IID_CompositorDesktopInterop, interop.PutVoid()), "ICompositorDesktopInterop");
     Com<IUnknown> raw;
-    Check(interop->CreateDesktopWindowTarget(window, TRUE, raw.Put()), "CreateDesktopWindowTarget");
+    // The lower of a window's two layers: the upper one is for the pictures of Over. No window of ours has children.
+    Check(interop->CreateDesktopWindowTarget(window, FALSE, raw.Put()), "CreateDesktopWindowTarget");
     Check(raw->QueryInterface(__uuidof(wc::C::ICompositionTarget), target.PutVoid()), "ICompositionTarget");
+}
+
+Com<IDCompositionVisual2> Surface::Over() {
+    auto* device = Graphics::Instance().Composition();
+    if (over || !device) return over;
+    Com<IDCompositionVisual2> top;
+    if (FAILED(device->CreateTargetForHwnd(window, TRUE, overTarget.Put())) || FAILED(device->CreateVisual(top.Put())) || FAILED(overTarget->SetRoot(top.Get()))) {
+        overTarget.Reset();
+        return over;
+    }
+    // As the window's own visuals are shown: soft edges, and between two pixels in part on both.
+    top->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
+    top->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
+    over = std::move(top);
+    return over;
 }
 
 void Surface::CreateSurfaceWindow(bool& glass) {
@@ -145,6 +161,8 @@ Surface::~Surface() {
     root.Reset();
     stage.Reset();
     target.Reset();
+    over.Reset();
+    overTarget.Reset();
     if (window) DestroyWindow(window);
 }
 

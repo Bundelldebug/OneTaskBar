@@ -117,13 +117,6 @@ void Sprite::Move(int picture, float x, float y) {
     if (picture >= 0 && picture < count && visuals[picture]) AsVisual(visuals[picture])->put_Offset({x, y, 0});
 }
 
-void Sprite::Turn(int picture, float degrees, float x, float y) {
-    if (picture < 0 || picture >= count || !visuals[picture]) return;
-    auto visual = AsVisual(visuals[picture]);
-    visual->put_CenterPoint({x, y, 0});
-    visual->put_RotationAngleInDegrees(degrees);
-}
-
 void Sprite::Show(bool visible) {
     if (!frame || visible == shown) return;
     shown = visible;

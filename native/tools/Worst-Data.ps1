@@ -9,6 +9,8 @@ $WorstSettings = [ordered]@{
     ShowLowerBarWidgets = $true; BarWidgets = 'system,world,focus,media,storage,uptime,ai-usage,reminders'
     RunningDots = $true; Seconds = $true; DockSearchButton = $true; DockDesktopsButton = $true; NotificationBadge = $true
     ActiveWindowEdge = $true; DockInputLanguage = $true; StartMenuMedia = $true; DesktopWidgets = $true
+    # samples of live activities: a download, a call, an assistant that answers (its chip's light runs all the time), an update
+    NowBarDummy = 4
 }
 
 function Set-WorstData([string]$Data, [string]$Repo) {

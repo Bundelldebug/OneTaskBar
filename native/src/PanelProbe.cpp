@@ -386,6 +386,26 @@ struct FlightChecks {
         passed = passed && watched && left && landed && back && done;
     }
 
+    // The picture of a folded window is for the flight back only: opened by another way it is let go.
+    static void CheckFlightPicture(const HWND& own, auto& flight, bool& passed) {
+        flight.Watch(own);
+        Pump(300);
+        ShowWindow(own, SW_MINIMIZE);
+        Pump(1500);
+        flight.Refresh();
+        const bool kept = IsIconic(own) && !flight.Flying() && !flight.pictures[0].pixels.empty();
+        ShowWindow(own, SW_RESTORE);
+        Pump(300);
+        flight.Observe(own);
+        const bool gone = !IsIconic(own) && std::all_of(std::begin(flight.pictures), std::end(flight.pictures), [](const auto& each) { return each.pixels.empty(); });
+        ShowWindow(own, SW_MINIMIZE);
+        Pump(1500);
+        const bool again = flight.PrepareRestore(own);
+        Pump(1800);
+        Log("flight-test", std::string("picture while folded ") + (kept ? "kept" : "MISSING") + ", opened another way " + (gone ? "let go" : "STILL HELD") + ", next flight back " + (again && !IsIconic(own) ? "PASS" : "FAIL"));
+        passed = passed && kept && gone && again && !IsIconic(own);
+    }
+
     static void CheckFlightCorners(NowBar& bar, HWND& own, int& bumps, bool& enabled, auto& flightIsland, auto& flightChips,
         int& sourceTargets, auto& hooks, bool& passed) {
         auto previousFlight = std::make_unique<MediaFlight>(std::move(hooks));
@@ -406,6 +426,7 @@ struct FlightChecks {
             }
             bool watched = flight.Watch(own);
             CheckFlightTarget(bar, own, bumps, flightIsland, flightChips, passed, flight, round, watched);
+            if (round == 0) CheckFlightPicture(own, flight, passed);
         }
         passed = passed && sourceTargets >= 6;
         enabled = false;

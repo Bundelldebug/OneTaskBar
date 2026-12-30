@@ -190,6 +190,8 @@ void MediaFlight::Measure() {
     if (!held || !thumbnail || IsIconic(held) || !Bounds(held, bounds) || !GetWindowRect(held, &outer) ||
         FAILED(DwmQueryThumbnailSourceSize(thumbnail, &size)) || size.cx <= 0 || size.cy <= 0)
         return;
+    // Open again by another way than the flight back: the picture of its folding has no use any more.
+    ForgetPicture();
     seen.bounds = bounds;
     // The thumbnail's pixels start at the window's rectangle, whose invisible borders lie outside the seen frame.
     bool whole = std::abs(size.cx - (outer.right - outer.left)) <= 2 && std::abs(size.cy - (outer.bottom - outer.top)) <= 2;
