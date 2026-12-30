@@ -202,7 +202,7 @@ overflow. Both use `TrayPixels` and contrast-aware `ui/TrayArtwork`. A1F4 adapts
 during a press. Leaving the panel cancels the press, and changes to the list cancel it as well.
 A more key exposes excess pins through
 `TrayPanel::TogglePinned`. `tools/Test-NativeProbe.ps1 -Mode pinned-tray` runs owned-source checks on a data copy;
-it does not pin/register icons or invoke real Explorer app icons. See the dated HANDOFF for hardware limits.
+it does not pin/register icons or invoke real Explorer app icons. See `docs/HANDOFF-ARCHIVE.md` for hardware limits.
 
 Topbar redraw/cache checks: `-Mode topbar-art` verifies real logo changes,96px image bounds, unchanged redraw/charge
 reuse and hide cleanup. `-Mode flight` uses an isolated fixed media target and captures its own window's fold/restore.

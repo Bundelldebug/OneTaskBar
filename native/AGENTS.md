@@ -1,84 +1,56 @@
-# Native (C++) app: working rules
+# native 작업법
 
-Read the root `AGENTS.md` and the first section of `docs/HANDOFF.md` first (newest on top). This file holds the rules that apply to
-`native/`, the C++ Win32 + DirectX rewrite of the C# app in `src/`. The goal is the same look, animation and behaviour
-as the C# app. `docs/NATIVE_PARITY.md` is the checklist; `native/README.md` describes the layout and the lessons
-learned (read "Things learned the hard way" before touching COM or WinRT code).
+메인 지침은 [../AGENTS.md](../AGENTS.md)입니다. 이 파일에는 `native/`의 명령과 주의점만 둡니다. 구조, 빌드 준비, COM과 WinRT에서 겪은 일은 [README.md](README.md)에 있습니다.
 
-## The owner's wishes
-
-- Reply in Korean. Say what a long command is about to do before starting it.
-- The port is done; new work comes from the owner or, when they ask for more, from `docs/COMPETITION.md`. Commit each finished stage.
-- New features go into Rust (`rust/otb_core`, bridge `src/core/RustFeatures.h`); C++ draws in the existing look and forwards input.
-- Do not change the look (glass, colours, shapes) without showing a real screenshot and getting an OK. No lower frame rates to save processor time.
-- Stable releases only, no betas or prereleases. After each version: a detailed report in Korean with screenshots.
-- Apply each finished item to this PC (it runs the native app), and report the installed hash.
-- Debug with real runs: take screenshots or recordings and look at the frames before calling something done.
-- When a reference video or description says where an animation starts or how it moves, take it literally.
-- Settings the native app does not act on sit on the "미구현 기능" page: `rows.back().missing = true;` in
-  `src/settings/SettingsPages.cpp`. When a feature lands, remove the mark so the row returns to its C# place.
-- Before publishing a release: measure idle CPU and memory, fix, re-measure. Do not push or publish unless asked.
-
-## Safety limits
-
-- This PC is in daily use with the native app in replace mode. After any test that stops it, make sure it is running
-  again (`Get-Process OneTaskBarNative` shows two: the app and its guard). A test build started without a test flag
-  says "already running" and exits.
-- Do not script mouse or keyboard input. Use the built-in test modes, screenshots, or messages posted only to the
-  app's own windows.
-- Test data writes on a copy of the data folder (`ONETASKBAR_DATA_FOLDER`), never on the live files. The native app
-  writes the C# data files only while the C# `OneTaskBar.exe` is not running.
-- Do not approve UAC prompts and do not change the notification registration unless asked.
-- The packaged app's registry writes are private to its package. Do not work around that by writing the registry or
-  other persistence from outside the package yourself; tell the owner instead. The app's own switches for the desktop
-  menu entry and administrator window support do it only when the owner turns them: do not turn them on, run the
-  `--desktop-menu` / `--admin-*` modes or approve the UAC prompt.
-
-## Build, apply, check
+## 빌드와 적용
 
 ```powershell
-./native/Build-Native.ps1                                   # -> native/out/OneTaskBarNative.exe
-./native/Build-Native.ps1 -Architecture arm64               # -> native/out/arm64/OneTaskBarNative.exe (Windows on Arm; cannot start on this PC)
-./native/tools/Apply-Native.ps1                             # stop, copy to %LOCALAPPDATA%\OneTaskBar\App\Native, restart, print hash
-./native/tools/Test-Panels.ps1 -Data .qa-data/native-data   # --panel-probe on a data copy, then restarts the installed app
-./native/tools/Shot-Settings.ps1 -Data .qa-data/native-data -Out .qa-data/page.png -Page 12
+./native/Build-Native.ps1                        # native/out/OneTaskBarNative.exe
+./native/Build-Native.ps1 -Architecture arm64    # native/out/arm64/ (이 PC에서는 실행할 수 없음)
+./native/tools/Apply-VerifiedNative.ps1 -Report .qa-data/<새 폴더>   # 백업, 교체, 해시와 실행 확인, 실패하면 되돌림
 ```
 
-- `Apply-VerifiedNative.ps1` also backs up the installed exe, checks app + guard and the hash, and rolls back on failure.
-  `Test-Fullscreen.ps1` and `Test-DockEdges.ps1` check those areas.
-- `Test-All.ps1 -Report .qa-data/<new>` runs every isolated check and the sessions on one frozen exe (about 25 minutes); one mode: `Test-NativeProbe.ps1 -Mode features -UIVersion 95 -Executable native/out/OneTaskBarNative.exe -Report .qa-data/<new>`. Do not build or run another check that shows windows meanwhile.
-- `Measure-Work.ps1 -Report .qa-data/<new> [-Music]`: processor by cycles, private memory and what the time goes to.
-- The compiler and Rust's GNU toolchain are at `F:/AI/otb-toolchain/mingw64/bin` (`Build-Native.ps1` finds it). `cargo +stable-x86_64-pc-windows-gnu test --offline --release` in `rust/otb_core` runs the Rust tests.
-- Every release has both x64 and ARM64: `packaging/Build-Package.ps1` once per `-Architecture`, all six files in one GitHub release.
-  The ARM64 compiler is `F:/AI/otb-toolchain/llvm-mingw-*`; what to mind in the code is in `README.md`, Build.
-- From bash, unset `PSModulePath` before starting Windows PowerShell 5.1, or its own cmdlets are missing.
-- The build code (A1D4) stands in `Build-Native.ps1`, `CMakeLists.txt`, `packaging/Build-Package.ps1` and `.github/workflows/windows-build.yml`.
-- Make the data copy from the `*.json` files in `%LOCALAPPDATA%\OneTaskBar\Data`, under the ignored `.qa-data/`.
-- Own-window checks that send no input (run the built exe with the flag): `--band-test`, `--island-test`,
-  `--fullscreen-test`, `--drop-test`, `--flight-test` (record it with ffmpeg gdigrab), `--nowbar-ink-test`, `--loc-test` (translations and dates as text, no window). `--data-test` covers the data writes on a copy.
-- Screenshots (`native-panel-*.png`) and `native.log` are in `%LOCALAPPDATA%\OneTaskBar\Native`. Look at file times:
-  a probe run may skip shots and leave old pictures behind.
-- Settings are nested: seven roots, then visible child pages owned by the relevant root. `--options-test` exercises the
-  search, back navigation and the leaf controls on isolated data. `Shot-Settings.ps1` defaults to General (page 0).
-  Do not hard-code another numeric page in fixtures: resolve names via `SettingsWindow::SectionIndex`. Fluid pages
-  remain unavailable below UI 10 and in stable builds.
-- Both coding apps are packaged, so a write to `%LOCALAPPDATA%` from your sandbox may land in a private copy that the
-  owner's app never sees. After applying, check that the running process is the installed exe with the expected hash;
-  if it is not, ask the owner to run `Apply-Native.ps1` from a normal PowerShell.
+- 컴파일러와 Rust GNU 도구는 `F:/AI/otb-toolchain`에 있습니다. Rust 검사: `rust/otb_core`에서 `cargo +stable-x86_64-pc-windows-gnu test --offline --release`.
+- 버전은 `Build-Native.ps1`, `CMakeLists.txt`, `packaging/Build-Package.ps1`, `.github/workflows/windows-build.yml` 네 곳에 있습니다. 함께 바꿉니다.
+- 배포에는 x64와 ARM64가 모두 들어갑니다. `packaging/Build-Package.ps1`을 `-Architecture`마다 한 번 실행하고, 여섯 파일을 한 릴리스에 올립니다.
+- 적용 뒤 `OneTaskBarNative` 프로세스가 둘(앱과 보호 프로세스)이고 실행 파일이 `%LOCALAPPDATA%\OneTaskBar\App\Native`의 것인지, 해시가 맞는지 봅니다. 에이전트 앱은 이 폴더 대신 자기만의 사본에 쓸 수 있습니다. 그때는 우회하지 말고 소유자에게 실행을 부탁합니다.
+- 패키지로 실행되는 앱의 레지스트리 쓰기는 그 앱만 봅니다. 밖에서 대신 쓰지 않습니다. `--desktop-menu`와 `--admin-*`도 실행하지 않습니다.
 
-## Code and tool pitfalls
+## 검사
 
-- Files mix LF and CRLF: keep each file's own line endings. In scripted edits, check that the replacement matched.
-- Heredocs and `perl -e` easily halve backslashes (`L"\\settings.json"` became `\s`, `\\n...` became a newline).
-- `FrameClock::Tick` copies the step list, so a `mutable` lambda loses its state every frame: keep it in members.
-- `FrameClock` needs one key per animation; `Running(key)` tells whether it is still going.
-- Pixel loops that skip ahead must move forward for fractional bounds (a refraction skip looped forever).
-- A surface with its own dark backing (Now Bar, cover-toned cards) takes light ink in every mode; `material::Text()` turns
-  dark in the Fluid light mode.
-- New Korean UI wording needs an entry in `src/ui/LocNative.cpp` unless the C# tables have it (`ui/LocTables.cpp` is
-  generated by `tools/Make-LocTables.pl`). Format dates with `loc::Date`.
+```powershell
+./native/tools/Test-All.ps1 -Report .qa-data/<새 폴더>                    # 전체 검사와 실사용 세션, 약 25분
+./native/tools/Test-All.ps1 -Report .qa-data/<새 폴더> -Modes loc,options -NoSessions
+```
 
-## Quick Settings icon identity
-The One TaskBar settings action (QuickPanel kHome) keeps its house glyph in every UI version. This is the owner's explicit preference (2026-12-02); keep it distinct from the separate Samsung settings shortcut.
+- 창을 띄우는 검사끼리, 또는 빌드와 동시에 돌리지 않습니다. 보고서는 `summary.json`부터 보고 실패한 것만 자세히 읽습니다.
+- 실패하면 사진을 먼저 봅니다. 소유자의 창이나 포인터가 가렸을 수 있지만, 확인하기 전에는 그렇게 단정하지 않습니다.
+- 데이터 사본은 `%LOCALAPPDATA%\OneTaskBar\Data`의 `*.json`으로 만들고 `ONETASKBAR_DATA_FOLDER`로 넘깁니다. C#의 `OneTaskBar.exe`가 실행 중이면 네이티브 앱은 데이터를 쓰지 않습니다.
+- 검사에서 설정 페이지는 번호 대신 `SettingsWindow::SectionIndex`로 이름을 찾습니다. 창 크기를 가정하지 않습니다.
+- `native.log`와 `native-panel-*.png`는 `%LOCALAPPDATA%\OneTaskBar\Native`에 있습니다. 예전 사진이 남으므로 파일 시각을 봅니다.
 
-Quick Settings' clock/date presentation follows the notification panel's header (owner,2026-12-02): same time/date format, font sizes and stacked arrangement. Keep the house action while changing the clock.
+## 성능 측정
+
+**`Measure-Work.ps1`과 `Test-All.ps1`의 기본값은 가장 불리한 조건이 아닙니다.** `-Music` 없이 재면 쉬는 상태이고, 둘 다 UI 95와 닫힌 패널로 잽니다. 그 값만으로 최적화나 배포를 판단하지 않습니다.
+
+```powershell
+# 부하: 가장 무거운 UI, 패널을 모두 쓴 뒤, 위젯과 음악
+./native/tools/Test-NativeSession.ps1 -Mode Runtime -Scenario Used -UIVersion 100 -DesktopProfile Desktop -WidgetProfile Primary -MediaProfile Reference -Seconds 60 -Executable native/out/OneTaskBarNative.exe -Report .qa-data/<새 폴더>
+# 움직임: 늦은 프레임, 가장 긴 프레임, 잃은 시간
+./native/tools/Measure-Motions.ps1 -UIVersion 100 -Report .qa-data/<새 폴더>
+```
+
+- 이 명령도 메인 지침의 불리한 조건을 다 만들지는 못합니다. 빠진 조건은 따로 만들어 재거나 "못 잼"으로 적습니다.
+- 프로세서는 사이클로 센 `cyclesOneCorePercent`로 비교합니다. `cpuOneCorePercent`는 약 16 ms 단위라 짧은 측정에서 크게 흔들립니다.
+- `[loop]`, `[work]`, `[stall]`, `[clock]` 줄로 시간이 어디에 쓰였는지 찾은 뒤에 고칩니다.
+- Windows PowerShell 5.1을 PowerShell 7이나 bash에서 시작할 때는 `PSModulePath`를 비웁니다.
+
+## 코드 주의점
+
+- 파일마다 LF와 CRLF가 다릅니다. 그대로 유지하고, 스크립트로 고쳤으면 실제로 바뀌었는지 봅니다. heredoc과 `perl -e`는 역슬래시를 반으로 줄이곤 합니다.
+- `FrameClock::Tick`은 단계 목록을 복사하므로 `mutable` 람다의 상태가 사라집니다. 상태는 멤버에 두고, 애니메이션마다 열쇠를 하나씩 씁니다.
+- 바뀌지 않은 갱신은 메모리를 새로 잡거나 애니메이션을 다시 시작하지 않습니다. 타이머, 배경, 이미지 캐시는 주인이 사라질 때 놓습니다.
+- 앞으로 건너뛰는 픽셀 반복은 소수 경계에서도 반드시 나아가야 합니다.
+- 자체 어두운 배경이 있는 면(Now Bar, 커버 색 카드)은 모든 모드에서 밝은 글자를 씁니다. `material::Text()`는 플루이드 밝은 모드에서 어두워집니다.
+- 화면 문구는 `loc::T`, 값이 들어가는 문구는 `loc::Fill`과 표의 `{}`, 날짜는 `loc::Date`를 씁니다. 새 문구는 `src/ui/LocNative.cpp`에 세 언어를 모두 넣습니다. `LocTables.cpp`는 생성된 파일입니다.
+- 앱이 실제로 따르지 않는 설정은 `src/settings/SettingsPages.cpp`에서 `rows.back().missing = true;`로 표시해 "미구현 기능" 페이지에 둡니다. 구현하면 표시를 뺍니다.

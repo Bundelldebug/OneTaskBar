@@ -416,3 +416,26 @@ Native 10.0.0 A1C8 to A1D4, where to look: names beside icons and one button a w
 ARM64 (Windows on Arm): the build is `Build-Native.ps1 -Architecture arm64` and `native/README.md`, Build. The setup offered by the update check is chosen in `arch.rs` (`rank`); an ARM64 build is offered nothing by a release without `OneTaskBar-Setup-arm64.exe`. Crash stacks on ARM64: `custom/CrashLog.cpp`.
 
 Native 10.0.1 A1A2, where to look: Samsung Headline rim and tiles `ui/Headline.h` (`Inner`: a tile's corners run parallel to the rim; use it for every tile), island `island/IslandSquircle.cpp` (its media card is the shared `MediaCard`), bottom bar `NowBar::DrawSideShape` and `ActivityChips::DrawChipFace` (`NowBarStyle` 2; as long as the status capsule, `NowBar::HeadlineWidth`); stacked activities on the fullscreen screen `desktop/FullscreenStack.cpp` (timer id 92, spots 920 to 959); the open player is a card of that stack, there is no side board any more; fullscreen widget drag `FullscreenTiles::Move` / `Drop`; an app or folder dragged from Start or all apps onto the dock `TileDrag::Drop`, `Dock::PinTileAt`, `groups::ImportFolder`; the picture at the pointer while dragging a file `ui/FileDrop.cpp`. The stack is checked by `--companion-test --unpackaged` (not in `Test-All.ps1`) with both `ONETASKBAR_REPORT_FOLDER` and `ONETASKBAR_DATA_FOLDER` set to a copy.
+
+## Entry points of the earlier C# app (`src/`)
+
+The app in daily use is the native one in `native/`. This map is only for work on the C# app: C# 5, .NET Framework 4.8, WPF plus Win32/WinRT; `Build.ps1` compiles every `src/*.cs`.
+
+| Area | Entry points |
+| --- | --- |
+| Quick settings | `QuickWindow.cs`; `QuickGridSurface.cs` constructs, `QuickGridEditing.cs` edits, `QuickGridState.cs` refreshes, `QuickWidgetTile.cs` renders |
+| Quick-panel widget layout | `QuickWidgetModel.cs` stores/places; `QuickWidgetBoard.cs` handles gestures and animations |
+| Desktop / fullscreen tiles | `DesktopWidgets.cs`, `DesktopWidgetView.cs`, `DesktopWidgetNative.cs`, `InfoTiles.cs`, `FullscreenTileEditing.cs`, `WidgetMaterial.cs` |
+| Toggle definitions | `QuickActionCatalog.cs`, `QuickSettingCatalog.cs`, `QuickSettingIcons.cs`, `QuickToggleOrder.cs` |
+| Colors and blur | `PanelMaterial.cs`, `Glass95.cs`, `AppTheme.cs`, `LiveBackdrop.cs` |
+| Dock / fullscreen | `Windows.cs`, `DockGeometry.cs`, `FullscreenVisibility.cs`, `DesktopIntegration.cs` |
+| Output / HUD / media | `AudioOutputView.cs`, `DetailWindow.cs`, `MediaPlayerView.cs`, `MediaPlayerModern.cs`, `NowBar.cs` |
+| Launcher | `StartWindow.cs`, `SearchWindow.cs`, `SearchNavigation.cs`, `LauncherLayout.cs` |
+| Notifications | `NotificationService.cs`, `NotificationStack.cs`, `NotificationSwipe.cs`, `NotificationBanners.cs`, `NotificationAudio.cs`, `BudsConnection.cs` |
+| Preferences / settings | `Preferences.cs`, `SettingsWindow.cs`, `SettingsPages.cs`, `SettingsPersonalization.cs` |
+| Runtime | `Shell.cs`, `RuntimeCadence.cs`, `Startup.cs`, `MemoryChecks.cs` |
+| Fluid UI / motion | `Fluid.cs`, `FluidBud.cs`, `DynamicIslandFluid.cs`, `SpringMotion.cs`, `SpringEase.cs`; app/media flight in `AppWindowMotion.cs`, `MediaWindowMotion.cs`, `MediaWindowPlane.cs` |
+
+Build: `./Build.ps1 -SkipTests`. Run relevant isolated fixtures: `./tools/Test-UI.ps1 -Area Quick` (or `-List`). CI uses the same runner with `-Area All`. Read its `summary.json` first and only the failed probe's JSON. Report directories and fixture settings live under ignored `.qa-data/`.
+
+Stable 9.5.0 incorporated the earlier 9.5 beta features alongside UI 8.5/9.0. The newer Fluid UI is a separate 10.x feature: `Fluid.Available` checks the assembly major version, and stable 9.5.x builds must not expose it. `ReleaseFeatures` lives in `AppTheme.cs`; `GlassUI` remains version-based. Do not infer feature availability from a beta label alone. Preserve persisted widget/toggle keys, pins, settings and the disabled-by-default options during changes. The Windows notification identity has a separate version floor in `Package.appxmanifest` so a switch from the older 9.5.x beta numbering never requires an identity downgrade or consent reset.

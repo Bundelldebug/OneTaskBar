@@ -1,8 +1,7 @@
 # One TaskBar beside paid taskbars
 
-Owner, 2026-12-27: an endless loop with a new rule: compare with other famous paid taskbar and dock replacements and
-improve until the app is good enough to be sold. This list says what they have that a paying customer would miss here,
-the most noticeable first. Take the top open row, finish it, record it, go on.
+The improvement loop this list was made for ended on 2026-12-28. It is a list of ideas, not a queue: take a row only when
+the owner asks for more. It says what paid taskbars have that a user would miss here, the most noticeable first.
 
 Read on 2026-12-27 from the makers' pages: [Start11 v3](https://www.stardock.com/products/start11/) (about $10),
 [DisplayFusion](https://www.displayfusion.com/Features/Taskbar/), [StartAllBack](https://www.startallback.com/),

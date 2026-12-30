@@ -1,39 +1,90 @@
-# One TaskBar development map
+# One TaskBar 작업 지침
 
-Windows x64, C# 5, .NET Framework 4.8, WPF plus Win32/WinRT. `Build.ps1` compiles every `src/*.cs`; there is no project file or package restore.
+모든 에이전트(Claude Code, Codex 등)가 따르는 메인 지침입니다. 소유자는 한국어 사용자이므로 답변, 보고, 질문, 버튼을 모두 한국어로 씁니다.
 
-Start with the relevant row in `docs/DEBUGGING.md`. Search exact symbols with `rg -n`; read individual methods instead of dumping compressed legacy files or all probe reports.
+## 시작할 때 (건너뛰지 않기)
 
-| Area | Entry points |
-| --- | --- |
-| Quick settings | `QuickWindow.cs`; `QuickGridSurface.cs` constructs, `QuickGridEditing.cs` edits, `QuickGridState.cs` refreshes, `QuickWidgetTile.cs` renders |
-| Widget layout | `QuickWidgetModel.cs` stores/places; `QuickWidgetBoard.cs` handles gestures and animations |
-| Toggle definitions | `QuickActionCatalog.cs`, `QuickSettingCatalog.cs`, `QuickSettingIcons.cs`, `QuickToggleOrder.cs` |
-| Colors and blur | `PanelMaterial.cs`, `Glass95.cs`, `AppTheme.cs`, `LiveBackdrop.cs` |
-| Dock / fullscreen | `Windows.cs`, `DockGeometry.cs`, `FullscreenVisibility.cs`, `DesktopIntegration.cs` |
-| Output / HUD / media | `AudioOutputView.cs`, `DetailWindow.cs`, `MediaPlayerView.cs`, `MediaPlayerModern.cs`, `NowBar.cs` |
-| Launcher | `StartWindow.cs`, `SearchWindow.cs`, `SearchNavigation.cs`, `LauncherLayout.cs` |
-| Notifications | `NotificationService.cs`, `NotificationStack.cs`, `NotificationSwipe.cs`, `NotificationBanners.cs`, `NotificationAudio.cs`, `BudsConnection.cs` |
-| Preferences / settings | `Preferences.cs`, `SettingsWindow.cs`, `SettingsPages.cs`, `SettingsPersonalization.cs` |
-| Runtime | `Shell.cs`, `RuntimeCadence.cs`, `Startup.cs`, `MemoryChecks.cs` |
+1. [docs/HANDOFF.md](docs/HANDOFF.md)를 끝까지 읽습니다. 지금 상태는 이 파일에만 있습니다.
+2. `git status -sb`와 `git log -5 --oneline`을 실행해 인계 내용과 맞는지 봅니다. 다르면 실제 저장소를 믿고, 인계 문서를 고친 뒤 시작합니다.
+3. `native/`를 다루면 [native/AGENTS.md](native/AGENTS.md)를 읽습니다. 증상으로 코드를 찾을 때는 [docs/DEBUGGING.md](docs/DEBUGGING.md)에서 검색합니다.
+4. 소유자의 최신 지시가 모든 문서보다 우선합니다. 지난 기록에 있는 "계속", "다음 할 일"은 지시가 아닙니다.
 
-Build: `./Build.ps1 -SkipTests`. Run relevant isolated fixtures: `./tools/Test-UI.ps1 -Area Quick` (or `-List`). CI uses the same runner with `-Area All`. Read its `summary.json` first and only the failed probe's JSON. Report directories and fixture settings live under ignored `.qa-data/`.
+## 절대 규칙 네 가지 (소유자, 2026-12-30)
 
-Starting with stable 9.5.0, all former beta features are available alongside UI 8.5/9.0. `ReleaseFeatures.GlassUI` is version-based; the release channel changes labels, not feature availability. Preserve persisted widget/toggle keys, pins, settings and the disabled-by-default options during changes. The Windows notification identity has a separate version floor in `Package.appxmanifest` so a switch from the older 9.5.x beta numbering never requires an identity downgrade or consent reset.
+새 기능, 버그 수정, 리팩터링, 검사 작성, **최적화**에 똑같이 적용합니다. 지킬 수 없으면 규칙을 돌려 해석하지 말고, 멈춰서 이유를 말하고 묻습니다.
 
-Keep normal control flow on separate lines in touched/new code. Split by responsibility rather than adding another large mixed file. Reuse frozen brushes/artwork; unchanged refreshes should not allocate or restart animations. Release timers, backdrop hosts and image caches when their owners retire. Do not force GC or trim the working set to manufacture measurements.
+### 1. 하드코딩 금지
 
-Right before publishing any release, run an optimization pass on the build to ship: measure idle CPU and memory with `tools/Measure-Runtime.ps1`, fix what the numbers or the release's new code show, re-measure, and only then package and upload. Report what was measured and any case that was not reached.
+- 크기와 위치는 창, 글자, 화면 배율, 모니터 작업 영역에서 계산합니다. 시간과 속도는 공용 움직임 값에서 가져옵니다. 문구는 번역 표에 둡니다. 경로, 버전, 앱 이름, 기기 목록은 시스템이나 설정 또는 한곳의 표에서 읽습니다.
+- 최적화할 때 특히 금지: 특정 PC, 해상도, 데이터, 검사 상황에만 맞춘 값이나 분기, 미리 적어 둔 결과, 이 PC에서 숫자가 좋게 나오도록 고른 한계값.
+- **반드시 필요한 경우만 예외입니다.** Windows나 파일 형식이 정한 상수, 디자인의 기준값, 자원을 제한하는 상한이 여기에 듭니다. 이때는 이름을 붙여 한곳에만 두고, 왜 고정해야 하는지 주석으로 쓰고, 보고에 적습니다. "간단해서", "빨라서"는 이유가 아닙니다.
+- 같은 값을 두 파일에 적지 않습니다. 고치는 코드에 이미 있던 고정값은 함께 정리하거나, 범위를 넘으면 인계 문서에 남깁니다.
+- 받은 PR을 "그대로" 반영하라는 지시가 있으면 고치지 않고, 들어 있던 고정값을 보고합니다.
 
-Public GitHub writing: describe the user-visible change and necessary usage details in plain language. Release notes should be short; keep implementation logs, request history and repeated validation boilerplate in development documents. Retain material limitations, licensing and unsigned-build notices.
+### 2. 지침 우회와 보상해킹 금지
 
-## Working across Codex and Claude Code
+목표는 소유자가 실제로 쓰는 앱이 좋아지는 것입니다. 숫자나 "통과"가 목표가 아닙니다.
 
-Both agents use this checkout. Claude Code reads this file through `CLAUDE.md`, so shared rules belong here.
+- 검사를 통과시키려고 검사를 지우거나, 건너뛰거나, 기준을 낮추거나, 앱에 검사용 분기를 넣지 않습니다. 검사가 정말 틀렸다면 틀린 근거와 고치기 전 결과를 함께 남깁니다.
+- 실패할 수 없는 검사를 만들지 않습니다. 새 검사는 고치기 전 코드나 일부러 망가뜨린 상태에서 실패하는지 확인합니다.
+- 측정값을 좋게 만들려고 측정 조건을 바꾸거나, 측정 중에만 일을 줄이거나, 일을 다른 프로세스나 측정 밖 시간으로 옮기거나, 메모리를 강제로 비우지 않습니다.
+- 다시 돌려 통과해도 처음 실패를 지우지 않습니다. 원인을 모르면 "원인 모름"이라고 씁니다. 여러 번 재고 좋은 값만 고르지 않습니다.
+- 개수를 채우려고 일을 쪼개거나 이미 있던 것을 새 기능으로 세지 않습니다. 하지 않은 일, 확인하지 못한 일을 한 것처럼 쓰지 않습니다.
+- 권한, 안전 제한, 승인 절차를 다른 경로로 돌아가지 않습니다.
 
-- Run one agent at a time in a working tree. `dist/`, `.build/` and `.qa-data/` are shared and nothing locks them. Parallel work needs its own `git worktree` and branch.
-- Start with `git status -sb` and `git log -5 --oneline`. Uncommitted changes may be the other agent's unfinished work: do not revert, stash, reformat or commit them unless asked.
-- Before handing off, commit the work or tell the user what is unfinished. Stay on the current release branch unless asked; new branches use the `codex/` or `claude/` prefix.
-- Follow `.gitattributes` for line endings and do not rewrite whole files for formatting.
-- Both desktop apps are packaged, so `%LOCALAPPDATA%` and `%APPDATA%` writes go to a private `Packages\<app>\LocalCache` that the other agent cannot see. Do not run `Install.ps1` or launch the installed build unless asked; test through `tools/Test-UI.ps1`, which isolates data under `.qa-data/`. Keep shared state in the repository.
-- Do not move this checkout without updating the Codex workspace: its sandbox only writes inside the workspace root.
+### 3. 성능은 가장 불리한 조건에서 잰다
+
+- **판단 기준은 가장 나쁜 조건의 가장 나쁜 값입니다.** 쉬는 상태의 값은 참고로만 적습니다.
+- 가장 불리한 조건: 가장 무거운 UI 버전과 효과, 켤 수 있는 표시 기능과 위젯을 모두 켬, 음악 재생과 여러 라이브 액티비티, 앱과 알림이 많음, 패널을 오래 여닫은 뒤, 높은 주사율과 배율, 여러 모니터, 배터리나 절전 상태, 다른 프로그램이 CPU를 쓰는 중, 그리고 막 켠 직후의 첫 열기.
+- 바꾸기 전과 후를 같은 조건, 같은 길이로 번갈아 세 번 이상 재고 모든 값을 남깁니다. 평균만 쓰지 않습니다.
+- 프로세서와 메모리뿐 아니라 늦은 프레임 수, 가장 긴 프레임, 입력에 반응하는 시간을 함께 잽니다.
+- 만들 수 없던 조건(예: 이 PC에는 배터리가 없음)은 이름을 적어 "못 잼"으로 보고합니다. 쉬운 조건의 값으로 대신하지 않습니다.
+
+### 4. 최적화는 움직임과 기능을 바꾸지 않는다
+
+- 기존 애니메이션이 버벅이거나, 느려지거나, 짧아지거나, 사라지면 안 됩니다. 프레임 수와 갱신 간격을 줄여서 얻은 절약은 최적화가 아닙니다. "눈에는 같아 보인다"도 이유가 되지 않습니다.
+- 기능, 설정, 기본값, 저장 형식, 반응 속도, 정보가 갱신되는 빠르기, 화질이 이전과 같아야 합니다.
+- 바꾸기 전에 해당 움직임과 기능을 기록하고, 바꾼 뒤 같은 조건에서 비교합니다. 하나라도 나빠지면 그 최적화는 되돌립니다.
+- 줄일 곳은 필요 없는 일입니다: 바뀌지 않은 것을 다시 그리기, 같은 값을 다시 읽기, 화면 스레드에서 기다리기, 쓰고 놓지 않은 자원.
+
+## 그 밖의 소유자 결정
+
+- **모양:** 유리, 색, 형태는 실제 화면 사진을 보여 주고 승낙받은 뒤에만 바꿉니다. 지금의 유리는 흰 창 위에서도 그대로 둡니다. 참고 영상과 사이트에서는 동작과 움직임만 가져옵니다.
+- **빠른 설정:** One TaskBar 설정 단추는 모든 버전에서 집 모양입니다. 시계와 날짜는 알림 센터 머리글과 같은 모양입니다.
+- **새 기능:** 로직과 Windows 호출은 Rust(`native/rust/otb_core`), 그리기는 기존 모양의 C++입니다. 저장된 설정 키, 고정한 앱, 위젯 배치, 기본으로 꺼 둔 설정은 보존합니다.
+- **배포:** 정식 버전만 냅니다. 요청이 있을 때만 배포하고, 새 버전이나 개선 루프를 스스로 시작하지 않습니다. 판매하지 않으며 라이선스는 GPL 3.0입니다.
+- **GitHub:** 이슈 관리는 에이전트에게 맡겨졌습니다. 확인된 것만 닫습니다. 공개 글은 사용자가 겪는 변화를 쉬운 말로 짧게 씁니다. 서명 없는 빌드라는 안내, 중요한 제한, 라이선스 고지는 남깁니다.
+- **보고:** 버전을 마칠 때마다 화면 사진이 있는 자세한 한국어 보고를 냅니다.
+
+## 안전
+
+- 이 PC는 앱을 매일 씁니다. 앱을 멈춘 검사가 끝나면 다시 실행 중인지 확인합니다.
+- 마우스나 키보드 입력을 흉내 내지 않습니다. 앱 자신의 검사 모드나 자기 창으로 보내는 메시지만 씁니다.
+- 검사는 데이터 사본으로 합니다. UAC 승인, 알림 등록, 관리자 기능, 보안 설정은 요청 없이 건드리지 않습니다.
+- 앱 이름, 알림, 기기 이름 같은 개인 내용은 `.qa-data/`에만 두고 공개 글이나 공유 문서에 옮기지 않습니다.
+- 남이 만든 변경과 추적되지 않은 파일은 되돌리거나, 숨기거나, 함께 커밋하지 않습니다.
+
+## 검사와 배포
+
+- 코드를 바꾸면 관련 검사를 하고, 화면이 바뀌면 사진이나 녹화를 실제로 봅니다. 문서만 바꾸면 링크 확인과 `git diff --check`로 충분합니다.
+- 결과에는 실행 파일 SHA256, 소스 커밋, 보고서 위치를 적습니다. 새로 돌린 검사, 읽기만 한 이전 결과, 빌드, 설치, 배포를 구별합니다.
+- 배포 순서: 배포할 파일로 가장 불리한 조건 측정 → 드러난 문제 수정 → 다시 측정 → 전체 검사 → 포장 → 올린 파일의 해시 확인. 재고 검사한 파일을 그대로 포장합니다.
+
+## 인계
+
+다음 에이전트는 이 대화를 볼 수 없습니다. **저장소에 적히지 않은 것은 전달되지 않은 것입니다.**
+
+- `docs/HANDOFF.md`는 **지금 상태만** 담는 한 장(120줄 이하)입니다. 정해진 제목을 유지하고, 위에 덧붙이지 말고 해당 칸을 고쳐 씁니다.
+- 고치는 때: 요청을 받았을 때, 한 단계를 마쳤을 때, 오래 걸리는 작업을 시작하기 전, 소유자가 멈추거나 방향을 바꿨을 때, 답변을 마치기 전. 한도에 걸려 갑자기 끊겨도 이어질 수 있어야 합니다.
+- 진행 중인 일에는 소유자가 한 말, 기준 커밋, 바꾼 파일, 끝난 것, 남은 것, **바로 실행할 다음 한 단계**, 돌고 있는 작업을 적습니다.
+- 끝난 일은 그 칸에서 지웁니다. 남길 기록은 [VALIDATION.md](VALIDATION.md)(검사와 측정)나 [docs/HANDOFF-ARCHIVE.md](docs/HANDOFF-ARCHIVE.md)(경과) 맨 위에 옮깁니다. 이 두 파일은 검색용이며 통째로 읽지 않습니다.
+- 오래가는 규칙은 이 파일에, `native/` 작업법은 `native/AGENTS.md`에 둡니다. 같은 규칙을 두 곳에 적지 않습니다.
+- 마치기 전에 확인합니다: 커밋했는가, 커밋하지 않은 것을 적었는가, 실행 중인 앱의 해시가 문서와 같은가, 실패와 못 한 확인을 적었는가, 처음 보는 사람이 다음 단계를 바로 시작할 수 있는가.
+
+## 저장소
+
+- `native/`가 지금의 앱(C++와 Rust)이고 `src/`는 이전 C# 앱입니다. `lunetra/`는 별도 시제품입니다.
+- 한 작업 폴더에서는 한 에이전트만 일합니다. `dist/`, `.build/`, `.qa-data/`, `native/out/`은 함께 쓰이므로, 동시에 하려면 별도 `git worktree`를 만듭니다.
+- 지금 브랜치에서 일하고, 새 브랜치는 `claude/`나 `codex/`로 시작합니다. 끝낸 단계는 커밋합니다. 푸시는 요청받은 일에 필요할 때만 합니다.
+- 줄바꿈은 `.gitattributes`를 따르고, 서식만 바꾸려고 파일 전체를 다시 쓰지 않습니다. 코드는 책임별로 나누고 코드 주석과 커밋 제목은 영어로 씁니다.
+- 저장소를 옮기면 Codex 작업 폴더 설정도 바꿔야 합니다.

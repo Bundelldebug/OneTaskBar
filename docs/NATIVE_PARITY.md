@@ -2,7 +2,7 @@
 
 Goal (owner, 2026-11-29): the native app does everything the C# app does, with the same look and animation, including
 every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" means built and checked as far as
-`docs/HANDOFF.md` says for that entry, not that the owner has confirmed it. C# entry points are in `src/`.
+`docs/HANDOFF-ARCHIVE.md` says for that entry, not that the owner has confirmed it. C# entry points are in `src/`.
 
 ## UI versions and motion
 - [x] UI version choice (85 / 90 / 95) read by the dock, panels, menus and quick settings, changeable in native settings (`UIVersionPicker.cs`; no preview picture; Fluid not offered yet)
@@ -295,4 +295,4 @@ Not in the C# app: dark pill live activities, island date pill with a day view, 
 
 2026-12-25, 10.0.0 A1A9 (native only, not in the C# app): search answers, clipboard search and keys, calendar due items, stash facts, dock mouse / wheel / Win+number / jump lists / app mute / CPU, memory and network readings, preview and Alt+Tab closing, menu keys, settings backup. Logic in `native/rust/otb_core`. Several real uses are unconfirmed, see HANDOFF.
 
-2026-12-27, 10.0.0 A1C8 to A1D4 (native only): not a matter of parity any more; what each version added is in `docs/HANDOFF.md`, the comparison with other programs in `docs/COMPETITION.md`.
+2026-12-27, 10.0.0 A1C8 to A1D4 (native only): not a matter of parity any more; what each version added is in `docs/HANDOFF-ARCHIVE.md`, the comparison with other programs in `docs/COMPETITION.md`.
