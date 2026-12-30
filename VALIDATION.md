@@ -11,6 +11,7 @@ Code 5b2d6ce, reports in `.qa-data/opt-1230`. Before = `x/base` 47AB2257 (7d97e1
 - New checks fail on code broken on purpose: colours not kept, a bar hidden during a change (failed before the correction), a blur too narrow in two ways, a picture one pixel off (186 pixels).
 - `media-art`'s comparison of the card failed 12 times of 29 by one or two pixels, on the colour commit too. Matching the moment more closely did not help. The very same shape drawn at another whole pixel differed in 28 of 200 tries by up to 18 levels, so the wave's edge may differ by that much; 10 of 10 pass since.
 - Colours (ac346dc): all but 15 of 1739 object files identical, the 233 values in those compared one by one. Pictures old against new: only the time, the cursor, what is behind, the wave's and the arriving light's moment. Rust 159 passed, 5 ignored.
+- The installed 03BA3870 as the owner had it (UI 95, nothing playing, panels closed, 60 s, once): 2.65 to 3.10 % of one core by cycles in 5 s pieces, 2.87 % over all; 191 MiB private, 85 MiB private working set, 100 MiB on the graphics card, graphics engine 0.03 to 0.23 %. Since its start 26 minutes before 37.4 s of processor time. For reference only, not the worst conditions.
 - Not measured: battery, several monitors, high scale, a busy graphics card, real apps with many windows, the compositor's and display's own time.
 
 ## Native 10.0.1 A1A4 development, clean-up after the new rules, 2026-12-30
