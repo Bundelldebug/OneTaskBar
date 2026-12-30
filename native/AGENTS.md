@@ -31,10 +31,13 @@
 
 ## 성능 측정
 
-**`Measure-Work.ps1`과 `Test-All.ps1`의 기본값은 가장 불리한 조건이 아닙니다.** `-Music` 없이 재면 쉬는 상태이고, 둘 다 UI 95와 닫힌 패널로 잽니다. 그 값만으로 최적화나 배포를 판단하지 않습니다.
+판단은 메인 지침 3번대로 평소 쓰는 상태로 합니다. 쉬는 상태와 음악 재생을 둘 다 재고, 한쪽만으로 판단하지 않습니다. 둘 다 데이터 사본, UI 95, 닫힌 패널로 재며, 음악 쪽은 음악 막대의 모양을 정해진 것으로 바꿉니다. AI가 답하는 중의 값은 이 도구로 만들지 못하므로 따로 재거나 "못 잼"으로 적습니다.
 
 ```powershell
-# 가장 불리한 조건: 바꾸기 전과 후를 번갈아 세 번(약 30분). 앱을 잠시 바꿔 끼웠다가 되돌립니다.
+# 실사용 조건: 쉬는 상태와 음악 재생. 바꾸기 전과 후를 번갈아 세 번. 앱을 잠시 바꿔 끼웠다가 되돌립니다.
+./native/tools/Measure-Work.ps1 -Executable <파일> -Report .qa-data/<새 폴더>
+./native/tools/Measure-Work.ps1 -Music -Executable <파일> -Report .qa-data/<새 폴더>
+# 선택: 가장 무거운 조건(약 30분). 소유자가 원하거나 무거울 때의 문제를 찾을 때만 씁니다.
 pwsh -File native/tools/Measure-Worst.ps1 -Programs <옛 파일 폴더>,<새 파일 폴더> -Report .qa-data/<새 폴더>
 # 부하: 가장 무거운 UI, 패널을 모두 쓴 뒤, 위젯과 음악
 ./native/tools/Test-NativeSession.ps1 -Mode Runtime -Scenario Used -UIVersion 100 -DesktopProfile Desktop -WidgetProfile Primary -MediaProfile Reference -Seconds 60 -Executable native/out/OneTaskBarNative.exe -Report .qa-data/<새 폴더>
@@ -42,7 +45,7 @@ pwsh -File native/tools/Measure-Worst.ps1 -Programs <옛 파일 폴더>,<새 파
 ./native/tools/Measure-Motions.ps1 -UIVersion 100 -Report .qa-data/<새 폴더>
 ```
 
-- `Measure-Worst.ps1`도 메인 지침의 불리한 조건을 다 만들지는 못합니다. 빠진 조건은 끝에 `not measured`로 나옵니다. "못 잼"으로 옮겨 적습니다. `answer`는 누른 뒤 첫 시계 신호까지라서, 움직임이 없는 장면(`quick-edit`, `popup-second`, `rest-*`)에서는 반응 시간이 아니라 다음 1초 신호까지의 시간입니다. 그때는 `motion-scenes.json`의 `callMs`를 봅니다.
+- `Measure-Worst.ps1`이 만들지 못한 조건은 끝에 `not measured`로 나옵니다. "못 잼"으로 옮겨 적습니다. `answer`는 누른 뒤 첫 시계 신호까지라서, 움직임이 없는 장면(`quick-edit`, `popup-second`, `rest-*`)에서는 반응 시간이 아니라 다음 1초 신호까지의 시간입니다. 그때는 `motion-scenes.json`의 `callMs`를 봅니다.
 - `Test-NativeSession.ps1`에 주는 파일 이름은 `OneTaskBarNative.exe`여야 합니다. 비교할 파일은 이름을 바꾸지 말고 폴더로 나눕니다.
 - 프로세서는 사이클로 센 `cyclesOneCorePercent`로 비교합니다. `cpuOneCorePercent`는 약 16 ms 단위라 짧은 측정에서 크게 흔들립니다.
 - `[loop]`, `[work]`, `[stall]`, `[clock]` 줄로 시간이 어디에 쓰였는지 찾은 뒤에 고칩니다.
