@@ -172,6 +172,17 @@ void ActivityChips::CheckLight(auto& check, auto& pump) {
     Log("chips", text);
     check(L"The light on the screen is where the clock puts it", seen > kLooks / 2 && worst < kMostBehind);
     check(L"Nothing is drawn while only the light moves", Surface::drawings == drawn);
+    // Folded to a round the chip has no bar, and no frame is asked for; grown again the light runs again.
+    view.chips[0].w = kLoadingLeast / 2;
+    view.PlaceWindow();
+    view.Paint();
+    pump(100);
+    check(L"An answering assistant folded to a round asks for no frames", !FrameClock::Instance().Running(&view.discTimer));
+    view.chips[0].w = 220;
+    view.PlaceWindow();
+    view.Paint();
+    pump(100);
+    check(L"Grown again its light runs again", view.lifted && FrameClock::Instance().Running(&view.discTimer) && !view.lifts.empty());
 }
 
 bool ActivityChips::CheckClock() {

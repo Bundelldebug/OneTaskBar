@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <limits>
 
 #include "gfx/Surface.h"
 
@@ -31,6 +30,7 @@ void running_light::Fill(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, 
 
 namespace {
 using running_light::Fill;
+constexpr int kSteps = 16;  // pictures of a tip for each pixel it goes: none is further than 1/32 of a pixel off
 
 D2D1_RECT_F Shifted(const D2D1_RECT_F& box, LONG x, LONG y) { return {box.left - float(x), box.top - float(y), box.right - float(x), box.bottom - float(y)}; }
 }  // namespace
@@ -53,29 +53,45 @@ bool RunningLight::Make(Surface& host, const D2D1_RECT_F& along, float long_, co
     ends[0].box = {whole.left, whole.top, straight, whole.bottom};
     ends[1].box = {last, whole.top, whole.right, whole.bottom};
     for (End& end : ends) {
-        if (!end.picture.Make(host, int(end.box.right - end.box.left), int(end.box.bottom - end.box.top))) return false;
+        // Both tips are never at the same end at once, or the pictures below would not be all there are.
+        const float first = float(end.box.left), over = float(end.box.right) + round - first;
+        if (length < over + round) return false;
+        end.steps = int(std::ceil(over * kSteps));
+        const int width = int(end.box.right - end.box.left), high = int(end.box.bottom - end.box.top), pictures = 2 + 2 * (end.steps + 1);
+        if (!end.picture.Make(host, width, high * pictures)) return false;
+        const auto here = Shifted(track, end.box.left, end.box.top);
+        end.picture.Draw([&](ID2D1DeviceContext* context) {
+            for (int picture = 1; picture < pictures; ++picture) {  // the first is of no light
+                const float down = float(picture * high), at = LeftOf(end, picture) - first;
+                Fill(context, {at, here.top + down, at + length, here.bottom + down}, {here.left, here.top + down, here.right, here.bottom + down}, round, colour, scale);
+            }
+        });
         end.picture.Window(end.box);
-        end.left = std::numeric_limits<float>::max();  // not drawn yet
     }
     return true;
 }
 
-void RunningLight::Cover(End& end, float left) {
+// Which light a picture of an end is of: all of the end lit, the front tip on its way in, the rear tip on its way out.
+float RunningLight::LeftOf(const End& end, int picture) const {
+    const float round = (track.bottom - track.top) / 2, first = float(end.box.left);
+    if (picture == 1) return first - (length - float(end.box.right) + first) / 2;
+    const int step = picture - 2;
+    return step <= end.steps ? first - length + float(step) / kSteps : first - round + float(step - end.steps - 1) / kSteps;
+}
+
+int RunningLight::PictureFor(const End& end, float left) const {
     const float round = (track.bottom - track.top) / 2, first = float(end.box.left), last = float(end.box.right);
-    // With both round tips beyond this end the light covers all of it, or nothing.
-    if (left + length <= first || left >= last) left = last;
-    else if (left + round <= first && left + length - round >= last) left = first - round;
-    if (left == end.left) return;
-    end.left = left;
-    const auto here = Shifted(track, end.box.left, end.box.top);
-    const auto shape = Shifted({left, track.top, left + length, track.bottom}, end.box.left, end.box.top);
-    end.picture.Draw([&](ID2D1DeviceContext* context) { Fill(context, shape, here, round, colour, scale); });
+    if (left + length <= first || left >= last) return 0;
+    if (left + round <= first && left + length - round >= last) return 1;
+    const bool front = left + round <= first;
+    const int step = std::clamp(int(std::lround((left - (front ? first - length : first - round)) * kSteps)), 0, end.steps);
+    return 2 + (front ? 0 : end.steps + 1) + step;
 }
 
 void RunningLight::Move(float x) {
     const float left = track.left + x;
     light.Move(left - float(straight), 0);
-    for (End& end : ends) Cover(end, left);
+    for (End& end : ends) end.picture.Move(0, -float(PictureFor(end, left)) * float(end.box.bottom - end.box.top));
 }
 
 void RunningLight::Show() {

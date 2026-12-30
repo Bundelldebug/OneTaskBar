@@ -246,6 +246,8 @@ private:
     bool cardScrolling = false;
     bool discTimer = false;
     void SetDiscTimer(bool active);
+    bool NeedsFrames() const;
+    static constexpr float kLoadingLeast = 80;  // a chip has to be wider to show the bar of an answering assistant
     activity::Kind lastCardKind = activity::Kind::Timer;
     int cardKeys = 0;           // the open card's keys at its last drawing,
     float cardLastKey = 0;      // and its rightmost key's middle from the card's left (where the folding orb starts)

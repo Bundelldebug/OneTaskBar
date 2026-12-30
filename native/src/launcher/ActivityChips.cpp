@@ -485,6 +485,16 @@ void ActivityChips::ReadChipOrder() {
     }
 }
 
+// Something moves for as long as a spinning Prism disc or an AI response loading bar is visible. A chip folded to a round
+// has no bar: with several activities an answering assistant is such a round, and nothing moves at rest.
+bool ActivityChips::NeedsFrames() const {
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (items[i].kind == activity::Kind::PrismOverride) return true;
+        if (live_view::LoadingBar(items[i]) && (i >= chips.size() || !Still() || Drawn(i).w > kLoadingLeast)) return true;
+    }
+    return false;
+}
+
 // Resetting a Win32 timer on every source refresh can postpone its next frame indefinitely.
 void ActivityChips::SetDiscTimer(bool active) {
     if (active == discTimer) return;
@@ -506,13 +516,7 @@ void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
     for (size_t i = 0; i < chips.size(); ++i) running = running || items[i].running;
     if (running) SetTimer(surface->Handle(), kClock, open >= 0 && openKind == activity::Kind::Stopwatch ? 100 : 500, nullptr);
     else KillTimer(surface->Handle(), kClock);
-    // Something moves for as long as a spinning Prism disc or an AI response loading bar is visible.
-    auto needsLiveBar = [](const activity::Item& item) {
-        using K = activity::Kind;
-        return item.kind == K::PrismOverride || live_view::LoadingBar(item);
-    };
-    bool disc = std::any_of(items.begin(), items.end(), needsLiveBar);
-    SetDiscTimer(disc);
+    SetDiscTimer(NeedsFrames());
     PlaceWindow();
     Paint();
     if (!shown) {
@@ -1346,10 +1350,10 @@ float LightAt(float track, double milliseconds) {
 }
 static float LoadingLight(float track) { return LightAt(track, FrameClock::Milliseconds()); }
 
-static void DrawChipLoading(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, const D2D1_COLOR_F& accent, bool light) {
+static void DrawChipLoading(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, const D2D1_COLOR_F& accent, bool light, float least) {
     // Animated bar loading sweep along the bottom edge while an AI assistant is generating a response.
     const bool aiLoading = live_view::LoadingBar(item);
-    if (aiLoading && (box.right - box.left) > 80.f) {
+    if (aiLoading && (box.right - box.left) > least) {
         const float trackL = box.left + 16.f, trackR = box.right - 16.f;
         const float trackW = std::max(1.f, trackR - trackL);
         const float trackY = box.bottom - 4.f;
@@ -1406,7 +1410,7 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
     DrawChipSymbol(light, context, item, box, radius, pill, copied, clock, accent, disc, centre);
     if (!small) {
         PaintChipContents(context, item, box, fullRight, slot, face, pill, disc, words);
-        DrawChipLoading(context, item, box, accent, !(lifted && slot >= 0));
+        DrawChipLoading(context, item, box, accent, !(lifted && slot >= 0), kLoadingLeast);
     }
     // Fluid: a light runs along the edge as it arrives.
     if (slot >= 0 && fluid && since < .8) fluid_look::Sweep(context, box, radius, float(since / .8));
@@ -1586,7 +1590,7 @@ void ActivityChips::MakeLifts() {
     for (size_t i = 0; lifted && i < chips.size() && i < items.size(); ++i) {
         const bool disc = items[i].kind == activity::Kind::PrismOverride;
         const Box box = Drawn(i);
-        if (!disc && (!live_view::LoadingBar(items[i]) || box.w <= 80)) continue;
+        if (!disc && (!live_view::LoadingBar(items[i]) || box.w <= kLoadingLeast)) continue;
         const auto id = Identity(items[i]);
         auto& lift = lifts[id];
         if (!lift || lift->disc != disc) lift = std::make_unique<Lift>();
@@ -1673,6 +1677,7 @@ void ActivityChips::Paint() {
     surface->SetInputArea(input);
     bool scrolling = open >= 0 && !folding && (cardTitle.Moving() || cardDetail.Moving());
     UpdateCardScrolling(scrolling);
+    SetDiscTimer(NeedsFrames());  // a chip may have grown to show its bar, or folded
 }
 
 void ActivityChips::Open(int index) {
