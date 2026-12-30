@@ -88,6 +88,7 @@ public:
     void EnableRipple(bool on) { rippleOn = on; }
     void SetRippleOrigin(D2D1_POINT_2F at) { rippleOrigin = at; }
     bool Rippling() const;
+    static inline unsigned wavesDrawn = 0;  // (checks)
 
 private:
     double SeekValue(const MediaSession::State& media) const;

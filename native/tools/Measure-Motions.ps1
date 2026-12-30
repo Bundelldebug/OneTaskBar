@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Report,[string]$Exe='native/out/OneTaskBarNative.exe',[string]$Parts='start,launchers,player',[int]$UIVersion=95)
+﻿param([Parameter(Mandatory)][string]$Report,[string]$Exe='native/out/OneTaskBarNative.exe',[string]$Parts='start,launchers,player',[int]$UIVersion=95,[switch]$Crowd)
 # Frame timing of the app's transitions on a copy of the data. Shows its own windows; replaces nothing and stops nothing.
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -11,6 +11,7 @@ $path=Join-Path $data 'settings.json'
 $settings=Get-Content $path -Raw -Encoding UTF8|ConvertFrom-Json
 foreach($pair in @(@('UIVersion',$UIVersion),@('WeatherAutoLocation',$false),@('WeatherPlace',$null),@('EmergencyExit',$false),@('StartMenuMedia',$true))){$settings|Add-Member -NotePropertyName $pair[0] -NotePropertyValue $pair[1] -Force}
 [IO.File]::WriteAllText($path,($settings|ConvertTo-Json -Depth 50),[Text.UTF8Encoding]::new($false))
+if($Crowd){. (Join-Path $PSScriptRoot 'Worst-Data.ps1'); Set-WorstData $data $repo; $Parts+=',crowd'}
 $names='ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_MOTIONS'
 $old=@{}; foreach($n in $names){$old[$n]=[Environment]::GetEnvironmentVariable($n)}
 try{

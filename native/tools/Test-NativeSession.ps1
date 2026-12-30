@@ -9,7 +9,9 @@ param(
     [ValidateSet('Owner','Hidden','Reference')][string]$MediaProfile = 'Owner',
     [ValidateSet('Screenshots','SceneLedger')][string]$CaptureProfile = 'Screenshots',
     [ValidateSet('Full','Stress','Folders','Fresh','Used')][string]$Scenario = 'Full',
-    [ValidateRange(5,60)][int]$Seconds = 30
+    [ValidateRange(5,60)][int]$Seconds = 30,
+    # Everything the app can show at once (Worst-Data.ps1), with live activities and many notifications.
+    [switch]$Crowd
 )
 $ErrorActionPreference = 'Stop'
 if (($Mode -eq 'Runtime') -ne ($Scenario -in @('Fresh','Used'))) { throw 'Runtime requires Fresh or Used; other checks require Full, Stress or Folders' }
@@ -70,6 +72,10 @@ $settings.WeatherAutoLocation = $false
 $settings.WeatherPlace = $null
 $settings.EmergencyExit = $false
 $settings | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $settingsPath -Encoding utf8
+if ($Crowd) {
+    . (Join-Path $PSScriptRoot 'Worst-Data.ps1')
+    $null = Set-WorstData $data $repo
+}
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -157,10 +163,10 @@ function Wait-InstalledControl {
     } while ($watch.ElapsedMilliseconds -lt 10000)
     return $false
 }
-$names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE','ONETASKBAR_PROBE_MEASURE','ONETASKBAR_PROBE_NO_CAPTURE')
+$names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE','ONETASKBAR_PROBE_MEASURE','ONETASKBAR_PROBE_NO_CAPTURE','ONETASKBAR_PROBE_CROWD')
 $oldEnvironment = @{}
 foreach ($name in $names) { $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
-$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; widgetProfile = $WidgetProfile; mediaProfile = $MediaProfile; captureProfile = $CaptureProfile; visualVerification = ($CaptureProfile -eq 'Screenshots' -and ($Mode -eq 'Panels' -or $Scenario -eq 'Used')); passed = $false; ownerRestored = $false }
+$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; widgetProfile = $WidgetProfile; mediaProfile = $MediaProfile; captureProfile = $CaptureProfile; crowd = [bool]$Crowd; visualVerification = ($CaptureProfile -eq 'Screenshots' -and ($Mode -eq 'Panels' -or $Scenario -eq 'Used')); passed = $false; ownerRestored = $false }
 # The panel workload takes 47 pictures including the search sum and timer (the top status bar adds five) and one of every widget kind placed.
 $panelCount = if ($settings.TopStatusBar) { 52 } else { 47 }
 function Test-Shots($names) { @($names | Where-Object { $_ -like 'native-panel-*' }).Count -eq $panelCount -and @($names | Where-Object { $_ -like 'native-widget-*' }).Count -ge 1 }
@@ -203,6 +209,7 @@ try {
     $env:ONETASKBAR_GUARD_PROBE = if ($Mode -eq 'Recovery') { '1' } else { $null }
     $env:ONETASKBAR_PROBE_MEASURE = if ($Mode -eq 'Runtime' -and $Scenario -eq 'Used') { '1' } else { $null }
     $env:ONETASKBAR_PROBE_NO_CAPTURE = if ($CaptureProfile -eq 'SceneLedger') { '1' } else { $null }
+    $env:ONETASKBAR_PROBE_CROWD = if ($Crowd) { '1' } else { $null }
     $arguments = if ($Mode -eq 'Recovery' -or ($Mode -eq 'Runtime' -and $Scenario -eq 'Fresh')) { @('--replace','--unpackaged') } elseif ($Mode -eq 'Runtime') { @('--replace','--panel-probe','--unpackaged') } else { @('--panel-probe','--unpackaged') }
     $probe = Start-Process -FilePath $build -ArgumentList $arguments -WindowStyle Hidden -PassThru
     if ($Mode -eq 'Runtime') {

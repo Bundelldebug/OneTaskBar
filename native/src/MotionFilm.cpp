@@ -5,10 +5,13 @@
 #include <filesystem>
 #include <fstream>
 
+#include "activity/Activities.h"
+#include "activity/OrielActivities.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "gfx/Graphics.h"
+#include "gfx/Surface.h"
 #include "launcher/Hud.h"
 #include "system/MediaSession.h"
 #include "ui/MediaCard.h"
@@ -126,7 +129,7 @@ MediaSession::State FilmTrack() {
 
 class Film {
 public:
-    explicit Film(const FilmCast& cast) : cast(cast), began(GetTickCount64()) {}
+    Film(const FilmCast& cast, bool crowd) : cast(cast), began(GetTickCount64()), crowd(crowd) {}
     // One action, then `settle` ms of it on the screen.
     void Act(const char* scene, DWORD settle, const std::function<void()>& run) {
         backdrop.Flip();
@@ -134,6 +137,8 @@ public:
         QueryPerformanceFrequency(&rate);
         const double at = double(GetTickCount64() - began);
         const int frames = FrameClock::Instance().Frames();
+        const unsigned drawings = Surface::drawings, waves = MediaCard::wavesDrawn;
+        const double asked = FrameClock::Milliseconds(), cycles = Megacycles();
         std::vector<FrameClock::Sample> samples;
         FrameClock::trace = &samples;
         QueryPerformanceCounter(&a);
@@ -143,6 +148,14 @@ public:
         FrameClock::trace = nullptr;
         Json row = Json::Object();
         Measure(row, samples);
+        // From the press to the first frame that moves after it: how long the app takes to answer.
+        const double called = asked + double(b.QuadPart - a.QuadPart) * 1000 / double(rate.QuadPart);
+        const auto answer = std::find_if(samples.begin(), samples.end(), [&](const auto& sample) { return sample.ended >= called; });
+        row.Set("answerMs", Json::Of(answer == samples.end() ? called - asked : answer->ended - asked));
+        row.Set("megacycles", Json::Of(Megacycles() - cycles));
+        row.Set("lastedMs", Json::Of(FrameClock::Milliseconds() - asked));
+        row.Set("drawings", Json::Of(double(Surface::drawings - drawings)));
+        row.Set("cardWaves", Json::Of(double(MediaCard::wavesDrawn - waves)));
         row.Set("scene", Json::Of(std::wstring(scene, scene + strlen(scene))));
         row.Set("atMs", Json::Of(at));
         row.Set("callMs", Json::Of(double(b.QuadPart - a.QuadPart) * 1000 / double(rate.QuadPart)));
@@ -172,8 +185,15 @@ public:
     void Notices();
     void Player();
     void Settings();
+    void Cold();
+    void Rest();
 
 private:
+    static double Megacycles() {
+        ULONG64 cycles = 0;
+        QueryProcessCycleTime(GetCurrentProcess(), &cycles);
+        return double(cycles) / 1e6;
+    }
     // How evenly the frames came: `late` frames took over one and a half refreshes, `lostMs` is the time beyond one.
     static void Measure(Json& row, const std::vector<FrameClock::Sample>& samples) {
         DEVMODEW mode{};
@@ -228,7 +248,7 @@ private:
     const FilmCast& cast;
     Backdrop backdrop;
     ULONGLONG began;
-    bool passed = true;
+    bool passed = true, crowd = false;
     Json scenes = Json::Array(), checks = Json::Array();
 };
 
@@ -257,6 +277,31 @@ void Film::StartOutput() {
     Check("other openings of the page keep their own place", !page.OverStart() && Box(page.Handle()).right > output.right);
     page.HideNow();
     Pump(500);
+}
+
+// The first opening right after the program started, with nothing prepared.
+void Film::Cold() {
+    Act("cold-start-open", 1500, [&] { cast.start.Open(); });
+    Act("cold-quick", 1500, [&] { cast.start.Close(); cast.quick.Open(); });
+    cast.quick.Close();
+    Pump(900);
+}
+
+// Panels left open while music plays: what they go on using.
+void Film::Rest() {
+    constexpr DWORD kSettle = 2500, kRest = 4000;
+    auto rest = [&](const char* name, const std::function<void()>& open, const std::function<void()>& close) {
+        open();
+        Pump(kSettle);
+        Act(name, kRest, [] {});
+        close();
+        Pump(900);
+    };
+    rest("rest-start", [&] { cast.start.Open(); }, [&] { cast.start.Close(); });
+    rest("rest-quick", [&] { cast.quick.Open(); }, [&] { cast.quick.Close(); });
+    rest("rest-notices", [&] { cast.notice.Open(); }, [&] { cast.notice.Close(); });
+    rest("rest-nowbar", [&] { cast.nowBar.Open(); }, [&] { cast.nowBar.Fold(); });
+    rest("rest-closed", [] {}, [] {});
 }
 
 void Film::Launchers() {
@@ -303,7 +348,7 @@ void Film::Quick() {
 
 void Film::Notices() {
     auto& notice = cast.notice;
-    notice.ProbeSample(false);
+    if (!crowd) notice.ProbeSample(false);
     Act("notices-open", 1700, [&] { notice.Open(); });
     Act("notices-close", 900, [&] { notice.Close(); });
     NotificationFeed::Item note;
@@ -343,27 +388,46 @@ void Film::Settings() {
 
 }  // namespace
 
+void Crowd(NoticePanel& notice) {
+    constexpr int kNotices = 60;  // more than the panel can show at once
+    notice.ProbeSample(true, kNotices);
+    activity::Probe(true);
+    activity::oriel::Probe(true);
+}
+
 bool RunMotionFilm(const FilmCast& cast) {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     LauncherPanel::KeepOnDeactivate(true);
     const auto track = FilmTrack();
     MediaSession::sample = &track;
-    Pump(6000);  // the icon prefetch and the hidden first drawings finish first
+    // The variable names the parts to run (each well under a minute): cold, start, launchers, quick, notices, player,
+    // settings, rest. "crowd" adds live activities and many notifications to all of them.
+    wchar_t parts[128] = L"";
+    GetEnvironmentVariableW(L"ONETASKBAR_PROBE_MOTIONS", parts, 128);
+    auto wanted = [&](const wchar_t* part) { return std::wstring(parts).find(part) != std::wstring::npos; };
+    const bool crowd = wanted(L"crowd");
+    if (crowd) Crowd(cast.notice);
+    if (!wanted(L"cold")) Pump(6000);  // the icon prefetch and the hidden first drawings finish first
     bool passed = false;
     {
-        Film film(cast);
+        Film film(cast, crowd);
+        if (wanted(L"cold")) {
+            film.Cold();
+            Pump(6000);
+        }
         Pump(1500);
-        // The variable names the parts to run (each well under a minute): start, launchers, quick, notices, player, settings.
-        wchar_t parts[128] = L"";
-        GetEnvironmentVariableW(L"ONETASKBAR_PROBE_MOTIONS", parts, 128);
-        auto wanted = [&](const wchar_t* part) { return std::wstring(parts).find(part) != std::wstring::npos; };
         if (wanted(L"start")) film.StartOutput();
         if (wanted(L"launchers")) film.Launchers();
         if (wanted(L"quick")) film.Quick();
         if (wanted(L"notices")) film.Notices();
         if (wanted(L"player")) film.Player();
+        if (wanted(L"rest")) film.Rest();
         if (wanted(L"settings")) film.Settings();
         passed = film.Save();
+    }
+    if (crowd) {
+        activity::Probe(false);
+        activity::oriel::Probe(false);
     }
     MediaSession::sample = nullptr;
     LauncherPanel::KeepOnDeactivate(false);

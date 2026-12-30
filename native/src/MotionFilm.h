@@ -29,4 +29,6 @@ struct FilmCast {
     Dock& dock;
 };
 bool RunMotionFilm(const FilmCast& cast);
+// Made-up live activities (a timer, a stopwatch, a countdown, a sign-in code) and many notifications at once.
+void Crowd(NoticePanel& notice);
 }  // namespace otb

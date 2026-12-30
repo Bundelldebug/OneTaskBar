@@ -385,6 +385,7 @@ bool Surface::ReleaseHiddenDrawing() {
 
 void Surface::Paint(Layer& layer, const DrawFn& draw, const RECT* part) {
     if (!layer.surface || pixelWidth <= 0) return;
+    ++drawings;
     Com<wc::ICompositionDrawingSurfaceInterop> drawing;
     if (FAILED(layer.surface->QueryInterface(wc::IID_DrawingSurfaceInterop, drawing.PutVoid()))) return;
     Com<ID2D1DeviceContext> context;

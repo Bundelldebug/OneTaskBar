@@ -200,7 +200,7 @@ void FrameClock::Tick() {
     if (trace) {
         LARGE_INTEGER done;
         QueryPerformanceCounter(&done);
-        trace->push_back({raw * 1000, double(done.QuadPart - began) * 1000 / double(frequency.QuadPart), endless});
+        trace->push_back({raw * 1000, double(done.QuadPart - began) * 1000 / double(frequency.QuadPart), endless, Milliseconds()});
         endless = Decoration();
     }
 }

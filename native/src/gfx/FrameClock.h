@@ -41,6 +41,7 @@ public:
     struct Sample {
         double interval, work;
         bool endless;  // only motion without an end was running before this frame
+        double ended;  // Milliseconds() when its steps were done
     };
     static inline std::vector<Sample>* trace = nullptr;
     // runs `work` once at the end of this frame, after every step (one key runs once however often it is

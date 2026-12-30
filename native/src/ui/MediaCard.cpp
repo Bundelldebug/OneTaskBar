@@ -289,6 +289,7 @@ void MediaCard::DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, do
     context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left + kInset, y - 1.6f, bar.left + kInset + span, y + 1.6f), 1.6f, 1.6f), brush.Get());
     D2D1_COLOR_F accent = progressColor;
     if (waveStrength > .001 && length > 0) {
+        ++wavesDrawn;
         double phase = (FrameClock::Milliseconds() - waveStart) / 1000.0 * 2.7;
         D2D1_COLOR_F light = D2D1::ColorF((accent.r + 1) / 2, (accent.g + 1) / 2, (accent.b + 1) / 2, 112 / 255.f);
         D2D1_COLOR_F layers[] = {light, Argb(144, 255, 255, 255), WithAlpha(accent, 144 / 255.f)};

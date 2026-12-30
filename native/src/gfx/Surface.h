@@ -105,6 +105,7 @@ public:
     // Where a Sprite hangs its pictures.
     Com<wc::C::IContainerVisual> Root() const { return root; }
     static void Failed(const char* step, HRESULT hr);
+    static inline unsigned drawings = 0;  // of any window's picture, whole or in part (checks)
 
 private:
     struct Layer {

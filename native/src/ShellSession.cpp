@@ -1683,6 +1683,7 @@ struct ShellSession {
                        if (!GetEnvironmentVariableW(L"ONETASKBAR_PROBE_TOP", nullptr, 0)) RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar, *widgets, dock.get());
                        if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_MEASURE", nullptr, 0)) {
                            nowBar->Fold();
+                           if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_CROWD", nullptr, 0)) Crowd(*notice);
                            Log("panel-probe", "runtime-ready: panels closed, sample media in resting capsule");
                            code = RunMessageLoop();
                        }
