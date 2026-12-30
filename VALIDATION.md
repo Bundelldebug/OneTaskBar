@@ -1,5 +1,18 @@
 # Validation
 
+## Native 10.0.1 A1A4 development, optimization, 2026-12-30
+
+Code 5b2d6ce, reports in `.qa-data/opt-1230`. Before = `x/base` 47AB2257 (7d97e1d with the measuring tool), measured = `x/opt5` 30E45D42, installed = 03BA3870 (`applied`). It differs from the measured one only in what runs when a card or the bar is destroyed.
+- `Measure-Worst.ps1`, 180 Hz, UI 100, music, every widget, 60 notifications, half of the processors busy, in turn, before / after (`m-opt5`): late frames 395, 370, 364 / 86, 87, 85; lost 2543, 2379, 2320 / 626, 643, 607 ms; longest frame 79, 82, 83 / 69, 63, 68 ms; session 3.48, 3.48, 3.39 / 3.02, 3.11, 3.12 % of one core by cycles, 258, 256, 256 / 255, 257, 261 MiB private at most, 180 pictures a second both. An earlier set (`m-opt4`, ED3C38ED, without the narrower blur): 385, 383, 356 / 76, 75, 65 late; 82, 78, 78 / 79, 75, 76 ms.
+- At rest with music, megacycles a second: Start 380, 381, 391 / 344, 348, 348; quick settings 666, 514, 566 / 386, 311, 382; notifications 248, 263, 245 / 287, 310, 291; Now Bar 256, 276, 271 / 313, 308, 304; closed 100, 101, 88 / 94, 88, 101. **Notifications and the Now Bar cost about 17 % more:** the wave has 180 pictures a second instead of 23. One to six late wave frames in 4 s, longest 11 to 23 ms.
+- "Slowest answer" got worse, 405, 413, 413 / 500, 547, 547 ms (`quick-edit`), and so did `popup-second`, 192, 187, 154 / 379, 446, 419 ms. Both scenes have next to no frames: the figure is the time to the next once-a-second tick. The drawing ends within the press, 3.6 and 3.5 / 2.2 and 2.6 ms (`callMs`, `m-opt4`).
+- `full` (30E45D42): 110 of 111 and the three sessions; with music 2.80 % of one core, 180.5 pictures a second, 198 MiB. **`nowbar-order-95` found a fault of this work:** a player destroyed while its wave ran kept its frames for one more (5 of 5 fail, before 5 of 5 pass). Corrected in 5b2d6ce, 4 of 4 pass. `last` (03BA3870): 30 of 30 runs of the 15 areas with a card or the bar. The rest of the suite and the measuring were not repeated on it.
+- What was done without need: the colours of every rim and light were made on the graphics card for every element in every frame (39 % of the drawing of the opening quick settings; samples in drawing 1360 to 694); the screen around a panel was read in four waits of 6 ms (23 to 6.4 ms, the same values 40 times of 40); the blur behind a glass rim covered the whole panel (the same to the bit in 18 shapes); a settings file was opened for an empty list; a bar hidden while its cover changed had frames for ever.
+- New checks fail on code broken on purpose: colours not kept, a bar hidden during a change (failed before the correction), a blur too narrow in two ways, a picture one pixel off (186 pixels).
+- `media-art`'s comparison of the card failed 12 times of 29 by one or two pixels, on the colour commit too. Matching the moment more closely did not help. The very same shape drawn at another whole pixel differed in 28 of 200 tries by up to 18 levels, so the wave's edge may differ by that much; 10 of 10 pass since.
+- Colours (ac346dc): all but 15 of 1739 object files identical, the 233 values in those compared one by one. Pictures old against new: only the time, the cursor, what is behind, the wave's and the arriving light's moment. Rust 159 passed, 5 ignored.
+- Not measured: battery, several monitors, high scale, a busy graphics card, real apps with many windows, the compositor's and display's own time.
+
 ## Native 10.0.1 A1A4 development, clean-up after the new rules, 2026-12-30
 
 Code fb80f46, reports in `.qa-data/drift-1230`. Before = 6453C5EF, after = 844CA39D; installed DBA5E8E4 differs from it in one check only. UI 100, a 120 Hz virtual display unless said.
