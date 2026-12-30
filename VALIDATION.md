@@ -1,5 +1,15 @@
 # Validation
 
+## Native 10.0.1 A1A4 release checks, 2026-12-30
+
+Published from 7b5e351 (code 1502261). Reports in `.qa-data/ship-a1a4`.
+- x64 9C1AEB73, the very file measured, checked in full (111 of 111, three sessions) and installed here. ARM64 B3B10D7C1288EAA819B0BF5FD3C739D8CAF5616E3EF061B495A4F520E76EC89B, built here from the same source and not run.
+- Packages: 16 files each, setup and zip agree, not signed, Defender found nothing. The six files downloaded from the release are the same to the byte.
+- GitHub run 52740360162 (7b5e351, built there, not the shipped bytes): Rust on ARM64 159 passed, 5 ignored, and the windowless checks passed. On Windows Server 2025 and 2022 setup, start and removal left nothing behind and kept the settings; the notification registration worked on 2025 and does not apply on 2022.
+- The same run's checks with windows end green whatever they find. Not passed: ARM64 `options`, `features`, `dock-row-motion`, `widgets` (timed out); x64 those and `bar-widgets`, `live-cards`, `island-reference`; Server 2022 `render-quality` too. The same areas as with A1A3 (run 52466759546, and dd77132 in 52557438001 for Server 2022); the lines within them were not compared. All pass on this PC.
+- With music 2.39 % of one core and 180 pictures a second here; A1A3 had 1.64 % and 37.7 when it was released. One run each on different days, so the size of the difference is not established.
+- Not run: the shipped setup itself or an update from A1A3 on a real PC, a real ARM or Windows 10 PC.
+
 ## Native 10.0.1 A1A4 development, the light on an answering assistant's chip, 2026-12-30
 
 Code 1502261, installed 9C1AEB73, before 03BA3870. Reports in `.qa-data/rest-1230`. Judged by the rules the owner relaxed the same day: daily use, and what a person can perceive.
