@@ -1338,13 +1338,12 @@ void ActivityChips::DrawChipSymbol(const D2D1_COLOR_F& light, ID2D1DeviceContext
     else if (progress >= 0) Ring(context, centre, 16.5f, progress, accent);
 }
 
-// The light's left edge along a track that long, at a moment of the clock.
-float LightAt(float track, double milliseconds) {
-    const double phase = std::fmod(milliseconds / 1250.0, 1.0);
+// The light's left edge along a track that long, now.
+static float LoadingLight(float track) {
+    const double phase = std::fmod(FrameClock::Milliseconds() / 1250.0, 1.0);
     const float eased = float(phase < .5 ? 2.0 * phase * phase : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0);
     return -track * .34f + track * 1.34f * eased;
 }
-static float LoadingLight(float track) { return LightAt(track, FrameClock::Milliseconds()); }
 
 static void DrawChipLoading(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, const D2D1_COLOR_F& accent, bool light) {
     // Animated bar loading sweep along the bottom edge while an AI assistant is generating a response.
@@ -1598,14 +1597,23 @@ void ActivityChips::MakeLifts() {
             const int size = int(std::ceil(std::min(box.w, box.h) * scale)) + 2, wide = int(std::ceil(box.w * scale)) + 2, high = int(std::ceil(box.h * scale)) + 2;
             if (!lift->picture.Make(*surface, std::max(size, wide), std::max(size, high))) continue;
             const auto at = D2D1::RectF(left / scale - float(x) / scale, top / scale - float(y) / scale, left / scale - float(x) / scale + box.w, top / scale - float(y) / scale + box.h);
-            lift->picture.Draw([&](ID2D1DeviceContext* context) { DrawDisc(context, at, items[i], scale, 0); });
+            lift->picture.Draw(0, {0, 0, std::max(size, wide), std::max(size, high)}, [&](ID2D1DeviceContext* context) { DrawDisc(context, at, items[i], scale, 0); });
             lift->picture.Window({x, y, x + std::max(size, wide), y + std::max(size, high)});
         } else {
             const float lead = LoadingLead();
             const float track = std::max(1.f, box.w - lead - 16), light = track * .34f;
             const auto accent = live_view::CompactPalette(items[i], pill_look::On(), Rgb(colour::kBlack, .94f)).accent;
             const D2D1_RECT_F bar = D2D1::RectF(left + lead * scale, top + (box.h - 4) * scale, left + (lead + track) * scale, top + (box.h - 1.5f) * scale);
-            if (!lift->light.Make(*surface, bar, light * scale, accent)) continue;
+            const RECT window{LONG(std::floor(bar.left)), LONG(std::floor(bar.top)), LONG(std::ceil(bar.right)), LONG(std::ceil(bar.bottom))};
+            const int width = int(std::ceil(light * scale)) + 1, height = int(window.bottom - window.top);
+            if (!lift->picture.Make(*surface, width, height)) continue;
+            lift->picture.Draw(0, {0, 0, width, height}, [&](ID2D1DeviceContext* context) {
+                const float over = (bar.top - float(window.top)) / scale;
+                Fill(context, D2D1::RectF(0, over, light, over + 2.5f), 1.25f, accent);
+            });
+            Com<ID2D1RoundedRectangleGeometry> ends;
+            Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(bar, 1.25f * scale, 1.25f * scale), ends.Put());
+            lift->picture.Window(window, ends.Get());
         }
     }
     std::erase_if(lifts, [&](const auto& each) { return !used.count(each.first); });
@@ -1617,18 +1625,17 @@ bool ActivityChips::MoveLifts() {
     for (size_t i = 0; i < chips.size() && i < items.size(); ++i) {
         const auto lift = lifts.find(Identity(items[i]));
         if (lift == lifts.end()) continue;
+        if (!lift->second->picture.Made()) return false;
         const Box box = Drawn(i);
         const float left = (box.x - host.x) * scale;
         if (lift->second->disc) {
-            if (!lift->second->picture.Made()) return false;
             const float top = (box.y - host.y) * scale;
-            lift->second->picture.Turn(DiscTurn(), left - std::floor(left) + box.w * scale / 2, top - std::floor(top) + box.h * scale / 2);
-            lift->second->picture.Show();
+            lift->second->picture.Turn(0, DiscTurn(), left - std::floor(left) + box.w * scale / 2, top - std::floor(top) + box.h * scale / 2);
         } else {
-            if (!lift->second->light.Made()) return false;
-            lift->second->light.Move(LoadingLight(std::max(1.f, box.w - LoadingLead() - 16)) * scale);
-            lift->second->light.Show();
+            const float start = left + LoadingLead() * scale;
+            lift->second->picture.Move(0, start - std::floor(start) + LoadingLight(std::max(1.f, box.w - LoadingLead() - 16)) * scale, 0);
         }
+        lift->second->picture.Show(true);
     }
     return true;
 }

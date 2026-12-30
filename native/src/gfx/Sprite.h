@@ -8,8 +8,8 @@ namespace otb {
 class Surface;
 
 // A small picture over a window's content that is drawn once and then only moved. Handing a new picture to the desktop
-// compositor costs several times what a new place costs, so what moves for minutes (the media wave, a running title)
-// goes this way, a step for every frame of the display. See MovingPicture for one over a window at rest.
+// compositor costs several times what a new place costs, so what moves for minutes (the media wave, a running title, the
+// bar under a busy app) goes this way, a step for every frame of the display.
 // Everything is in the window's device pixels.
 class Sprite {
 public:
@@ -28,6 +28,8 @@ public:
     void Window(const RECT& box, ID2D1Geometry* within = nullptr);
     // Where one of the pictures stands inside that box.
     void Move(int picture, float x, float y);
+    // Turned about the point (x, y) of that picture.
+    void Turn(int picture, float degrees, float x, float y);
     void Show(bool visible);
     bool Shown() const { return shown; }
     void Close();

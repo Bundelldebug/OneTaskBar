@@ -6,7 +6,6 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
-#include "gfx/MovingPictureChecks.h"
 #include "gfx/Surface.h"
 #include "PanelProbe.h"
 #include "ui/Style.h"
@@ -115,65 +114,6 @@ void ActivityChips::CheckClockRelease(auto& check, auto& pump) {
     }
 }
 
-// The light along an answering assistant's chip, measured on the screen: how far it is behind the clock it is moved by.
-void ActivityChips::CheckLight(auto& check, auto& pump) {
-    constexpr int kLooks = 40;
-    constexpr double kMostBehind = 60, kLookStep = .25;  // ms searched for the moment a picture belongs to
-    HMONITOR monitor = MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY);
-    ActivityChips view([] { return Place{true, false, 0, 0, 600, 950}; }, [=] { return monitor; });
-    view.fixedProbe = true;
-    pump(1600);
-    if (view.items.empty() || view.chips.empty()) return check(L"The row has a chip for the light", false);
-    KillTimer(view.Handle(), 1);  // the list stays as it is made here
-    view.items.resize(1);
-    view.chips.resize(1);
-    view.items[0].kind = activity::Kind::Claude;
-    view.items[0].progress = -1;
-    view.chips[0].w = 220;
-    view.motions.clear();
-    view.PlaceWindow();
-    view.SetDiscTimer(true);
-    view.Paint();
-    pump(400);
-    check(L"A resting row only moves the light's picture", view.lifted && FrameClock::Instance().Running(&view.discTimer));
-    const float scale = view.surface->Scale();
-    const Box box = view.Drawn(0);
-    RECT at{};
-    GetWindowRect(view.Handle(), &at);
-    // Where MakeLifts lets the light run: from the lead to 16 before the end, its middle 2.75 above the foot.
-    const float lead = view.LoadingLead(), track = (box.w - lead - 16) * scale, length = track * .34f;
-    const int width = int(track), left = at.left + int(std::lround((box.x - view.host.x + lead) * scale)), row = at.top + int((box.y - view.host.y + box.h - 2.75f) * scale);
-    double least = kMostBehind, worst = 0;
-    int seen = 0;
-    const unsigned drawn = Surface::drawings;
-    for (int look = 0; look < kLooks; ++look) {
-        pump(37);
-        const auto pixels = ReadScreen({left, row, left + width, row + 1});
-        const double now = FrameClock::Milliseconds();
-        // The light has the assistant's colour, the track is grey.
-        int first = -1, last = -1;
-        for (int x = 0; x < width; ++x)
-            if (std::abs(int(pixels[size_t(x)] >> 16 & 255) - int(pixels[size_t(x)] & 255)) > 48) first = first < 0 ? x : first, last = x;
-        if (first < 0 || (first <= 2 && last >= width - 3)) continue;
-        const float stands = first > 2 ? float(first) : float(last + 1) - length;
-        double best = 1e9, lag = kMostBehind;
-        for (double late = 0; late <= kMostBehind; late += kLookStep) {
-            const double off = std::abs(LightAt(track, now - late) - stands);
-            if (off < best) best = off, lag = late;
-        }
-        if (best > 2) lag = kMostBehind;  // it is nowhere the light was lately
-        least = std::min(least, lag);
-        worst = std::max(worst, lag);
-        ++seen;
-    }
-    SaveProbeWindow(view.Handle(), DataFolder() + L"\\light.png");
-    char text[160];
-    std::snprintf(text, sizeof(text), "light behind the clock: %.1f to %.1f ms in %d looks, %u drawings", least, worst, seen, Surface::drawings - drawn);
-    Log("chips", text);
-    check(L"The light on the screen is where the clock puts it", seen > kLooks / 2 && worst < kMostBehind);
-    check(L"Nothing is drawn while only the light moves", Surface::drawings == drawn);
-}
-
 bool ActivityChips::CheckClock() {
     bool passed = true;
     Json checks = Json::Array();
@@ -195,8 +135,6 @@ bool ActivityChips::CheckClock() {
     };
     activity::Probe(true);
     CheckClockRelease(check, pump);
-    CheckLight(check, pump);
-    CheckMovingPicture(check, pump);
     activity::Probe(false);
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));

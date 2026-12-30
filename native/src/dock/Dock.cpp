@@ -1282,7 +1282,7 @@ bool Dock::PlaceRunner(size_t index) {
     const bool fresh = !runner->picture.Made();
     if (!runner->picture.Make(apps, width, height)) return false;
     if (fresh || runner->at.right - runner->at.left != at.right - at.left || (upright ? runner->at.left != at.left : runner->at.top != at.top)) {
-        runner->picture.Draw([&](ID2D1DeviceContext* context) {
+        runner->picture.Draw(0, {0, 0, width, height}, [&](ID2D1DeviceContext* context) {
             Com<ID2D1SolidColorBrush> blue;
             context->CreateSolidColorBrush(D2D1::ColorF(colour::kFocusBlue), blue.Put());
             const auto body = D2D1::RectF(insetX, insetY, insetX + at.right - at.left, insetY + at.bottom - at.top);
@@ -1291,8 +1291,8 @@ bool Dock::PlaceRunner(size_t index) {
         runner->picture.Window({0, 0, apps.PixelWidth(), apps.PixelHeight()});
     }
     runner->at = at;
-    runner->picture.Move(upright ? float(left) : at.left * scale, upright ? at.top * scale : float(top));
-    runner->picture.Show();
+    runner->picture.Move(0, upright ? float(left) : at.left * scale, upright ? at.top * scale : float(top));
+    runner->picture.Show(true);
     return true;
 }
 
