@@ -20,6 +20,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 #include "gfx/Surface.h"
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
@@ -41,7 +42,6 @@ namespace {
 
 constexpr float kCompact = 44, kMargin = 12, kRadius = 22, kStatusWidth = 306;
 constexpr double kOmega = 36;
-constexpr UINT_PTR kRestTimer = 7, kAwayTimer = 8;  // the rest that opens the player, and the pause after leaving it
 NowBar* hooked = nullptr;
 
 double Smooth(double t) {
@@ -114,7 +114,7 @@ void NowBar::Unfade() {
     surface->SetBackdropOpacity(1);
 }
 
-void NowBar::ReloadSoon() { SetTimer(surface->Handle(), 6, 350, nullptr); }
+void NowBar::ReloadSoon() { SetTimer(surface->Handle(), kRoomTimer, 350, nullptr); }
 
 void NowBar::Replace() {
     // a drag flag left over without a held press (capture lost) is dropped, so the width follows the title again.
@@ -266,7 +266,7 @@ void NowBar::StopBarMotion() {
         surface->Hide();
         shown = false;
         capsuleTitle.Rest();
-        KillTimer(surface->Handle(), 3);
+        frame_timer::Stop(surface->Handle(), kTitleTimer);
         titleTimer = false;
         player.Stop(surface->Handle());
         FrameClock::Instance().Stop(this);
@@ -306,7 +306,7 @@ void NowBar::RefreshSampleMedia(auto& settings) {
             if (media.cover) keep.cover = media.cover;
             keep.playing = false;
             media = keep;
-            SetTimer(surface->Handle(), 5, 300, nullptr);
+            SetTimer(surface->Handle(), kTrackTimer, 300, nullptr);
         } else {
             heldMedia = MediaSession::State{};
         }
@@ -846,8 +846,8 @@ void NowBar::DrawRoundedCover(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, ID2
     bool wantRing = ringed && shown && !expanded && media.playing;
     if (wantRing != ringTimer) {
         ringTimer = wantRing;
-        if (wantRing) SetTimer(surface->Handle(), 4, 1000, nullptr);
-        else KillTimer(surface->Handle(), 4);
+        if (wantRing) SetTimer(surface->Handle(), kRingTimer, 1000, nullptr);
+        else KillTimer(surface->Handle(), kRingTimer);
     }
     if (player.Cover()) {
         draw::Cover(context, player.Cover(), cover, coverRadius);
@@ -1022,8 +1022,8 @@ void NowBar::DrawCurrentSurface() {
     bool scrolling = shown && !expanded && capsuleTitle.Moving() && !moving && !FrameClock::Instance().Running(&activity);
     if (scrolling != titleTimer) {
         titleTimer = scrolling;
-        if (scrolling) SetTimer(surface->Handle(), 3, 33, nullptr);
-        else KillTimer(surface->Handle(), 3);
+        if (scrolling) frame_timer::Start(surface->Handle(), kTitleTimer);
+        else frame_timer::Stop(surface->Handle(), kTitleTimer);
     }
 }
 
@@ -1336,7 +1336,7 @@ std::optional<bool> NowBar::HandleMediaTimer(UINT& message, WPARAM& wParam) {
             if (player.Tick(surface->Handle(), shown && expanded, media)) Paint();
             return true;
         }
-        if (wParam == 3) {
+        if (wParam == kTitleTimer) {
             if (shown && !moving) Paint();
             return true;
         }
@@ -1346,18 +1346,18 @@ std::optional<bool> NowBar::HandleMediaTimer(UINT& message, WPARAM& wParam) {
         if (wParam == kAwayTimer) {
             return OpenOutputPicker();
         }
-        if (wParam == 6) {  // a late look at the dock's room
-            KillTimer(surface->Handle(), 6);
+        if (wParam == kRoomTimer) {  // a late look at the dock's room
+            KillTimer(surface->Handle(), kRoomTimer);
             Reload();
             return true;
         }
-        if (wParam == 5) {  // the pause between two tracks is over, or the player is back
-            KillTimer(surface->Handle(), 5);
+        if (wParam == kTrackTimer) {  // the pause between two tracks is over, or the player is back
+            KillTimer(surface->Handle(), kTrackTimer);
             Refresh();
             if (shown) Paint();
             return true;
         }
-        if (wParam == 4) {  // the round's progress ring
+        if (wParam == kRingTimer) {  // the round's progress ring
             if (shown && !moving && !expanded) Paint();
             return true;
         }
@@ -1384,7 +1384,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (widgetMediaChanged) widgetMediaChanged();
         if (shown) Paint();
         return true;
-    case WM_APP + 99:  // the outside press
+    case kOutsideMessage:  // the outside press
         SetExpanded(false);
         return true;
     case AudioWatcher::kVolumeMessage:
@@ -1409,7 +1409,7 @@ LRESULT CALLBACK NowBar::OutsideHook(int code, WPARAM w, LPARAM l) {
         float x = (data->pt.x - info.rcMonitor.left) / s, y = (data->pt.y - info.rcMonitor.top) / s;
         const Box& c = bar->current;
         bool inside = x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h;
-        if (!inside) PostMessageW(bar->surface->Handle(), WM_APP + 99, 0, 0);
+        if (!inside) PostMessageW(bar->surface->Handle(), kOutsideMessage, 0, 0);
     }
     return CallNextHookEx(nullptr, code, w, l);
 }

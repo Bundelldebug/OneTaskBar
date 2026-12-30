@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "dock/TopBar.h"
 #include "core/RustFeatures.h"
+#include "gfx/FrameTimer.h"
 #include "ui/Draw.h"
 #include "ui/LiveActivityView.h"
 
@@ -35,9 +36,9 @@ void LiveActivityDrop::Show(const activity::Item& value, float center, LiveActiv
     CompanionResumed();
 }
 void LiveActivityDrop::CompanionResumed() {
-    SetTimer(Handle(), 13, 500, nullptr);
-    if (live_view::LoadingBar(item)) SetTimer(Handle(), 14, 33, nullptr);
-    else KillTimer(Handle(), 14);
+    SetTimer(Handle(), kLook, 500, nullptr);
+    if (live_view::LoadingBar(item)) frame_timer::Start(Handle(), kBar);
+    else frame_timer::Stop(Handle(), kBar);
 }
 D2D1_SIZE_F LiveActivityDrop::Preferred() {
     if (live_view::BudsHasImage(item)) return D2D1::SizeF(380, 212);
@@ -98,17 +99,17 @@ void LiveActivityDrop::Refresh() {
     Close();
 }
 bool LiveActivityDrop::Extra(UINT message, WPARAM w, LPARAM, LRESULT&) {
-    if (message == WM_TIMER && w == 14) {
-        if (!Visible()) KillTimer(Handle(), 14);
+    if (message == WM_TIMER && w == kBar) {
+        if (!Visible()) frame_timer::Stop(Handle(), kBar);
         else if (otb_display_on()) Render();
         return true;
     }
-    if (message != activity::kChangedMessage && !(message == WM_TIMER && w == 13)) return false;
+    if (message != activity::kChangedMessage && !(message == WM_TIMER && w == kLook)) return false;
     if (Visible()) Refresh();
     return true;
 }
 void LiveActivityDrop::Leaving() {
-    KillTimer(Handle(), 13);
-    KillTimer(Handle(), 14);
+    KillTimer(Handle(), kLook);
+    frame_timer::Stop(Handle(), kBar);
 }
 }  // namespace otb

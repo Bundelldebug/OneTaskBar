@@ -15,6 +15,7 @@
 #include "dock/DockDisplays.h"
 
 #include <shellapi.h>
+#include <shlobj.h>
 #include <commctrl.h>
 #include <windowsx.h>
 
@@ -38,6 +39,7 @@
 #include "ui/Tip.h"
 #include "core/ThreadLocal.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
 #include "system/AudioWatcher.h"
@@ -81,12 +83,18 @@ namespace {
 // - status = StatusSize (282 on a wide screen, narrower with a shorter clock) + 24 per extra item, 12 from the right
 //   edge, columns 7 | tray 32 | quick * | battery 58 | extra 24 each | clock 94 (82 time only, 76 date only) | 7;
 // - 12 above the screen edge, capsule corners (CornerRadius 22).
-constexpr float kHeight = 44, kItem = kAppPitch, kIcon = 30, kSearchX = 10, kSearchWidth = 42, kGroupGap = kAppGroupGap;
+constexpr float kHeight = style::kDockThickness, kItem = kAppPitch, kIcon = 30, kSearchX = 10, kSearchWidth = 42, kGroupGap = kAppGroupGap;
 constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12, kBottom = 12;
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32;
 constexpr float kHoverScale = 1.08f;
 constexpr UINT_PTR kFullscreenCheck = 0x6192, kCoverPending = 0x6193;
 constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3, kBoltTimer = 6;
+// The apps' window: signals looked at again, and what happens a moment after the last event.
+constexpr UINT_PTR kSignalTimer = 41, kSettleTimer = 7, kIconTimer = 47, kAttentionTimer = 0x6194;
+constexpr UINT kSignalMs = 700, kAttentionMs = 50;
+constexpr UINT kDisplayMessage = WM_APP + 150, kIconMessage = WM_APP + 240;
+// What a shell hook says beside HSHELL_*: the same codes with HSHELL_HIGHBIT.
+constexpr WPARAM kShellFlash = HSHELL_REDRAW | HSHELL_HIGHBIT, kShellRudeActivated = HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT;
 constexpr UINT kInkMessage = WM_APP + 43, kInputMessage = WM_APP + 241;
 // The status pill's left columns (the right ones follow its width, Dock::Layout).
 constexpr float kTrayX = kStatusInset, kQuickX = kTrayX + kTrayWidth;
@@ -103,6 +111,13 @@ const char* ShortcutGlyph(const std::wstring& key) {
     if (key == L"cast") return "cast";
     if (key == L"desktop") return "show-desktop";
     return nullptr;
+}
+
+void OpenTouchKeyboard() {
+    PWSTR common = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFilesCommon, 0, nullptr, &common)))
+        ShellExecuteW(nullptr, L"open", (std::wstring(common) + L"\\microsoft shared\\ink\\TabTip.exe").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    CoTaskMemFree(common);
 }
 
 void SendWinKey(WORD key) {
@@ -249,7 +264,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
     shellHook = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(apps.Handle());
     // Poll app badges/progress cheaply; repaint only when a signal changes or attention pulses.
-    SetTimer(apps.Handle(), 41, 700, nullptr);
+    SetTimer(apps.Handle(), kSignalTimer, kSignalMs, nullptr);
     audio.reset(new AudioWatcher(status.Handle()));
     otb_battery_watch(status.Handle());
     audio->Read(volume, muted);
@@ -259,7 +274,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
         winupdate::Start(status.Handle(), kUpdateMessage);
     }
     if (!master && displayApps) {
-        shellIconWatch = Icons::WatchShellChanges(apps.Handle(), WM_APP + 240);
+        shellIconWatch = Icons::WatchShellChanges(apps.Handle(), kIconMessage);
     }
     ReadSettings();
     Refresh();
@@ -950,16 +965,23 @@ bool Dock::AppSignalsChanged() const {
     return false;
 }
 
-static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float fade, bool moving) {
+// The bar under a busy app runs to the other end and back.
+static float RunnerPhase() {
+    constexpr double kRound = 1200, kTurn = 6.283185307179586;
+    return float(.5 - .5 * std::cos(std::fmod(FrameClock::Milliseconds(), kRound) / kRound * kTurn));
+}
+
+constexpr float kAttentionReach = .78f, kAttentionSwell = .12f;  // of the icon's width
+static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float fade) {
     float phase = float(GetTickCount64() % 1800) / 1800.f;
-    float pulse = moving ? .5f + .5f * std::sin(phase * 6.2831853f) : .8f;
+    float pulse = .5f + .5f * std::sin(phase * 6.2831853f);
     D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(0xFF3B30, (.55f + .35f * pulse) * fade)}, {.6f, D2D1::ColorF(0xFF3B30, (.25f + .2f * pulse) * fade)},
                                   {1.f, D2D1::ColorF(0xFF3B30, 0)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> glow;
     context->CreateGradientStopCollection(stops, 3, collection.Put());
     D2D1_POINT_2F middlePoint = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
-    float reach = (box.right - box.left) * (.78f + .12f * pulse);
+    float reach = (box.right - box.left) * (kAttentionReach + kAttentionSwell * pulse);
     if (collection)
         context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(middlePoint, D2D1::Point2F(0, 0), reach, reach), collection.Get(), glow.Put());
     if (glow) context->FillEllipse(D2D1::Ellipse(middlePoint, reach, reach), glow.Get());
@@ -972,7 +994,7 @@ void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brus
     if (PlaceOf(item.pin) == Place::Group) return DrawGroupIcon(context, item, box, fade);
     // a window of it asks for attention — a red glow behind it, slowly rising and falling.
     bool attention = std::any_of(item.windows.begin(), item.windows.end(), [this](HWND window) { return flashing.count(window) > 0; });
-    if (attention) DrawAttention(context, box, fade, attentionPulse);
+    if (attention) DrawAttention(context, box, fade);
     const int iconPixels = int(kIcon * kHoverScale * scale + .5f);
     const bool isWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
     std::wstring primarySource = DockIconSource(item.pin);
@@ -1067,7 +1089,7 @@ void Dock::DrawAppIndicator(const ULONGLONG& now, bool& animateLoading, ID2D1Dev
         float half = 1.55f * cell, lo = centre - 10 * cell, hi = centre + 10 * cell;
         brush->SetColor(Ink(.16f * fade));
         context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(lo, cy-half, hi, cy+half)), half, half), brush.Get());
-        const float phase = moving ? .5f - .5f * std::cos(float(now % 1200) * .005235988f) : .5f;
+        const float phase = moving ? RunnerPhase() : .5f;
         // The running part is a picture of its own (SyncRunners) unless the cell is being pressed or dragged.
         if (moving && cell == 1 && fade == 1) {
             brush->SetColor(Ink());
@@ -1144,6 +1166,8 @@ void Dock::DrawMuteMark(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush
 void Dock::DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scale, ID2D1DeviceContext*& context,
     const bool& dex, auto& brush, const float& iconSize) {
     for (size_t i = 0; i < items.size(); ++i) {
+        // Drawn alone, a cell still has its neighbours' edges in its picture.
+        if (partItem >= 0 && std::abs(int(i) - partItem) > 1) continue;
         const auto& item = items[i];
         // While an app is dragged the others slide to their new places and its own is dimmed to 28 %.
         float x = ItemX(i) + SlideOf(item.pin.key);
@@ -1234,19 +1258,19 @@ bool Dock::Runs(size_t index) const {
 }
 
 // The running part's place in the window (DIPs), as DrawAppIndicator draws it in a cell at rest.
-D2D1_RECT_F Dock::RunnerAt(size_t index, ULONGLONG now) const {
+D2D1_RECT_F Dock::RunnerAt(size_t index) const {
     const bool dex = style::DexLowerBar();
     const float centre = ItemX(index) + SlideOf(items[index].pin.key) + pitch / 2, cy = (dex ? 21.f : 22.f) + (dex ? 16.f : 17.f), half = 1.55f;
-    const float phase = .5f - .5f * std::cos(float(now % 1200) * .005235988f), startX = centre - 10 + 12 * phase;
+    const float phase = RunnerPhase(), startX = centre - 10 + 12 * phase;
     auto box = AppRect(D2D1::RectF(startX, cy - half, startX + 8, cy + half));
     if (dex) box.top -= 1, box.bottom -= 1;
     return box;
 }
 
-bool Dock::PlaceRunner(size_t index, ULONGLONG now) {
+bool Dock::PlaceRunner(size_t index) {
     auto& runner = runners[items[index].pin.key];
     if (!runner) runner = std::make_unique<Runner>();
-    const auto at = RunnerAt(index, now);
+    const auto at = RunnerAt(index);
     const float scale = apps.Scale();
     const LONG left = LONG(std::floor(at.left * scale)), top = LONG(std::floor(at.top * scale));
     const bool upright = at.bottom - at.top > at.right - at.left;
@@ -1271,19 +1295,19 @@ bool Dock::PlaceRunner(size_t index, ULONGLONG now) {
 }
 
 // After a drawing of the dock: a runner for each busy app at rest, none for the others.
-void Dock::SyncRunners(ULONGLONG now) {
+void Dock::SyncRunners() {
     std::set<std::wstring> busy;
     if (style::Animations() && dragKey.empty() && paintedAppSignals.size() == items.size())
         for (size_t i = 0; i < items.size(); ++i) {
             const DockPress* motion = PressOf(int(i));
             if (!Runs(i) || (motion && (motion->cell.scale.value != 1 || motion->cell.opacity.value != 1))) continue;
-            if (PlaceRunner(i, now)) busy.insert(items[i].pin.key);
+            if (PlaceRunner(i)) busy.insert(items[i].pin.key);
         }
     std::erase_if(runners, [&](const auto& each) { return !busy.count(each.first); });
 }
 
-// The bar under an app that is starting or answering runs for minutes when an AI answers: only its picture is moved, 38
-// times a second. False when more than that has changed.
+// The bar under an app that is starting or answering runs for minutes when an AI answers: only its picture is moved,
+// once a frame. False when more than that has changed.
 bool Dock::DrawLoadingParts() {
     const auto now = GetTickCount64();
     if (!displayApps || !dragKey.empty() || paintedAppSignals.size() != items.size()) return false;
@@ -1294,7 +1318,7 @@ bool Dock::DrawLoadingParts() {
         if (!Runs(i)) continue;
         any = true;
         const auto runner = runners.find(items[i].pin.key);
-        if (!style::Animations() || runner == runners.end() || !PlaceRunner(i, now)) return false;
+        if (!style::Animations() || runner == runners.end() || !PlaceRunner(i)) return false;
     }
     return any;
 }
@@ -1314,11 +1338,10 @@ void Dock::DrawApps() {
     apps.Draw([&](ID2D1DeviceContext* context) {
         DrawDexOverflow(now, animateLoading, scale, context);
     });
-    SyncRunners(now);
+    SyncRunners();
     animateLoading &= apps.Visible() && !concealedFull && !concealedTray && presence > 0.f;
     if (animateLoading != loadingTimer) {
         loadingTimer = animateLoading;
-        // On the frames of the media wave: two pictures at once cost the desktop compositor one round.
         if (loadingTimer) FrameClock::Instance().RunPassive(&loadingTimer, [this](double) { return RefreshVisibleApps(); });
         else FrameClock::Instance().Stop(&loadingTimer);
     }
@@ -1661,13 +1684,13 @@ PillOptions Dock::PowerOptions(int battery, bool connected) {
         }
         // The bolt fades out over ChargeTransitionMs after the charger is pulled (it appears at once when plugged in).
         int now = connected ? 1 : 0;
-        if (lastConnected == 1 && now == 0) unplugAt = GetTickCount64();
+        if (lastConnected == 1 && now == 0) unplugAt = FrameClock::Milliseconds();
         lastConnected = now;
         if (!connected && unplugAt) {
-            double t = double(GetTickCount64() - unplugAt) / custom::power.transitionMs;
+            double t = (FrameClock::Milliseconds() - unplugAt) / custom::power.transitionMs;
             if (t < 1 && style::Animations()) {
                 options.bolt = float(1 - (1 - std::cos(t * 3.14159265)) / 2);
-                SetTimer(status.Handle(), kBoltTimer, 16, nullptr);
+                frame_timer::Start(status.Handle(), kBoltTimer);
             } else {
                 unplugAt = 0;
                 options.bolt = 0;
@@ -1850,7 +1873,7 @@ void Dock::RunShortcut(const std::wstring& key) {
     else if (key == L"cast") SendWinKey('K');
     else if (key == L"capture") ShellExecuteW(nullptr, L"open", L"ms-screenclip:", nullptr, nullptr, SW_SHOWNORMAL);
     else if (key == L"manager" || IsMeter(key)) ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
-    else if (key == L"touch-keyboard") ShellExecuteW(nullptr, L"open", L"C:\\Program Files\\Common Files\\microsoft shared\\ink\\TabTip.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    else if (key == L"touch-keyboard") OpenTouchKeyboard();
     else if (shortcut) shortcut(key);
 }
 
@@ -2294,21 +2317,14 @@ bool Dock::ReleaseAppPress(LPARAM& lParam, LRESULT& result) {
 bool Dock::UpdateWindowAttention(WPARAM& wParam, LPARAM& lParam) {
     // a window asking for attention glows red on its app until it is brought forward.
     HWND about = reinterpret_cast<HWND>(lParam);
-    if (wParam == 0x8006) {
+    if (wParam == kShellFlash) {
         custom::NoteAttention(about);  // Claude's flash ends its answer in the Now Bar
         Icons::InvalidateWindow(about);
-        if (about != GetForegroundWindow()) {
-            // An app that goes on asking does not start it again.
-            if (flashing.insert(about).second) {
-                attentionAt = GetTickCount64();
-                attentionPulse = true;
-                SetTimer(apps.Handle(), 41, 50, nullptr);
-            }
-        }
+        if (about != GetForegroundWindow()) NoteFlash(about);
     } else if (wParam == HSHELL_REDRAW) {
         Icons::InvalidateWindow(about);
-    } else if (wParam == HSHELL_WINDOWACTIVATED || wParam == 0x8004 || wParam == HSHELL_WINDOWDESTROYED) {
-        if (flashing.erase(about) && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
+    } else if (wParam == HSHELL_WINDOWACTIVATED || wParam == kShellRudeActivated || wParam == HSHELL_WINDOWDESTROYED) {
+        if (flashing.erase(about)) DrawApps();
         programs.erase(about);
         if (wParam == HSHELL_WINDOWDESTROYED) Icons::InvalidateWindow(about);
     }
@@ -2322,11 +2338,6 @@ bool Dock::RefreshFlashingApps() {
     HWND front = GetForegroundWindow();
     for (auto it = flashing.begin(); it != flashing.end();) it = !IsWindow(*it) || *it == front ? flashing.erase(it) : std::next(it);
     ULONGLONG now = GetTickCount64();
-    const bool pulsed = attentionPulse;
-    if (pulsed && (flashing.empty() || now - attentionAt > 10000 || !otb_display_on())) {
-        attentionPulse = false;
-        SetTimer(apps.Handle(), 41, 700, nullptr);
-    }
     bool staleIcons = false;
     if (!master && now - iconStalePollAt >= 4000) {
         iconStalePollAt = now;
@@ -2335,9 +2346,36 @@ bool Dock::RefreshFlashingApps() {
     }
     if (!master) otb_mute_tick();
     if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f &&
-        (pulsed || (hadAttention && flashing.empty()) || !launching.empty() || staleIcons || AppSignalsChanged()))
+        ((hadAttention && flashing.empty()) || !launching.empty() || staleIcons || AppSignalsChanged()))
         DrawApps();
     return true;
+}
+
+void Dock::NoteFlash(HWND window) {
+    if (flashing.insert(window).second) SetTimer(apps.Handle(), kAttentionTimer, kAttentionMs, nullptr);
+}
+
+// The glow of the windows that ask, one step on. Nobody sees it while every display is off or the dock is away.
+void Dock::PulseAttention() {
+    if (flashing.empty()) {
+        KillTimer(apps.Handle(), kAttentionTimer);
+        return;
+    }
+    if (!otb_display_on() || !apps.Visible() || concealedFull || concealedTray || presence <= 0.f) return;
+    if (paintedAppSignals.size() != items.size()) return DrawApps();
+    const auto now = GetTickCount64();
+    float scale = apps.Scale();
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& windows = items[i].windows;
+        if (std::none_of(windows.begin(), windows.end(), [this](HWND window) { return flashing.count(window) > 0; })) continue;
+        const float centre = ItemX(i) + SlideOf(items[i].pin.key) + pitch / 2;
+        const float reach = kIcon * kHoverScale * (kAttentionReach + kAttentionSwell) + 1;
+        bool loading = false;
+        partItem = int(i);
+        apps.DrawPart(AppRect(D2D1::RectF(centre - reach, 0, centre + reach, kHeight)), [&](ID2D1DeviceContext* context) { DrawDexOverflow(now, loading, scale, context); });
+        partItem = -1;
+        if (attentionDrawn) attentionDrawn();
+    }
 }
 
 bool Dock::RefreshVisibleApps() {
@@ -2383,10 +2421,10 @@ std::optional<bool> Dock::HandleAppShortcuts(UINT& message, LPARAM& lParam) {
         if (autoHide && hideCovered && moved && (moved->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE)) WatchCover();
         return std::nullopt;
     }
-    case WM_APP + 150: {
+    case kDisplayMessage: {
         MSG pending;
-        while (PeekMessageW(&pending, apps.Handle(), WM_APP + 150, WM_APP + 150, PM_REMOVE)) {}
-        SetTimer(apps.Handle(), 7, 120, nullptr);
+        while (PeekMessageW(&pending, apps.Handle(), kDisplayMessage, kDisplayMessage, PM_REMOVE)) {}
+        SetTimer(apps.Handle(), kSettleTimer, 120, nullptr);
         return true;
     }
     case WM_HOTKEY:
@@ -2401,8 +2439,8 @@ std::optional<bool> Dock::HandleAppShortcuts(UINT& message, LPARAM& lParam) {
 
 // Timers that run once: something happens a moment after the last event.
 bool Dock::HandleAppDelays(WPARAM wParam) {
-    if (wParam == 7) {
-        KillTimer(apps.Handle(), 7);
+    if (wParam == kSettleTimer) {
+        KillTimer(apps.Handle(), kSettleTimer);
         Refresh();
         return true;
     }
@@ -2421,12 +2459,12 @@ bool Dock::HandleAppDelays(WPARAM wParam) {
         ShowTip();
         return true;
     }
-    if (wParam == 0x6175) {  // kPlaceTimer (DockDrag.cpp): waiting for a dropped app's window.
+    if (wParam == kPlaceTimer) {  // waiting for a dropped app's window.
         PlaceWindow(pendingDrop.key);
         return true;
     }
-    if (wParam == 47) {  // Debounced SHChangeNotify icon/association refresh.
-        KillTimer(apps.Handle(), 47);
+    if (wParam == kIconTimer) {  // Debounced SHChangeNotify icon/association refresh.
+        KillTimer(apps.Handle(), kIconTimer);
         if (Icons::MarkAppIconsStale() || Icons::RefreshStale()) {
             Refresh();
             if (iconsChanged) iconsChanged();
@@ -2447,7 +2485,11 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
             LookForCover(DockDisplays::ExternalWindow(GetForegroundWindow()));
             return true;
         }
-        if (wParam == 41) {
+        if (wParam == kAttentionTimer) {
+            PulseAttention();
+            return true;
+        }
+        if (wParam == kSignalTimer) {
             // Reuse the existing badge tick for games that resize without an appbar event.
             if (hideBorderless && !concealedFull && displayApps)
                 RecheckFullscreen(DockDisplays::ExternalWindow(GetForegroundWindow()));
@@ -2461,9 +2503,9 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
 
 std::optional<bool> Dock::HandleAppHover(UINT& message, WPARAM& wParam, LPARAM& lParam) {
     switch (message) {
-    case WM_APP + 240: {
+    case kIconMessage: {
         // Coalesce bursts of shell icon/shortcut notifications during app installs or Electron updates.
-        SetTimer(apps.Handle(), 47, 1200, nullptr);
+        SetTimer(apps.Handle(), kIconTimer, 1200, nullptr);
         return true;
     }
     case kRefreshMessage: {
@@ -2883,7 +2925,7 @@ std::optional<bool> Dock::HandleStatusTimers(UINT& message, WPARAM& wParam) {
         } else if (wParam == kInkTimer) {
             SampleInk();
         } else if (wParam == kBoltTimer) {
-            if (!unplugAt) KillTimer(status.Handle(), kBoltTimer);
+            if (!unplugAt) frame_timer::Stop(status.Handle(), kBoltTimer);
             DrawStatus();
         }
         return true;

@@ -12,6 +12,7 @@
 #include "core/Log.h"
 #include "custom/LiveSources.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 #include "gfx/Surface.h"
 #include "ui/Draw.h"
 #include "ui/PillLook.h"
@@ -42,12 +43,11 @@ double Smooth(double t) {
 }
 
 // wider chips for two lines (the name on top, the time or detail below, thinner), as the Galaxy Now Bar.
-constexpr UINT_PTR kCopyFold = 62;
 constexpr float kHigh = 44, kWide = 150, kRound = 44, kSpace = 8, kMargin = 12;
 constexpr float kMediaFull = 132, kMediaSmall = 84;
 constexpr float kCardWidth = 304, kCardHeight = 68;
 constexpr float kRoom = 34;  // the window's spare room on both sides, for a pulled chip
-constexpr UINT_PTR kClock = 1, kPeekTimer = 2, kHold = 8;
+constexpr UINT_PTR kClock = 1, kPeekTimer = 2, kKeyState = 3, kCardFrames = 7, kHold = 8, kCopyFold = 62;
 constexpr UINT kOutside = WM_APP + 99, kPeekDone = WM_APP + 98, kHideNow = WM_APP + 97, kMediaMoved = WM_APP + 96;
 // Spots: chips are 100 + index; the card's keys are below.
 ActivityChips* hooked = nullptr;
@@ -149,7 +149,7 @@ void Spring(float& value, float& speed, float target, double seconds, bool fluid
 
 // Prism Override (another device playing): a round record with no words, the app's picture on its label turning like a
 // spinning CD, with faint grooves and no hole in the cover. One turn every 3.2 s.
-float DiscTurn() { return float(GetTickCount64() % 3200) / 3200.f * 360.f; }
+float DiscTurn() { return float(std::fmod(FrameClock::Milliseconds(), 3200) / 3200 * 360); }
 void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activity::Item& item, float scale, float turn = DiscTurn()) {
     const float size = std::min(box.right - box.left, box.bottom - box.top);
     const D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
@@ -491,7 +491,6 @@ void ActivityChips::SetDiscTimer(bool active) {
         FrameClock::Instance().Stop(&discTimer);
         return;
     }
-    // In the same pictures as the media wave: two decorations on clocks of their own hand twice as many to the compositor.
     FrameClock::Instance().RunPassive(&discTimer, [this](double) {
         // Behind a full-screen app nothing moves; the next showing starts it again.
         if (!shown) return discTimer = false;
@@ -505,7 +504,7 @@ void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
     for (size_t i = 0; i < chips.size(); ++i) running = running || items[i].running;
     if (running) SetTimer(surface->Handle(), kClock, open >= 0 && openKind == activity::Kind::Stopwatch ? 100 : 500, nullptr);
     else KillTimer(surface->Handle(), kClock);
-    // Animate at 30fps while a spinning Prism disc or an AI response loading bar is visible.
+    // Something moves for as long as a spinning Prism disc or an AI response loading bar is visible.
     auto needsLiveBar = [](const activity::Item& item) {
         using K = activity::Kind;
         return item.kind == K::PrismOverride || live_view::LoadingBar(item);
@@ -559,7 +558,7 @@ void ActivityChips::RetireRow() {
     folding = false;
     KillTimer(surface->Handle(), kClock);
     SetDiscTimer(false);
-    KillTimer(surface->Handle(), 7);
+    frame_timer::Stop(surface->Handle(), kCardFrames);
     cardScrolling = false;
     FrameClock::Instance().Stop(&growTime);
     FrameClock::Instance().Stop(&revealFrames);
@@ -1339,7 +1338,7 @@ void ActivityChips::DrawChipSymbol(const D2D1_COLOR_F& light, ID2D1DeviceContext
 
 // The light's left edge along a track that long, now.
 static float LoadingLight(float track) {
-    const double phase = std::fmod(double(GetTickCount64()) / 1250.0, 1.0);
+    const double phase = std::fmod(FrameClock::Milliseconds() / 1250.0, 1.0);
     const float eased = float(phase < .5 ? 2.0 * phase * phase : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0);
     return -track * .34f + track * 1.34f * eased;
 }
@@ -1414,8 +1413,8 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
 void ActivityChips::UpdateCardScrolling(bool& scrolling) {
     if (scrolling != cardScrolling) {
         cardScrolling = scrolling;
-        if (scrolling) SetTimer(surface->Handle(), 7, 33, nullptr);
-        else KillTimer(surface->Handle(), 7);
+        if (scrolling) frame_timer::Start(surface->Handle(), kCardFrames);
+        else frame_timer::Stop(surface->Handle(), kCardFrames);
     }
 }
 
@@ -2180,7 +2179,7 @@ void ActivityChips::DispatchLiveAction(int& id) {
                     : id == kLeave ? custom::LiveAction::DiscordLeave : id == kMic ? custom::LiveAction::Microphone
                                                                        : custom::LiveAction::Camera);
     if (id == kLeave) Fold();
-    else SetTimer(surface->Handle(), 3, 400, nullptr);  // the key's state is read again shortly
+    else SetTimer(surface->Handle(), kKeyState, 400, nullptr);  // the key's state is read again shortly
 }
 
 void ActivityChips::ActivateOpenItem(int& id) {
@@ -2333,9 +2332,9 @@ std::optional<bool> ActivityChips::HandleChipTimer(UINT& message, WPARAM& wParam
         if (wParam == kClock) Tick();
         // The expansion spring already paints every frame. Once settled the
         // open loading bar still needs frames between 500 ms activity ticks.
-        if (shown && wParam == 7 && otb_display_on() && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime)) Paint();
-        if (wParam == 3) {
-            KillTimer(surface->Handle(), 3);
+        if (shown && wParam == kCardFrames && otb_display_on() && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime)) Paint();
+        if (wParam == kKeyState) {
+            KillTimer(surface->Handle(), kKeyState);
             if (shown) Paint();
         }
         if (wParam == kPeekTimer) {

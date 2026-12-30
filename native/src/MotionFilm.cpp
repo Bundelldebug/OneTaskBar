@@ -180,33 +180,42 @@ private:
         mode.dmSize = sizeof(mode);
         const double refresh = EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1
                                    ? 1000.0 / mode.dmDisplayFrequency : 1000.0 / 60;
-        double moving = 0, late = 0, lost = 0, longest = 0, work = 0, most = 0;
+        // A transition and the motion without an end (a playing wave) are counted apart: the call that opens a panel
+        // while a wave runs would otherwise count as a late frame of the opening.
+        struct Count {
+            double moving = 0, late = 0, lost = 0, longest = 0;
+        } own, endless;
+        double work = 0, most = 0;
         for (const auto& sample : samples) {
             work += sample.work;
             most = std::max(most, sample.work);
-            if (sample.bounded) continue;
-            ++moving;
-            longest = std::max(longest, sample.interval);
+            auto& count = sample.endless ? endless : own;
+            ++count.moving;
+            count.longest = std::max(count.longest, sample.interval);
             if (sample.interval <= refresh * 1.5) continue;
-            ++late;
-            lost += sample.interval - refresh;
+            ++count.late;
+            count.lost += sample.interval - refresh;
         }
         row.Set("refreshMs", Json::Of(refresh));
+        row.Set("endlessMoving", Json::Of(endless.moving));
+        row.Set("endlessLate", Json::Of(endless.late));
+        row.Set("endlessLostMs", Json::Of(endless.lost));
+        row.Set("endlessLongestMs", Json::Of(endless.longest));
         // Written out for the worst scenes: when each late frame came and what it cost.
         Json slow = Json::Array();
         double at = 0;
         for (const auto& sample : samples) {
             at += sample.interval;
-            if (sample.bounded || sample.interval <= refresh * 1.5) continue;
+            if (sample.interval <= refresh * 1.5) continue;
             Json one = Json::Array();
-            for (double value : {at, sample.interval, sample.work}) one.Push(Json::Of(std::round(value * 10) / 10));
+            for (double value : {at, sample.interval, sample.work, sample.endless ? 1. : 0.}) one.Push(Json::Of(std::round(value * 10) / 10));
             slow.Push(std::move(one));
         }
         row.Set("slow", std::move(slow));
-        row.Set("moving", Json::Of(moving));
-        row.Set("late", Json::Of(late));
-        row.Set("lostMs", Json::Of(lost));
-        row.Set("longestMs", Json::Of(longest));
+        row.Set("moving", Json::Of(own.moving));
+        row.Set("late", Json::Of(own.late));
+        row.Set("lostMs", Json::Of(own.lost));
+        row.Set("longestMs", Json::Of(own.longest));
         row.Set("workMeanMs", Json::Of(samples.empty() ? 0 : work / double(samples.size())));
         row.Set("workMaxMs", Json::Of(most));
     }

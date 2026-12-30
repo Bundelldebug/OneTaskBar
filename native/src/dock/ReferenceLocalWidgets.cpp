@@ -4,6 +4,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/DataStore.h"
+#include "system/Cities.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
@@ -160,10 +161,7 @@ bool stamp(const wstring& keyName,const wstring& raw,int& d,int& minute,bool& al
     auto dt=date(d);int hour=num(9,2),mm=num(11,2),ss=num(13,2);if(hour<0||hour>=24||mm<0||mm>=60||ss<0||ss>=60)return false;
     dt.wHour=WORD(hour);dt.wMinute=WORD(mm);dt.wSecond=WORD(ss);bool utc=raw.size()==16;
     auto at=keyName.find(L"TZID=");if(at!=wstring::npos){auto id=keyName.substr(at+5);id=id.substr(0,id.find(L';'));if(id.size()>1&&id.front()==L'"'&&id.back()==L'"')id=id.substr(1,id.size()-2);
-        static const std::map<wstring,wstring> aliases={{L"Asia/Seoul",L"Korea Standard Time"},{L"Asia/Tokyo",L"Tokyo Standard Time"},{L"Asia/Shanghai",L"China Standard Time"},
-            {L"America/Los_Angeles",L"Pacific Standard Time"},{L"America/New_York",L"Eastern Standard Time"},{L"America/Chicago",L"Central Standard Time"},
-            {L"Europe/London",L"GMT Standard Time"},{L"Europe/Paris",L"Romance Standard Time"},{L"Etc/UTC",L"UTC"}};
-        if(auto it=aliases.find(id);it!=aliases.end())id=it->second;DYNAMIC_TIME_ZONE_INFORMATION zone{};bool ok=false;
+        if(auto known=cities::FromDatabase(id);!known.empty())id=known;DYNAMIC_TIME_ZONE_INFORMATION zone{};bool ok=false;
         for(DWORD i=0;EnumDynamicTimeZoneInformation(i,&zone)==ERROR_SUCCESS;++i){if(id!=zone.TimeZoneKeyName)continue;SYSTEMTIME converted{};
             if(!TzSpecificLocalTimeToSystemTimeEx(&zone,&dt,&converted))return false;dt=converted;ok=true;break;}
         if(!ok)return false;utc=true;

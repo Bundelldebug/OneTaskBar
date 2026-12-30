@@ -12,6 +12,7 @@
 #include "core/Log.h"
 #include "core/RustFeatures.h"
 #include "gfx/FrameClock.h"
+#include "settings/PrefSpecs.h"
 #include "shell/DataStore.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
@@ -22,15 +23,18 @@ namespace otb {
 
 namespace {
 
+// The press that opened an app's menu is let go within these times (ms): that release does not close it.
+constexpr ULONGLONG kMenuSettles = 80, kMenuSettlesRight = 220;
 constexpr UINT kSessionMessage = WM_APP + 71, kOutsideMessage = WM_APP + 72, kResumeRefreshMessage = WM_APP + 73;
 constexpr UINT_PTR kRefreshTimer = 1, kHideTimer = 2, kClickTimer = 3;
+constexpr UINT kRefreshMs = 250;
 constexpr float kRadius = 28;
 TrayPanel* hooked = nullptr;
 HWND hookedWindow = nullptr;
 
 bool HideOverflowOnContext() {
     Json settings;
-    return data::Load(L"settings.json", settings) && settings["TrayContextHideOverflow"].Bool(false);
+    return data::Load(L"settings.json", settings) && prefs::kTrayMenuAlone.Read(settings);
 }
 
 // TrayPanelSizing.
@@ -131,7 +135,7 @@ void TrayPanel::AnimateTray(bool resizing) {
     Animate(1, false);
     surface.Show();
     if (session)
-        SetTimer(surface.Handle(), kRefreshTimer, 250, nullptr);
+        SetTimer(surface.Handle(), kRefreshTimer, kRefreshMs, nullptr);
     hooked = this;
     hookedWindow = surface.Handle();
     if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, OutsideHook, GetModuleHandleW(nullptr), 0);
@@ -428,7 +432,7 @@ std::optional<bool> TrayPanel::HandleTrayUpdate(UINT& message, WPARAM& wParam, L
             contextMenuOpen = false;
             contextMenuAt = 0;
             if (session && surface.Visible() && !leaving) {
-                SetTimer(surface.Handle(), kRefreshTimer, 250, nullptr);
+                SetTimer(surface.Handle(), kRefreshTimer, kRefreshMs, nullptr);
                 session->Refresh();
             }
         }
@@ -505,8 +509,8 @@ LRESULT CALLBACK TrayPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
         if (hooked->contextMenuOpen) {
             const ULONGLONG elapsed = GetTickCount64() - hooked->contextMenuAt;
             const bool dismissUp =
-                ((w == WM_LBUTTONUP || w == WM_MBUTTONUP || w == WM_XBUTTONUP) && elapsed >= 80) ||
-                (w == WM_RBUTTONUP && elapsed >= 220);
+                ((w == WM_LBUTTONUP || w == WM_MBUTTONUP || w == WM_XBUTTONUP) && elapsed >= kMenuSettles) ||
+                (w == WM_RBUTTONUP && elapsed >= kMenuSettlesRight);
             if (dismissUp && !PtInRect(&hooked->anchor, data->pt)) {
                 HWND target = WindowFromPoint(data->pt);
                 HWND root = target ? GetAncestor(target, GA_ROOT) : nullptr;

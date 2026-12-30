@@ -48,9 +48,12 @@ void Dock::CheckLoadingParts(auto& check, auto& pump, auto& dock) {
     SIZE size{}, after{};
     const auto whole = ScreenOf(dock.apps.Handle(), size);
     bool drawn = true;
+    // The bar runs there and back, so at one later moment it can stand where it stood: a moment on the way counts too.
+    std::vector<UINT32> way;
     for (int i = 0; i < 6; ++i) {
         drawn = dock.DrawLoadingParts() && drawn;
         pump(40);
+        if (i == 2) pump(100), way = ScreenOf(dock.apps.Handle(), after);
     }
     pump(100);
     const auto parts = ScreenOf(dock.apps.Handle(), after);
@@ -60,7 +63,9 @@ void Dock::CheckLoadingParts(auto& check, auto& pump, auto& dock) {
     for (size_t i = 0; i < whole.size() && i < parts.size(); ++i) {
         const float x = (float(i % size_t(size.cx)) + .5f) / scale, y = (float(i / size_t(size.cx)) + .5f) / scale;
         int most = 0;
-        for (int shift : {0, 8, 16}) most = std::max(most, std::abs(int(whole[i] >> shift & 255) - int(parts[i] >> shift & 255)));
+        for (int shift : {0, 8, 16})
+            for (const std::vector<UINT32>* later : {static_cast<const std::vector<UINT32>*>(&way), &parts})
+                if (i < later->size()) most = std::max(most, std::abs(int(whole[i] >> shift & 255) - int((*later)[i] >> shift & 255)));
         if (most <= 6) continue;
         ++(x >= bar.left && x < bar.right && y >= bar.top && y < bar.bottom ? moved : other);
     }
@@ -457,21 +462,33 @@ void Dock::CheckPlaces(auto& check, auto& pump, auto& dock) {
     fs::remove_all(home);
 }
 
-// A window that asks glows up and down for ten seconds and then stays lit without being drawn again and again.
-void Dock::CheckAttentionRests(auto& check, auto& dock) {
+// A window that asks has a glow that goes up and down until it is brought forward or closed, however long that takes.
+void Dock::CheckAttention(auto& check, auto& pump, auto& dock) {
     HWND window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"One TaskBar attention test", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr,
                                   GetModuleHandleW(nullptr), nullptr);
-    dock.flashing.insert(window);
-    dock.attentionAt = GetTickCount64();
-    dock.attentionPulse = true;
+    if (dock.items.empty()) return;
+    auto& owner = dock.items.front().windows;
+    const auto before = owner;
+    owner.push_back(window);
+    dock.NoteFlash(window);
+    check(L"A window that asks is remembered", dock.flashing.count(window) == 1);
+    dock.DrawApps();
+    int pictures = 0;
+    dock.attentionDrawn = [&] { ++pictures; };
+    pump(600);
+    check(L"Its glow goes on by itself, twenty pictures a second", pictures >= 8);
+    SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\dock-attention.png");
     dock.RefreshFlashingApps();
-    check(L"A window that asks glows up and down", dock.attentionPulse);
-    dock.attentionAt = GetTickCount64() - 10100;
-    dock.RefreshFlashingApps();
-    check(L"After ten seconds its glow rests and stays", !dock.attentionPulse && dock.flashing.count(window) == 1);
+    pictures = 0;
+    dock.PulseAttention();
+    check(L"Looking at the signals does not end the glow", pictures == 1 && dock.flashing.count(window) == 1);
+    owner = before;
     DestroyWindow(window);
     dock.RefreshFlashingApps();
-    check(L"A closed window asks no more", dock.flashing.empty());
+    dock.PulseAttention();
+    check(L"A closed window asks no more", dock.flashing.empty() && pictures == 1);
+    dock.attentionDrawn = nullptr;
+    dock.DrawApps();
 }
 
 void Dock::CheckPendingLaunch(auto& check, auto& dock) {
@@ -753,7 +770,7 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
     CheckLeftAlignedResize(check, pump, rect, dock, longer, newPlane, planeButton);
     CheckPendingLaunch(check, dock);
     CheckLoadingParts(check, pump, dock);
-    CheckAttentionRests(check, dock);
+    CheckAttention(check, pump, dock);
     CheckLabels(check, pump, dock);
     CheckPlaces(check, pump, dock);
     CheckGroups(check, pump, dock);

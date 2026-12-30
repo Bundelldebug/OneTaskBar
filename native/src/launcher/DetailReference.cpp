@@ -1,3 +1,4 @@
+#include "gfx/FrameClock.h"
 #include "launcher/DetailPanel.h"
 
 #include "ui/Draw.h"
@@ -18,7 +19,7 @@ void DetailPanel::DrawRescanControl(ID2D1DeviceContext*& context, D2D1_COLOR_F& 
     Press(context, kRescan, rescan, [&] {
         D2D1_MATRIX_3X2_F outer;
         context->GetTransform(&outer);
-        float angle = scanning ? float((GetTickCount64() - spinStart) % 850) / 850 * 360 : 0;
+        float angle = scanning ? float(std::fmod(FrameClock::Milliseconds() - spinStart, kSpinMs) / kSpinMs * 360) : 0;
         context->SetTransform(D2D1::Matrix3x2F::Rotation(angle, D2D1::Point2F(width - 36, 114)) * outer);
         draw::Label(context, L"↻", 22, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, rescan, material::Muted(), false);
         context->SetTransform(outer);

@@ -241,7 +241,9 @@ private:
     Com<ID2D1LinearGradientBrush> compactMask;
     void SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
     bool squircled = false, headlinePoster = false;
-    MediaCard headlinePlayer{{kOutput, kShuffle, kBack, kPlay, kForward, kSeek, kHead, kCover, kRepeat}, 731};
+    // Timers of its window; the pill's own are in IslandPill.cpp.
+    static constexpr UINT_PTR kExpiry = 1, kBars = 2, kClock = 3, kScroll = 9, kHold = 10, kPlayer = 731;
+    MediaCard headlinePlayer{{kOutput, kShuffle, kBack, kPlay, kForward, kSeek, kHead, kCover, kRepeat}, kPlayer};
     // Titles wider than their place run back and forth; `scrolls` keeps the picture being redrawn while one does.
     Marquee pillTitle, lineTitle, cardTitle, cardArtist;
     bool scrolls = false;
@@ -280,7 +282,7 @@ private:
     float levelShown = 0;      // the level pill's fill, 0..100, easing to the value
     Content content;
     std::vector<Spot> spots;
-    UINT clockPeriod = 0, barsPeriod = 0;
+    UINT clockPeriod = 0;
     HHOOK outside = nullptr;
     double renderMs = 0;
     int renderCount = 0;

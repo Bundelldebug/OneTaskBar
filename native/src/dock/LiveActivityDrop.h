@@ -12,6 +12,8 @@ public:
     void CompanionResumed() override;
     float CompanionAnchorWidth()const override{return companionPixels>0?companionPixels/surface.Scale():0;}
     bool TunedPlate(ID2D1DeviceContext*,const D2D1_RECT_F&,float)const override;
+    // Timers of its window: a look at the activity, and the frames of its running bar.
+    static constexpr UINT_PTR kLook = 13, kBar = 14;
     std::wstring SourceKey() const { return activity::Key(item); }
 private:
     activity::Item item;

@@ -148,6 +148,8 @@ public:
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
 
 private:
+    // Timers of the glance's window: the rest before the home opens, the frames of a running bar in it.
+    static constexpr UINT_PTR kGlanceRest = 81, kHomeLoading = 0x4149;
     friend class SearchPanel; // Owns the isolated Finder integration fixture.
     friend class NoticeBanners;
     friend class PinnedTrayChecks;

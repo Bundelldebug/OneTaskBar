@@ -4,6 +4,7 @@
 #include <cmath>
 #include <optional>
 #include "custom/LiveSources.h"
+#include "gfx/FrameClock.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
@@ -44,7 +45,7 @@ void DrawAiLoadingBar(ID2D1DeviceContext* context, const D2D1_RECT_F& box, UINT 
         context->FillRoundedRectangle(D2D1::RoundedRect(bar, 2.5f, 2.5f), trackBrush.Get());
 
     // Smooth indeterminate glowing bar sweeping left-to-right with breathing width.
-    const double phase = std::fmod(double(GetTickCount64()) / 1350.0, 1.0);
+    const double phase = std::fmod(FrameClock::Milliseconds() / 1350.0, 1.0);
     const float eased = float(phase < .5 ? 2.0 * phase * phase : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0);
     const float segW = w * (.26f + .16f * std::sin(float(phase) * 3.14159265f));
     const float cx = bar.left - segW * .5f + (w + segW) * eased;

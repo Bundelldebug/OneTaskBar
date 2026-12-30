@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "gfx/FrameClock.h"
 #include "gfx/Surface.h"
 #include "ui/NowPlayingFace.h"
 
@@ -11,8 +12,9 @@ namespace otb {
 namespace {
 constexpr double kRound = 6.283185307179586;
 constexpr int kFilledAStep = 9;       // rows drawn in one step, so that no step takes long
+constexpr int kTallest = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
 constexpr float kCrest = 8.2f;        // DIP: 7.2 of the highest ribbon and the edge
-constexpr int kMostPixels = 5000000;  // of the three strips; a larger capsule goes on drawing
+constexpr int kMostBytes = 32 << 20;  // of the three strips; a larger capsule goes on drawing, as often
 }  // namespace
 
 int WavePictures(int layer, double rate) { return int(std::lround(kRound / now_playing::WaveSpeed(layer) * rate)); }
@@ -32,7 +34,7 @@ void WaveReel::Close() {
 void WaveReel::Fill(int from, int to) {
     const float width = shape.right - shape.left;
     for (int layer = 0; layer < kLayers; ++layer) {
-        const int count = WavePictures(layer, kRate), last = std::min(to, count);
+        const int count = WavePictures(layer, rate), last = std::min(to, count);
         if (from >= last) continue;
         const RECT part{0, from * cell, LONG(std::ceil(width * scale)) + 1, last * cell};
         strips.Draw(layer, part, [&](ID2D1DeviceContext* context) {
@@ -52,20 +54,22 @@ void WaveReel::Fill(int from, int to) {
 }
 
 bool WaveReel::Step(Surface& host, const D2D1_RECT_F& next, float round, const D2D1_COLOR_F& colour, double time) {
-    if (!strips.Made() || scale != host.Scale() || corner != round || std::memcmp(&shape, &next, sizeof(shape)) || std::memcmp(&tone, &colour, sizeof(tone))) {
+    const double wanted = FrameClock::Instance().Rate();
+    if (!strips.Made() || rate != wanted || scale != host.Scale() || corner != round || std::memcmp(&shape, &next, sizeof(shape)) || std::memcmp(&tone, &colour, sizeof(tone))) {
         strips.Show(false);
         scale = host.Scale();
         shape = next;
         corner = round;
         tone = colour;
+        rate = wanted;
         filled = 0;
         cell = int(std::ceil(kCrest * scale)) + 1;
         rows = 0;
-        for (int layer = 0; layer < kLayers; ++layer) rows = std::max(rows, WavePictures(layer, kRate));
+        for (int layer = 0; layer < kLayers; ++layer) rows = std::max(rows, WavePictures(layer, rate));
         const int width = int(std::ceil((shape.right - shape.left) * scale)) + 1, left = int(std::floor(shape.left * scale));
         const int foot = int(std::ceil(shape.bottom * scale));
         top = foot - cell;
-        if (width * rows * cell * kLayers > kMostPixels || !strips.Make(host, width, rows * cell, kLayers)) return false;
+        if (rows * cell > kTallest || width * rows * cell * kLayers > kMostBytes / 4 || !strips.Make(host, width, rows * cell, kLayers)) return false;
         Com<ID2D1RoundedRectangleGeometry> body;
         const auto pixels = D2D1::RectF(shape.left * scale, shape.top * scale, shape.right * scale, shape.bottom * scale);
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(pixels, corner * scale, corner * scale), body.Put());
@@ -76,7 +80,7 @@ bool WaveReel::Step(Surface& host, const D2D1_RECT_F& next, float round, const D
         filled = std::min(rows, filled + kFilledAStep);
         if (filled < rows) return false;
     }
-    for (int layer = 0; layer < kLayers; ++layer) strips.Move(layer, 0, -float(WavePicture(layer, kRate, time) * cell));
+    for (int layer = 0; layer < kLayers; ++layer) strips.Move(layer, 0, -float(WavePicture(layer, rate, time) * cell));
     strips.Show(true);
     return true;
 }

@@ -19,7 +19,7 @@ bool Island::TrackHeldContent(LPARAM& lParam, const float& scale) {
         SetCapture(surface.Handle());
         if (Present(heldSource)) {
             holdArmed = true;
-            SetTimer(surface.Handle(), 10, 550, nullptr);
+            SetTimer(surface.Handle(), kHold, 550, nullptr);
         }
     }
     if (squircled && content.kind == Kind::Compact) {
@@ -60,7 +60,7 @@ bool Island::GestureMessage(UINT message, WPARAM w, LPARAM l) {
     case WM_MOUSEMOVE:
         if (holdArmed && (std::abs(GET_X_LPARAM(l) - heldAt.x) > 8 * scale || std::abs(GET_Y_LPARAM(l) - heldAt.y) > 8 * scale)) {
             holdArmed = false;
-            KillTimer(surface.Handle(), 10);
+            KillTimer(surface.Handle(), kHold);
         }
         return false;
     case WM_MOUSEWHEEL:

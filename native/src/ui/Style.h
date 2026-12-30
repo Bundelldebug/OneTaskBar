@@ -47,7 +47,9 @@ inline bool DockBottomLeft() { return dockAlignLeft && dockEdge == 3 && !DexLowe
 // The band between the dock's screen edge and its far side, and the part of it at the foot of the screen.
 // DockSpacing above and below the 44 bar (12 gives the original 68).
 inline float dockSpacing = 12;
-inline float DockReserved() { return (DexLowerBar() ? 42 : 44 + 2 * dockSpacing) * DockZoom() + dockLift + (DockAtTop() ? dockInset : 0); }
+// The dock's pill is this thick (DIPs), and at a side it stands this far from the screen's edge and from the windows.
+inline constexpr float kDockThickness = 44, kSideDockMargin = 12;
+inline float DockReserved() { return (DexLowerBar() ? 42 : kDockThickness + 2 * dockSpacing) * DockZoom() + dockLift + (DockAtTop() ? dockInset : 0); }
 inline float DockBelow() { return dockEdge == 3 ? DockReserved() : 0.f; }
 // DockMonitor: the monitor the dock and its panels are on; the primary one when unset or not connected.
 HMONITOR DockMonitor();

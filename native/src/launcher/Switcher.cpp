@@ -9,6 +9,7 @@
 
 #include "search/SearchText.h"
 #include "shell/AdminSupport.h"
+#include "settings/PrefSpecs.h"
 #include "shell/DataStore.h"
 #include "shell/Icons.h"
 #include "shell/WindowActivation.h"
@@ -153,8 +154,8 @@ void WindowSwitcher::Open(int step, HWND foreground, bool allMonitors) {
     GetCursorPos(&pointer);
     Json settings;
     data::Load(L"settings.json", settings);
-    const int monitorMode = int(settings["AltTabMonitor"].Number(1));
-    const bool perMonitor = !allMonitors && !probing && settings["AltTabPerMonitor"].Bool(false);
+    const int monitorMode = prefs::kSwitcherMonitor.Read(settings);
+    const bool perMonitor = !allMonitors && !probing && prefs::kSwitcherPerMonitor.Read(settings);
     HMONITOR cursorMonitor = MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
     targetMonitor = monitorMode == 1 ? MonitorFromWindow(foreground, MONITOR_DEFAULTTOPRIMARY)
                   : monitorMode == 2 ? MonitorFromWindow(nullptr, MONITOR_DEFAULTTOPRIMARY)

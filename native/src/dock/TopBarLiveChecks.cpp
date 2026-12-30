@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include <commctrl.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -73,17 +74,26 @@ static void CheckLoadingCard(auto& check) {
     LiveActivityDrop loading;
     loading.Show(ai, float(GetSystemMetrics(SM_CXSCREEN)) / 2);
     int frames = 0;
-    const auto until = GetTickCount64() + 390;
+    // Its frames come from the frame clock, straight to the window.
+    const auto count = [](HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR into) -> LRESULT {
+        if (message == WM_TIMER && w == LiveActivityDrop::kBar) ++*reinterpret_cast<int*>(into);
+        return DefSubclassProc(window, message, w, l);
+    };
+    SetWindowSubclass(loading.Handle(), count, 1, DWORD_PTR(&frames));
+    constexpr int kFirst = 390;  // ms, before the first look at the activity
+    RunMessagesFor(kFirst);
+    check(L"AI loading card moves with the display before its first data refresh", frames >= FrameClock::Instance().Rate() * kFirst / 1000 / 2 && loading.Visible());
+    // A file window or a dragged window runs messages in a loop of Windows' own: the card goes on there.
+    KillTimer(loading.Handle(), LiveActivityDrop::kLook);  // the made-up activity is not in the list and would close it
+    frames = 0;
+    const auto until = GetTickCount64() + 700;
     while (GetTickCount64() < until) {
         MSG message{};
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            if (message.hwnd == loading.Handle() && message.message == WM_TIMER && message.wParam == 14)
-                ++frames;
-            DispatchMessageW(&message);
-        }
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
         Sleep(3);
     }
-    check(L"AI loading card receives multiple ticks before its first data refresh", frames >= 5 && loading.Visible());
+    check(L"AI loading card goes on while Windows runs the messages", frames >= 15);
+    RemoveWindowSubclass(loading.Handle(), count, 1);
     check(L"Loading card captured", SaveProbeWindow(loading.Handle(), DataFolder() + L"\\loading-card.png"));
     loading.HideNow();
 }

@@ -9,12 +9,13 @@
 #include <vector>
 
 #include "gfx/Surface.h"
+#include "ui/DragTiming.h"
 #include "ui/Motion.h"
 
 namespace otb {
 
 // Dragging a tile of Start or all apps (C# DragReorder with StartWindow.PreviewPinDrop / DropPin and DrawerWindow's
-// twins): the tile's picture follows the pointer, its place dims to 28 %, the others slide (170 ms) to where they would
+// twins): the tile's picture follows the pointer, its place dims to 28 %, the others slide (DragTiming) to where they would
 // end up, the middle of an app or folder takes it into a folder, and an open folder's heading takes it out. It starts
 // only while the C# app is off, because the order is its file (shell/DataStore).
 class TileDrag {
@@ -92,7 +93,7 @@ private:
     std::unique_ptr<Surface> ghost;
     D2D1_SIZE_F size{};
     double edge = 0, groupHold = 0, reorderHold = 0;
-    double slideSeconds = .24, reorderDwell = .09, folderDwell = .26;
+    DragTiming timing = DragTiming::For(prefs::kDragSpeed.fallback);
 };
 
 }  // namespace otb

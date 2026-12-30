@@ -82,7 +82,7 @@ SettingsWindow::~SettingsWindow() {
     surface.Hide();
     paintCache.Clear();
     MSG pending;
-    while (PeekMessageW(&pending, surface.Handle(), WM_APP + 41, WM_APP + 41, PM_REMOVE))
+    while (PeekMessageW(&pending, surface.Handle(), kWorkMessage, kWorkMessage, PM_REMOVE))
         delete reinterpret_cast<std::function<void()>*>(pending.lParam);
 }
 
@@ -167,7 +167,7 @@ void SettingsWindow::RefreshAppearance() {
 
 void SettingsWindow::Post(std::function<void()> work) {
     auto* held = new std::function<void()>(std::move(work));
-    if (!PostMessageW(surface.Handle(), WM_APP + 41, 0, reinterpret_cast<LPARAM>(held))) delete held;
+    if (!PostMessageW(surface.Handle(), kWorkMessage, 0, reinterpret_cast<LPARAM>(held))) delete held;
 }
 
 void SettingsWindow::Hide() {
@@ -541,7 +541,7 @@ void SettingsWindow::UpdateResize() {
 
 void SettingsWindow::Place() {
     HMONITOR monitor = surface.Visible() ? MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST)
-                                         : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+                                         : PointerMonitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     int workWidth = info.rcWork.right - info.rcWork.left, workHeight = info.rcWork.bottom - info.rcWork.top;
@@ -748,7 +748,7 @@ void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
     D2D1_RECT_F maxBox = MaximizeRect();
     Key maxKey{&kMaximizeKey, 1};
     painter.Button(maxBox, maxKey, [&] {
-        if (hover == maxKey) Fill(context, maxBox, 18, palette.accentLight);
+        if (hover == maxKey) Fill(context, maxBox, kChromeSize / 2, palette.accentLight);
         const float cx = (maxBox.left + maxBox.right) * .5f, cy = (maxBox.top + maxBox.bottom) * .5f;
         if (!maximized) {
             Stroke(context, D2D1::RectF(cx - 5.5f, cy - 5.5f, cx + 5.5f, cy + 5.5f), 2.5f, palette.text, 1.5f);
@@ -766,7 +766,7 @@ void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
     D2D1_RECT_F close = CloseRect();
     Key closeKey{&kCloseKey, 1};
     painter.Button(close, closeKey, [&] {
-        if (hover == closeKey) Fill(context, close, 18, palette.accentLight);
+        if (hover == closeKey) Fill(context, close, kChromeSize / 2, palette.accentLight);
         glyphs::Draw(context, "close", palette.text, D2D1::Point2F((close.left + close.right) * .5f, (close.top + close.bottom) * .5f), 19);
     }, [this] { Dismiss(); });
     if (!sections.empty() && sections[size_t(page)].parent >= 0) {
@@ -780,7 +780,7 @@ void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
               D2D1::RectF(back.right + 10, 42, maxBox.left - 14, 77), palette.muted);
     }
     if (!status.empty())
-        Words(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(33, 82, windowWidth - 33, 101), palette.muted);
+        Words(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kContentRight, 82, windowWidth - kContentRight, 101), palette.muted);
 
     Left(context);
     Right(context);
@@ -1136,7 +1136,7 @@ bool SettingsWindow::HandleHeaderPress(LPARAM& lParam, LRESULT& result, float& s
         result = HTCLIENT;
         return true;
     }
-    result = !maximized && py <= 92 && !view.combo && !HitTest(px, py) ? HTCAPTION : HTCLIENT;
+    result = !maximized && py <= kDragStrip && !view.combo && !HitTest(px, py) ? HTCAPTION : HTCLIENT;
     return true;
 }
 
@@ -1198,7 +1198,7 @@ std::optional<bool> SettingsWindow::HandleWindowPointer(UINT& message, LPARAM& l
         }
         return false;
     case WM_LBUTTONDBLCLK:
-        if (maximized && y <= 92 && !view.combo && !HitTest(x, y)) {
+        if (maximized && y <= kDragStrip && !view.combo && !HitTest(x, y)) {
             ToggleMaximize();
             return true;
         }
@@ -1288,12 +1288,12 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
     if (auto handled = HandleWindowActions(message, w, l, result, scale, x, y)) return *handled;
     if (auto handled = HandleTextAndDisplay(message, w, l, result)) return *handled;
     switch (message) {
-    case WM_APP + 41: {
+    case kWorkMessage: {
         std::unique_ptr<std::function<void()>> work(reinterpret_cast<std::function<void()>*>(l));
         if (*work) (*work)();
         return true;
     }
-    case WM_APP + 40:
+    case kProbeMessage:
         // --panel-probe and tools: show page w scrolled by l.
         ProbePage(int(w), float(l));
         return true;

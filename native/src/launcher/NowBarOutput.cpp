@@ -1,6 +1,7 @@
 #include "launcher/NowBar.h"
 #include "launcher/ActivityOrigin.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 #include "gfx/Surface.h"
 #include "ui/Style.h"
 
@@ -17,7 +18,7 @@ Bud NowBar::OutputOrigin() {
             moving = false;
             FrameClock::Instance().Stop(&activity);
             FrameClock::Instance().Stop(&sweep);
-            KillTimer(surface->Handle(), 3);
+            frame_timer::Stop(surface->Handle(), kTitleTimer);
             titleTimer = false;
             player.Stop(surface->Handle());
             WatchOrder(false);

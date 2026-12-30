@@ -148,7 +148,8 @@ private:
     struct Scan;
     std::shared_ptr<Scan> scan;
     bool scanning = false;
-    ULONGLONG spinStart = 0;
+    double spinStart = 0;  // FrameClock::Milliseconds
+    static constexpr double kSpinMs = 850;
     std::vector<WifiNetwork> networks;
     std::vector<BluetoothPeer> peers;
     std::vector<std::pair<D2D1_RECT_F, int>> peerRects;  // where each device row was drawn, for the right-click menu

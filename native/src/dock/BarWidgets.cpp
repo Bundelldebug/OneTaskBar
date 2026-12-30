@@ -19,6 +19,7 @@
 #include "dock/CompanionAppearance.h"
 #include "shell/Pins.h"
 #include "system/AiUsage.h"
+#include "system/Cities.h"
 #include "system/GoogleTasks.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
@@ -69,11 +70,7 @@ std::vector<std::string> SplitKinds(const std::wstring& text,bool extended=false
 
 // The local name of a Windows zone id, as the dual clock widget names them.
 std::wstring ZoneLabel(const std::wstring& id) {
-    static const wchar_t* const zones[][2] = {{L"GMT Standard Time", L"런던"}, {L"Eastern Standard Time", L"뉴욕"}, {L"Pacific Standard Time", L"LA"},
-                                              {L"Romance Standard Time", L"파리"}, {L"Tokyo Standard Time", L"도쿄"}, {L"China Standard Time", L"베이징"},
-                                              {L"AUS Eastern Standard Time", L"시드니"}, {L"UTC", L"UTC"}, {L"Korea Standard Time", L"서울"}};
-    for (const auto& zone : zones)
-        if (id == zone[0]) return loc::T(zone[1]);
+    if (const auto* city = cities::Find(id)) return loc::T(city->compact);
     return id.size() > 10 ? id.substr(0, 10) : id;
 }
 

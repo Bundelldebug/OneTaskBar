@@ -2,6 +2,7 @@
 #include "dock/ReferenceLocalWidgets.h"
 #include "activity/OrielActivities.h"
 #include "system/AiUsage.h"
+#include "system/Cities.h"
 #include "system/GoogleTasks.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -155,19 +156,16 @@ bool BarWidgets::StudioPress(float x,float y){
     const auto& kind=pills[opened].kind;
     if(kind=="world"){
         if(probe)return true;
-        static const wchar_t* const cities[][2]={{L"UTC",L"UTC"},{L"Korea Standard Time",L"서울"},{L"Tokyo Standard Time",L"도쿄"},
-            {L"China Standard Time",L"베이징"},{L"AUS Eastern Standard Time",L"시드니"},{L"GMT Standard Time",L"런던"},
-            {L"Romance Standard Time",L"파리"},{L"Eastern Standard Time",L"뉴욕"},{L"Pacific Standard Time",L"LA"}};
         preview=false;awaySince=0;std::vector<GlassMenuItem> entries;
-        for(int i=0;i<int(std::size(cities));++i){
-            auto text=loc::T(cities[i][1]); // Resolve only the selected zone, not all nine on the UI thread.
-            if(zone==cities[i][0])text=L"✓  "+text;
+        for(int i=0;i<int(cities::kAll.size());++i){
+            auto text=loc::T(cities::kAll[i].compact); // Resolve only the selected zone, not all of them on the UI thread.
+            if(zone==cities::kAll[i].zone)text=L"✓  "+text;
             entries.push_back({i+1,text,nullptr,true});
         }
         POINT where{};GetCursorPos(&where);int index=glass_menu::Run(entries,where)-1;
-        if(index>=0&&index<int(std::size(cities))){
-            std::wstring selectedZone=cities[index][0];if(data::EditPreferences([&](Json& json){json.Set("BarWidgetZone",Json::Of(selectedZone));})){
-                zone=selectedZone;zoneLabel=loc::T(cities[index][1]);
+        if(index>=0&&index<int(cities::kAll.size())){
+            std::wstring selectedZone=cities::kAll[index].zone;if(data::EditPreferences([&](Json& json){json.Set("BarWidgetZone",Json::Of(selectedZone));})){
+                zone=selectedZone;zoneLabel=loc::T(cities::kAll[index].compact);
                 if(reference_local::onWorldCityChanged)reference_local::onWorldCityChanged();
                 RenderCard();Render();
             }

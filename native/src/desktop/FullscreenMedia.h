@@ -67,7 +67,8 @@ private:
     D2D1_RECT_F pillBounds{};
     float pillStartX = 0, pillStartY = 0, pillShift = 0, pillExpand = 0, pillFrom = 0;
     bool pillHeld = false, pillOpen = false;
-    ULONGLONG pillTime = 0;
+    double pillTime = 0;  // FrameClock::Milliseconds
+    static constexpr UINT_PTR kPillTimer = 92;
     void TurnPill(int direction);
     bool PillInput(UINT message, float x, float y);
     // The cards behind the front one, and the front one itself when it is an activity. `big` is the open player's

@@ -35,7 +35,7 @@ void WidgetTile::DrawPlayerArt(ID2D1DeviceContext*& context, auto& scheme, float
         sideTop = 0;
         sideBottom = height;
     }
-    if (active && !media->appId.empty()) spots.push_back(Spot{art, 23});
+    if (active && !media->appId.empty()) spots.push_back(Spot{art, kAskApp});
     // The words and the keys as one centred stack.
     float titleHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, 400, 40), stack = titleHeight + (rows == 2 ? 2 : 0) + 38;
     float top = sideTop + (sideBottom - sideTop - stack) / 2;
@@ -47,7 +47,7 @@ void WidgetTile::DrawPlayerArt(ID2D1DeviceContext*& context, auto& scheme, float
         float left = middle - 57 + i * 38;
         D2D1_RECT_F key = D2D1::RectF(left, keysTop, left + 38, keysTop + 38);
         glyphs::Draw(context, kinds[i], scheme.ink, D2D1::Point2F(left + 19, keysTop + 19), sizes[i]);
-        spots.push_back(Spot{key, 20 + i});
+        spots.push_back(Spot{key, kAskPrevious + i});
     }
 }
 
@@ -83,7 +83,7 @@ void WidgetTile::DrawSearch(ID2D1DeviceContext* context, const TileScheme& schem
     float left = wide ? 18 : std::max(18.f, (w - content) / 2);
     glyphs::Draw(context, "search", scheme.ink, D2D1::Point2F(left + 13, h / 2), 26);
     Label(context, hint, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 36, 0, w - 18, h), scheme.muted, false);
-    spots.push_back(Spot{D2D1::RectF(0, 0, w, h), 30});
+    spots.push_back(Spot{D2D1::RectF(0, 0, w, h), kAskSearch});
 }
 
 }  // namespace otb

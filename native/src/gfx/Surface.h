@@ -10,6 +10,13 @@
 
 namespace otb {
 
+// The display the pointer is on: where a window that was asked for opens.
+inline HMONITOR PointerMonitor() {
+    POINT at{};
+    GetCursorPos(&at);
+    return MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY);
+}
+
 // A top-level Win32 window with no redirection bitmap whose content is a Windows.UI.Composition visual tree:
 // optionally the system's live backdrop blur cut to a mask (glass), and over it a Direct2D-drawn layer. DWM composes
 // both directly; nothing is copied per frame and nothing stale is left when the window is shown again.

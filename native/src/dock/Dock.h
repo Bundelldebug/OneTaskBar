@@ -23,6 +23,7 @@
 #include "ui/BatteryPill.h"
 #include "ui/Motion.h"
 #include "ui/Spring.h"
+#include "ui/DragTiming.h"
 #include <shellapi.h>
 
 namespace otb {
@@ -429,7 +430,8 @@ private:
     std::wstring dragKey;
     DockDrop preview, pendingDockDrop;
     bool pendingDockActive = false;
-    double dockDragHold = 0, dockSlideSec = .24, dockReorderDwell = .09, dockFolderDwell = .26;
+    double dockDragHold = 0;
+    DragTiming dragTiming = DragTiming::For(prefs::kDragSpeed.fallback);
     std::map<std::wstring, Tween> slides;
     std::unique_ptr<Surface> ghost;
     // WindowPicker.Menu: the right-click menu of an app, and the taskbar menu on non-app dock areas.
@@ -500,8 +502,11 @@ private:
     // windows asking for attention (HSHELL_FLASH), until they are brought forward; a program per window.
     std::set<HWND> flashing;
     // The glow of a window that asks rises and falls for a while and then stays: it may be hours until somebody looks.
-    ULONGLONG attentionAt = 0;
-    bool attentionPulse = false;
+    // Their glow goes up and down until then; only their own cells are drawn for it.
+    void NoteFlash(HWND window);
+    void PulseAttention();
+    int partItem = -1;  // the cell being drawn alone
+    std::function<void()> attentionDrawn;  // checks: told of every step drawn
     bool DrawLoadingParts();
     struct AppSignal {
         int titleCount;
@@ -545,9 +550,9 @@ private:
     };
     std::map<std::wstring, std::unique_ptr<Runner>> runners;
     bool Runs(size_t index) const;
-    D2D1_RECT_F RunnerAt(size_t index, ULONGLONG now) const;
-    bool PlaceRunner(size_t index, ULONGLONG now);
-    void SyncRunners(ULONGLONG now);
+    D2D1_RECT_F RunnerAt(size_t index) const;
+    bool PlaceRunner(size_t index);
+    void SyncRunners();
     std::string loggedOrder;
     std::function<void()> startAction;
     std::function<void()> searchAction;
@@ -588,7 +593,8 @@ private:
     bool showInputLanguage = false, coloredCharging = false;
     // live watts in the battery pill and the unplug bolt fade (ChargeTransitionMs).
     int lastConnected = -1;
-    ULONGLONG unplugAt = 0;
+    double unplugAt = 0;  // FrameClock::Milliseconds
+    static constexpr UINT_PTR kPlaceTimer = 0x6175;  // waiting for a dropped app's window (DockDrag.cpp)
     PillOptions PowerOptions(int battery, bool connected);
     std::wstring inputLabel = L"A";
     float statusWidth = 306, clockWidth = 94, clockX = 205, extrasX = 181, powerX = 123, powerWidth = 58;
@@ -672,7 +678,7 @@ private:
     static bool CheckPowerChanges(auto& original, auto& fixture, bool& passed, auto& checks, auto& record);
     static void CheckPendingLaunch(auto& check, auto& dock);
     static void CheckLoadingParts(auto& check, auto& pump, auto& dock);
-    static void CheckAttentionRests(auto& check, auto& dock);
+    static void CheckAttention(auto& check, auto& pump, auto& dock);
     static void CheckPreviewShapes(auto& check, auto& pump, auto& previews, const RECT& button);
     static void PrepareMotionTiles(auto& check, auto& pump, auto& rect, HWND& one, HWND& two, HWND& three, auto& previews,
         MONITORINFO& info, LONG& cx);

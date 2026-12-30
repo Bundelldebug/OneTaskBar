@@ -2,6 +2,7 @@
 #include "ui/Loc.h"
 #include "launcher/NoticeBanners.h"
 #include "dock/TopBar.h"
+#include "settings/PrefSpecs.h"
 #include "shell/DataStore.h"
 #include "activity/Activities.h"
 
@@ -41,9 +42,8 @@ constexpr UINT kExpiryCheckMs = 200;
 
 ULONGLONG PopupLifetimeMs() {
     Json settings;
-    if (!data::Load(L"settings.json", settings)) return 7000;
-    const int seconds = std::clamp(int(settings["NotificationPopupSeconds"].Number(7)), 2, 10);
-    return ULONGLONG(seconds) * 1000ULL;
+    data::Load(L"settings.json", settings);
+    return ULONGLONG(prefs::kPopupSeconds.Read(settings)) * 1000;
 }
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }

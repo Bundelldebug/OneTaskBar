@@ -19,9 +19,6 @@
 namespace otb {
 namespace {
 constexpr double kInterval60 = 1.0 / 66.0;
-// Decoration (the media wave) moves about a DIP per picture at 30 to 36 a second. What a picture costs is handing it to
-// the desktop compositor, not drawing it: what moves for minutes is a Sprite, whose steps cost a fifth of a picture.
-constexpr double kPassiveInterval = 1.0 / 38.0;
 constexpr double kFirstFrame = 1.0 / 120;
 // After a hitch the motion goes on from about where it was instead of leaping to where it would have been.
 constexpr double kLongestStep = 1.0 / 20;
@@ -90,7 +87,7 @@ bool FrameClock::Unseen() const { return Decoration() && !otb_display_on(); }
 
 double FrameClock::DueIn() const {
     if (last == 0 || steps.empty()) return 0;
-    const double interval = Decoration() ? kPassiveInterval : limited ? kInterval60 : 0;
+    const double interval = limited ? kInterval60 : 0;
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
@@ -109,6 +106,13 @@ double RealSeconds() {
     return double(now.QuadPart) / double(frequency.QuadPart);
 }
 }  // namespace
+
+double FrameClock::Milliseconds() { return RealSeconds() * 1000; }
+
+double FrameClock::Rate() const {
+    const double display = FramePacer::Instance().Rate();
+    return limited ? std::min(display, 1 / kInterval60) : display;
+}
 
 void FrameClock::SetPace(double value) {
     value = std::clamp(value, .25, 4.0);
@@ -139,15 +143,8 @@ void FrameClock::AdvanceActiveSteps(std::vector<Entry>& current, const auto& fre
         if (active == steps.end()) continue;
         // A new animation starts from its first picture: the time its window took to open is not part of it, even when
         // something else was already moving.
-        double advance = active->fresh ? std::min(seconds, kFirstFrame) : seconds;
+        const double advance = active->fresh ? std::min(seconds, kFirstFrame) : seconds;
         active->fresh = false;
-        if (active->passive) {
-            active->passiveTime += advance;
-            if (active->started && active->passiveTime < kPassiveInterval) continue;
-            advance = active->passiveTime;
-            active->passiveTime = 0;
-            active->started = true;
-        }
         bool keep;
         if (ProfileFrames()) {
             LARGE_INTEGER before{}, after{};
@@ -179,7 +176,9 @@ void FrameClock::Tick() {
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
     const long long began = now.QuadPart;
-    if (woke > last) now.QuadPart = woke;
+    // The moment the display woke this thread, unless a message took longer than a frame since (a panel being opened while
+    // a wave runs): that time would go to the next frame, and the opening would begin with a leap.
+    if (woke > last && double(began - woke) / double(frequency.QuadPart) < 1 / Rate()) now.QuadPart = woke;
     woke = 0;
     // The first frame of a fresh animation advances one nominal frame, not the time spent setting it up.
     double seconds = last == 0 ? kFirstFrame : double(now.QuadPart - last) / double(frequency.QuadPart);
@@ -201,8 +200,8 @@ void FrameClock::Tick() {
     if (trace) {
         LARGE_INTEGER done;
         QueryPerformanceCounter(&done);
-        trace->push_back({raw * 1000, double(done.QuadPart - began) * 1000 / double(frequency.QuadPart), bounded});
-        bounded = !steps.empty() && std::all_of(steps.begin(), steps.end(), [](const Entry& e) { return e.passive; });
+        trace->push_back({raw * 1000, double(done.QuadPart - began) * 1000 / double(frequency.QuadPart), endless});
+        endless = Decoration();
     }
 }
 
@@ -315,7 +314,7 @@ static void DispatchTimedMessage(auto& clock) {
     drawn.End("frame");
     if (GetTickCount64() - began >= kStall) Log("stall", std::to_string(GetTickCount64() - began) + " ms in an animation frame");
     // Wait for the next frame so drawing follows the display's own rate instead of spinning a core.
-    if (clock.Active() && !clock.Decoration()) {
+    if (clock.Active()) {
         LoopSpan waited;
         FramePacer::Instance().Wait();
         while (clock.Early())
@@ -339,14 +338,6 @@ static bool FrameTurn(MSG& message) {
         if (message.message == WM_QUIT) return false;
         Dispatch(message);
         if (!clock.Active() || RealSeconds() >= deadline) break;
-    }
-    if (clock.Decoration()) {
-        // The pointer and the keys do not wait for a picture that is only decoration.
-        // Rest already paces passive sprites. Waiting for a compositor tick as well
-        // can add another refresh interval after the animation deadline.
-        if (!FramePacer::Instance().Rest(clock.DueIn())) return true;
-        if (clock.Early()) return true;
-        clock.Woke();
     }
     if (clock.Active()) DispatchTimedMessage(clock);
     return true;

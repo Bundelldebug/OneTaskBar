@@ -14,6 +14,7 @@
 #include "desktop/WidgetTiles.h"
 #include "desktop/CityClock.h"
 #include "shell/Pins.h"
+#include "system/Cities.h"
 #include "system/DeviceLevels.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
@@ -29,14 +30,9 @@ namespace {
 
 constexpr double kPi = 3.14159265358979;
 
-// DualClockZones.All: Windows zone names and their Korean labels.
 std::wstring ZoneName(const std::wstring& id) {
-    static const wchar_t* const zones[][2] = {{L"GMT Standard Time", L"런던"},     {L"Eastern Standard Time", L"뉴욕"}, {L"Pacific Standard Time", L"로스앤젤레스"},
-                                              {L"Romance Standard Time", L"파리"}, {L"Tokyo Standard Time", L"도쿄"},   {L"China Standard Time", L"베이징"},
-                                              {L"AUS Eastern Standard Time", L"시드니"}, {L"UTC", L"UTC"},               {L"Korea Standard Time", L"서울"}};
-    for (const auto& zone : zones)
-        if (id == zone[0]) return zone[1];
-    return id;
+    const auto* city = cities::Find(id);
+    return city ? city->name : id;
 }
 
 // Windows' entry for a zone. Finding it walks every zone in the registry (some 35 ms), so the last one found is kept.

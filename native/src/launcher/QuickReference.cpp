@@ -37,8 +37,8 @@ void QuickPanel::DrawReferenceEditor(ID2D1DeviceContext* context) {
     });
     draw::Label(context, contents ? L"기능을 길게 눌러 순서를 변경하세요." : L"길게 눌러 이동하거나 모서리로 크기를 조절하세요.",
                 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(20, 58, width - 20, 82), soft, false);
-    boardTop = 94;
-    boardBottom = height - 65;
+    boardTop = kEditorTop;
+    boardBottom = height - kEditorBottom;
     float phase = editorMotion.value;
     context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                            D2D1::IdentityMatrix(), .35f + .65f * phase), nullptr);

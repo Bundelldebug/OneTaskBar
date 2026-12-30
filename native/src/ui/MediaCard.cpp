@@ -89,7 +89,7 @@ double MediaCard::SeekValue(const MediaSession::State& media) const {
 }
 
 void MediaCard::Reset(double delay) {
-    arriveAt = GetTickCount64() / 1000.0 + delay;
+    arriveAt = FrameClock::Milliseconds() / 1000.0 + delay;
     track.clear();
     waveStrength = waveFrom = waveTarget = 0;
     titleLine.Rest();
@@ -97,8 +97,11 @@ void MediaCard::Reset(double delay) {
     scrolls = false;
 }
 
+// The pace this card has always had (ms), while it arrives and while its wave runs. Every step draws the whole panel it
+// is in, 8 to 12 ms of work in Start: at the display's own rate the panel would miss frames of its other motion.
+static constexpr UINT kArriveMs = 16, kWaveMs = 33;
 void MediaCard::Update(HWND window, bool shown, const MediaSession::State& media) {
-    double now = GetTickCount64() / 1000.0;
+    double now = FrameClock::Milliseconds() / 1000.0;
     bool playing = shown && media.active && media.playing && media.duration > 0;
     double target = playing ? 1 : 0;
     if (target != waveTarget) {
@@ -115,8 +118,8 @@ void MediaCard::Update(HWND window, bool shown, const MediaSession::State& media
     }
     bool needed = playing || waveStrength > .001 || scrolls || fast;
     if (needed && !waveRunning) {
-        if (!waveStart) waveStart = GetTickCount64();
-        SetTimer(window, timer, 33, nullptr);
+        if (!waveStart) waveStart = FrameClock::Milliseconds();
+        SetTimer(window, timer, kWaveMs, nullptr);
         waveRunning = true;
     } else if (!needed && waveRunning) {
         KillTimer(window, timer);
@@ -137,7 +140,7 @@ void MediaCard::Stop(HWND window) {
 
 bool MediaCard::Tick(HWND window, bool shown, const MediaSession::State& media) {
     Update(window, shown, media);
-    double t = std::min(1.0, (GetTickCount64() / 1000.0 - waveAt) / .26);
+    double t = std::min(1.0, (FrameClock::Milliseconds() / 1000.0 - waveAt) / .26);
     waveStrength = waveFrom + (waveTarget - waveFrom) * t * t * (3 - 2 * t);
     return shown && media.active;
 }
@@ -286,7 +289,7 @@ void MediaCard::DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, do
     context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left + kInset, y - 1.6f, bar.left + kInset + span, y + 1.6f), 1.6f, 1.6f), brush.Get());
     D2D1_COLOR_F accent = progressColor;
     if (waveStrength > .001 && length > 0) {
-        double phase = (GetTickCount64() - waveStart) / 1000.0 * 2.7;
+        double phase = (FrameClock::Milliseconds() - waveStart) / 1000.0 * 2.7;
         D2D1_COLOR_F light = D2D1::ColorF((accent.r + 1) / 2, (accent.g + 1) / 2, (accent.b + 1) / 2, 112 / 255.f);
         D2D1_COLOR_F layers[] = {light, Argb(144, 255, 255, 255), WithAlpha(accent, 144 / 255.f)};
         for (int layer = 0; layer < 3; ++layer) {
@@ -345,17 +348,16 @@ void MediaCard::DrawCoverSymbol(ID2D1DeviceContext*& context, auto& media, D2D1_
 }
 
 void MediaCard::PrepareWave(bool& arriving) {
-    // The arrival needs a frame every 16 ms; afterwards the wave's own pace is enough.
     if (host && arriving != fast) {
         fast = arriving;
-        if (!waveStart) waveStart = GetTickCount64();
-        SetTimer(host, timer, arriving ? 16 : 33, nullptr);
+        if (!waveStart) waveStart = FrameClock::Milliseconds();
+        SetTimer(host, timer, arriving ? kArriveMs : kWaveMs, nullptr);
         waveRunning = true;
     }
     scrolls = titleLine.Moving() || artistLine.Moving();
     if (scrolls && host && !waveRunning) {
-        if (!waveStart) waveStart = GetTickCount64();
-        SetTimer(host, timer, 33, nullptr);
+        if (!waveStart) waveStart = FrameClock::Milliseconds();
+        SetTimer(host, timer, kWaveMs, nullptr);
         waveRunning = true;
     }
 }
@@ -727,7 +729,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     if (column && !coverBitmap && !style::Day()) SelectPlayerTone(context, rect, corner);
     // The Fluid UI's arrival, on opening and again for each new track: a light runs across the card, the words and the
     // wave come in behind it from the left, and the side keys part from the play key.
-    double now = GetTickCount64() / 1000.0;
+    double now = FrameClock::Milliseconds() / 1000.0;
     std::wstring playingNow = media.title + L'\n' + media.artist;
     if (!track.empty() && track != playingNow) arriveAt = now;
     track = playingNow;

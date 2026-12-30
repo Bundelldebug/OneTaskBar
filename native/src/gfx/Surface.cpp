@@ -1,4 +1,5 @@
 #include "gfx/Surface.h"
+#include "gfx/FramePacer.h"
 #include "ui/Access.h"
 #include "shell/SamsungSelect.h"
 #include <windowsx.h>
@@ -192,6 +193,7 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
         if (access::Message(window, message, w, l, result)) return result;
         // A window that is not showing is told of no DPI change it can act on: take the new scale of its monitor, so the
         // next size is worked out with it.
+        if (message == WM_DISPLAYCHANGE) FramePacer::Instance().DisplaysChanged();
         if (message == WM_DISPLAYCHANGE && !self->shown) self->UseMonitorDpi(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY));
         if (message == WM_DPICHANGED) {
             self->Rescale(HIWORD(w) / 96.f * self->zoom);

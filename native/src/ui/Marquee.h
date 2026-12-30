@@ -11,7 +11,7 @@
 namespace otb {
 
 // MarqueeTitle: a title wider than its slot rests 1.2 s, runs to its end at 25 DIPs a second, rests 1.2 s and runs
-// back. On battery it makes one pass and stays at the start. The host draws it again while Moving() (a 33 ms timer).
+// back. On battery it makes one pass and stays at the start. The host draws it again while Moving() (gfx/FrameTimer).
 class Marquee {
 public:
     static bool CheckCache();
@@ -41,7 +41,7 @@ public:
 private:
     std::wstring shown;
     float room = 0, before = 0, after = 0;
-    ULONGLONG start = 0;
+    double start = 0;
     bool moving = false;
     float height = 0, fontSize = 0, natural = 0;
     DWRITE_FONT_WEIGHT fontWeight = DWRITE_FONT_WEIGHT_NORMAL;

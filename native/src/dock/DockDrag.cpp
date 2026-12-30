@@ -1,6 +1,6 @@
 // Dragging an app along the dock to reorder it (C# DockDragController with DockHost.PreviewAt / DropAt and
 // ShellController.MoveDock / MoveDockGroup): the app's icon follows the pointer, its place stays dimmed and the others
-// slide (160 ms) to where they would end up; across the divider it also pins or unpins. Releasing outside the dock or
+// slide (DragTiming) to where they would end up; across the divider it also pins or unpins. Releasing outside the dock or
 // pressing Escape puts everything back. It starts only while the C# app is off, because the order and pins are its
 // files (shell/DataStore). Away from the dock (DockWindowDrop) it opens the app's window there instead.
 #include <windowsx.h>
@@ -23,27 +23,8 @@ namespace otb {
 namespace {
 constexpr int kEscapeHotkey = 0x6174;
 constexpr float kGhost = 42;
-constexpr UINT_PTR kPlaceTimer = 0x6175;
 
 bool SameKey(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
-void ReadDockDragTimings(double& slide, double& reorder, double& folder) {
-    Json settings;
-    data::Load(L"settings.json", settings);
-    const int mode = int(settings["DragGroupingSpeed"].Number(2));
-    if (mode <= 0) {
-        slide = .28;
-        reorder = .12;
-        folder = .35;
-    } else if (mode >= 2) {
-        slide = .16;
-        reorder = 0.;
-        folder = 0.;
-    } else {
-        slide = .24;
-        reorder = .09;
-        folder = .26;
-    }
-}
 }  // namespace
 
 bool Dock::DragStart(int x, int y) {
@@ -59,7 +40,7 @@ bool Dock::DragStart(int x, int y) {
     KillTimer(apps.Handle(), kTipTimer);
     HideTip();
     slides.clear();
-    ReadDockDragTimings(dockSlideSec, dockReorderDwell, dockFolderDwell);
+    dragTiming = DragTiming::Read();
     preview = DockDrop{};
     pendingDockDrop = DockDrop{};
     pendingDockActive = false;
@@ -108,7 +89,7 @@ void Dock::DragMove() {
                (a.folder || a.after == b.after);
     };
     DockDrop drop = DropAt(at);
-    const double threshold = drop.folder ? dockFolderDwell : dockReorderDwell;
+    const double threshold = drop.folder ? dragTiming.folder : dragTiming.reorder;
     if (!drop.inside || threshold <= 0.) {
         pendingDockActive = false;
         dockDragHold = 0;
@@ -263,7 +244,7 @@ void Dock::PreviewDrop(const DockDrop& drop) {
                 still.value = still.to = 0;
                 found = slides.emplace(items[i].pin.key, still).first;
             }
-            if (found->second.to != target) found->second.Start(target, dockSlideSec, 1);
+            if (found->second.to != target) found->second.Start(target, dragTiming.slide, 1);
         }
     }
     FrameClock::Instance().Run(&slides, [this](double seconds) {
@@ -330,7 +311,7 @@ void Dock::CommitPinDrop(bool commit, const std::wstring& key, const DockDrop& d
         Log("dock", std::string("drag ") + (changed ? "saved" : "unchanged"));
     }
     slides.clear();
-    ReadDockDragTimings(dockSlideSec, dockReorderDwell, dockFolderDwell);
+    dragTiming = DragTiming::Read();
     preview = DockDrop{};
     pendingDockDrop = DockDrop{};
     pendingDockActive = false;
@@ -353,7 +334,7 @@ void Dock::DragEnd(bool commit) {
         input::PointerPosition(&at);
         drop = DropAt(at);
         // WYSIWYG: merge on the dock only if the folder highlight actually activated after the dwell.
-        if (drop.folder && dockFolderDwell > 0. && !(preview.folder && SameKey(preview.target, drop.target))) drop.folder = false;
+        if (drop.folder && dragTiming.folder > 0. && !(preview.folder && SameKey(preview.target, drop.target))) drop.folder = false;
     }
     auto order = Arranged(drop);
     CommitPinDrop(commit, key, drop, order);

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "gfx/FrameClock.h"
 #include "gfx/Graphics.h"
 #include "gfx/Surface.h"
 #include "ui/Loc.h"
@@ -18,7 +19,7 @@ double Marquee::Along(double distance) {
         battery = GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
         powerChecked = now;
     }
-    const double travel = distance / 25, cycle = 2.4 + travel * 2, elapsed = (now - start) / 1000.0;
+    const double travel = distance / 25, cycle = 2.4 + travel * 2, elapsed = (FrameClock::Milliseconds() - start) / 1000.0;
     const bool done = battery && elapsed >= cycle;
     const double phase = std::fmod(elapsed, cycle);
     moving = style::Animations() && !done;
@@ -104,7 +105,7 @@ void Marquee::Draw(ID2D1DeviceContext* context, const std::wstring& text, float 
         fontSize = size;
         fontWeight = weight;
         centre = centred;
-        start = GetTickCount64();
+        start = FrameClock::Milliseconds();
         auto* format = Text::Message(size, weight, Align::Leading);
         layout.Reset();
         if (!format || FAILED(Graphics::Instance().Write()->CreateTextLayout(value.c_str(), UINT32(value.size()), format, 4000, high, layout.Put()))) return;

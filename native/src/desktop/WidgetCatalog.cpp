@@ -78,8 +78,17 @@ bool Installed(const std::wstring& appId) {
     return true;
 }
 
+// The forecast in the interface's language.
+std::wstring WeatherPage() {
+    wchar_t name[LOCALE_NAME_MAX_LENGTH] = L"";
+    if (ResolveLocaleName(loc::Say(L"ko-KR", L"en-US", L"ja-JP", L"zh-CN"), name, ARRAYSIZE(name)) == 0) return L"https://www.msn.com/weather/forecast";
+    std::wstring tag(name);
+    for (auto& c : tag) c = wchar_t(towlower(c));
+    return L"https://www.msn.com/" + tag + L"/weather/forecast";
+}
+
 // The first installed app of `apps`, else the fallback address.
-std::wstring FirstOf(std::initializer_list<const wchar_t*> apps, const wchar_t* fallback) {
+std::wstring FirstOf(std::initializer_list<const wchar_t*> apps, const std::wstring& fallback) {
     for (const wchar_t* app : apps)
         if (Installed(app)) return std::wstring(L"app:") + app;
     return fallback;
@@ -94,7 +103,7 @@ std::wstring DefaultTarget(const std::wstring& family) {
                         L"Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows"},
                        L"ms-settings:dateandtime");
     if (family == L"weather" || family == L"rain" || family == L"moon")
-        return FirstOf({L"Microsoft.BingWeather_8wekyb3d8bbwe!App"}, L"https://www.msn.com/ko-kr/weather/forecast");
+        return FirstOf({L"Microsoft.BingWeather_8wekyb3d8bbwe!App"}, WeatherPage());
     if (family == L"todo") return FirstOf({L"Microsoft.Todos_8wekyb3d8bbwe!App"}, L"");
     if (family == L"player") return FirstOf({L"Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"}, L"ms-settings:apps-volume");
     if (family == L"photo") return FirstOf({L"Microsoft.Windows.Photos_8wekyb3d8bbwe!App"}, L"");

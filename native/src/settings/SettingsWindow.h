@@ -6,6 +6,7 @@
 
 #include "gfx/Surface.h"
 #include "settings/SettingsBlocks.h"
+#include "settings/SettingsLayout.h"
 
 namespace otb {
 namespace access {
@@ -56,12 +57,18 @@ private:
     void ToggleMaximize();
     int ResizeEdgeAt(float x, float y) const;
     void UpdateResize();
-    float BodyBottom() const { return windowHeight - 20.f; }
-    float ListBottom() const { return windowHeight - 20.f; }
-    float ContentRight(bool hasScroll) const { return windowWidth - (hasScroll ? 37.f : 33.f); }
-    float CornerRadius() const { return maximized ? 0.f : 28.f; }
-    D2D1_RECT_F CloseRect() const { return D2D1::RectF(windowWidth - 65.f, 41.f, windowWidth - 29.f, 77.f); }
-    D2D1_RECT_F MaximizeRect() const { return D2D1::RectF(windowWidth - 109.f, 41.f, windowWidth - 73.f, 77.f); }
+    float BodyBottom() const { return windowHeight - settings::layout::kBottomMargin; }
+    float ListBottom() const { return windowHeight - settings::layout::kBottomMargin; }
+    float ContentRight(bool hasScroll) const { return windowWidth - (hasScroll ? settings::layout::kContentRightScrolling : settings::layout::kContentRight); }
+    float CornerRadius() const { return maximized ? 0.f : settings::layout::kWindowCorner; }
+    // The window's own buttons, counted from the right edge.
+    D2D1_RECT_F ChromeRect(int index) const {
+        using namespace settings::layout;
+        const float right = windowWidth - kChromeRight - float(index) * (kChromeSize + kChromeGap);
+        return D2D1::RectF(right - kChromeSize, kChromeTop, right, kChromeTop + kChromeSize);
+    }
+    D2D1_RECT_F CloseRect() const { return ChromeRect(0); }
+    D2D1_RECT_F MaximizeRect() const { return ChromeRect(1); }
     void Render();
     void Left(ID2D1DeviceContext* context);
     void Right(ID2D1DeviceContext* context);
@@ -157,10 +164,10 @@ private:
     bool plateDirty = true;
     double opening = 1, closing = -1;
     float shownOpacity = -1, closeFrom = 1;
-    float windowWidth = 1000.f, windowHeight = 740.f;
+    float windowWidth = settings::layout::kWidth, windowHeight = settings::layout::kHeight;
     bool maximized = false;
     RECT restoreRect{};
-    float restoreWidth = 1000.f, restoreHeight = 740.f;
+    float restoreWidth = settings::layout::kWidth, restoreHeight = settings::layout::kHeight;
     int resizeEdge = 0;
     POINT resizeAnchor{};
     RECT resizeStart{};

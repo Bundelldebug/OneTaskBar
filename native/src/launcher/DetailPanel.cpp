@@ -1,6 +1,7 @@
 #include "launcher/DetailPanel.h"
 #include "ui/Loc.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 
 #include <atomic>
 #include <mutex>
@@ -299,11 +300,11 @@ void DetailPanel::Rescan() {
     current->bluetooth = page == L"bluetooth";
     scan = current;
     scanning = true;
-    spinStart = GetTickCount64();
+    spinStart = FrameClock::Milliseconds();
     RestartOrb();
     status = current->bluetooth ? L"주변 블루투스 기기를 다시 검색하는 중…" : L"Wi-Fi 네트워크를 다시 검색하는 중…";
     HWND window = surface.Handle();
-    if (!HasLoadingClock()) SetTimer(window, kSpinTimer, 16, nullptr);
+    if (!HasLoadingClock()) frame_timer::Start(window, kSpinTimer);
     background::Run("DetailPanel.Rescan", [current, window] {
         if (current->bluetooth) current->peers = ScanBluetooth(current->cancel);
         else current->result = ScanWifi(current->cancel);
@@ -761,7 +762,7 @@ void DetailPanel::DrawDetailHeader(ID2D1DeviceContext*& context, D2D1_COLOR_F& i
     } else
     Label(context, Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 40, headerTop, right - 30, headerTop + kHeader), ink, false);
     D2D1_RECT_F rescanKey = D2D1::RectF(right - 34, centerY - 17, right, centerY + 17);
-    float angle = scanning ? float((GetTickCount64() - spinStart) % 850) / 850 * 360 : 0;
+    float angle = scanning ? float(std::fmod(FrameClock::Milliseconds() - spinStart, kSpinMs) / kSpinMs * 360) : 0;
     Press(context, kRescan, rescanKey, [&] { DrawScanIndicator(context, D2D1::Point2F(right - 17, centerY), 20, angle); });
 }
 
@@ -1519,7 +1520,7 @@ bool DetailPanel::CompletePeerScan(LPARAM& lParam) {
     auto done = scan;
     scan.reset();
     scanning = false;
-    KillTimer(surface.Handle(), kSpinTimer);
+    frame_timer::Stop(surface.Handle(), kSpinTimer);
     if (done->cancel) return true;
     if (done->bluetooth) {
         peers = std::move(done->peers.devices);
@@ -1613,7 +1614,7 @@ std::optional<bool> DetailPanel::HandleDetailVisibility(UINT& message, WPARAM& w
             // DetailWindow: hiding the page stops its scan.
             scan->cancel = true;
             scanning = false;
-            KillTimer(surface.Handle(), kSpinTimer);
+            frame_timer::Stop(surface.Handle(), kSpinTimer);
         }
         return false;
     }
@@ -1624,7 +1625,7 @@ std::optional<bool> DetailPanel::HandleScanResult(UINT& message, WPARAM& wParam,
     switch (message) {
     case WM_TIMER:
         if (wParam == kSpinTimer) {
-            if (!scanning || !surface.Visible() || HasLoadingClock()) KillTimer(surface.Handle(), kSpinTimer);
+            if (!scanning || !surface.Visible() || HasLoadingClock()) frame_timer::Stop(surface.Handle(), kSpinTimer);
             else if (!FrameClock::Instance().Running(this)) Render();
             return true;
         }

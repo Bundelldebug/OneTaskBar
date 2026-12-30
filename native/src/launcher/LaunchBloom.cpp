@@ -10,6 +10,7 @@
 #include "core/Log.h"
 #include "dock/Dock.h"
 #include "gfx/FrameClock.h"
+#include "settings/PrefSpecs.h"
 #include "shell/Icons.h"
 #include "shell/Pins.h"
 #include "ui/FluidLook.h"
@@ -66,7 +67,7 @@ bool LaunchBloom::Open(const Pin& app, const RECT& from, HWND minimized, std::fu
     Stop();
     if (!style::FluidMotion() || !style::Animations()) return false;
     const Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-    if (!settings["LaunchBloom"].Bool(true)) return false;
+    if (!prefs::kLaunchBloom.Read(settings)) return false;
     bringBack = std::move(restore);
     pin = app;
     icon = from;
@@ -77,7 +78,7 @@ bool LaunchBloom::Open(const Pin& app, const RECT& from, HWND minimized, std::fu
     phase = Phase::Rise;
     at = whole = looked = 0;
     if (!unfold) unfold = std::make_unique<FluidUnfold>();
-    unfold->Backdrop(settings["LaunchBloomBlur"].Bool(true));
+    unfold->Backdrop(prefs::kLaunchBloomBlur.Read(settings));
     unfold->light = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& box, float) { Paint(context, box); };
     Bud bud;
     bud.source = icon;

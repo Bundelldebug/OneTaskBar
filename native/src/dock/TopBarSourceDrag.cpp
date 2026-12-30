@@ -81,7 +81,7 @@ bool TopBar::SourcePointer(HWND hwnd,const std::wstring& key,UINT msg,LPARAM l,L
         sourceDragging=true;
         compactDownKey=0;
         CancelCompanionHover(glance->Handle());
-        KillTimer(glance->Handle(),81);
+        KillTimer(glance->Handle(),kGlanceRest);
         const auto* row=FindSource(sourcePressKey);
         if(!row){CancelSourceDrag();return true;}
         if(!sourceGhost)sourceGhost=std::make_unique<Surface>(L"One TaskBar activity drag",true);

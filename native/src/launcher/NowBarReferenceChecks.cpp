@@ -73,10 +73,29 @@ void NowBar::CheckInteractiveMotion(auto& check) {
     clock.Tick();
     clock.Run(&interactive, [&](double) { ++interactive; return true; });
     clock.Tick();
-    check(L"Interactive animation advances without a redundant passive redraw", passive == 1 && interactive == 1);
+    check(L"Endless motion has every frame that interactive motion has", passive == 2 && interactive == 1);
+    clock.Stop(&interactive);
     Sleep(30);
     clock.Tick();
-    check(L"Passive motion advances with accumulated elapsed time", passive == 2 && interactive == 2 && elapsed > .020);
+    check(L"It goes on by the time that has passed", passive == 3 && elapsed > .020);
+    // Alone, it has the display's frames too: counted over half a second in the message loop.
+    int alone = passive;
+    LARGE_INTEGER from{}, to{}, frequency{};
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&from);
+    RunMessagesFor(500);
+    QueryPerformanceCounter(&to);
+    const double seconds = double(to.QuadPart - from.QuadPart) / double(frequency.QuadPart), rate = (passive - alone) / seconds;
+    Log("frame-rate", std::to_string(rate) + " of " + std::to_string(clock.Rate()) + " a second");
+    check(L"Endless motion alone keeps the display's rate", rate > clock.Rate() * .8);
+    // Opening a panel takes a moment on this thread. What it starts begins at its first picture all the same.
+    int opening = 0;
+    double first = 0, second = 0;  // a leap would be the 50 ms a step is held to
+    Sleep(80);
+    clock.Run(&opening, [&](double seconds) { return (++opening == 1 ? first : second) = seconds, opening < 2; });
+    RunMessagesFor(100);
+    check(L"An opening does not leap when a wave was running", opening == 2 && first > 0 && second < .040);
+    clock.Run(&interactive, [&](double) { ++interactive; return true; });
     otb_display_probe(false);
     check(L"With the displays off interactive motion still ends", !clock.Unseen());
     clock.Stop(&interactive);

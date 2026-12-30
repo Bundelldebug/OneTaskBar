@@ -9,6 +9,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 #include "gfx/Surface.h"
 #include "shell/DataStore.h"
 #include "shell/Pins.h"
@@ -184,7 +185,7 @@ void FullscreenMedia::Close() {
     since = kArrive;
     KillTimer(surface->Handle(), kClockTimer);
     if(hubWatching){activity::Unwatch(surface->Handle());hubWatching=false;}
-    KillTimer(surface->Handle(), 92);
+    frame_timer::Stop(surface->Handle(), kPillTimer);
     pillKey.clear();
     liveItems.clear();
     pillBounds = {};
@@ -722,13 +723,13 @@ std::optional<bool> FullscreenMedia::DispatchTileActions(UINT& message, WPARAM& 
         return HandleMediaApp();
     }
     case kTileAction:
-        if (wParam == 20) Press(kPrevious);
-        else if (wParam == 21) Press(kPlay);
-        else if (wParam == 22) Press(kNext);
-        else if (wParam == 23 || wParam == 30) {
+        if (wParam == WidgetTile::kAskPrevious) Press(kPrevious);
+        else if (wParam == WidgetTile::kAskPlay) Press(kPlay);
+        else if (wParam == WidgetTile::kAskNext) Press(kNext);
+        else if (wParam == WidgetTile::kAskApp || wParam == WidgetTile::kAskSearch) {
             std::wstring app = media.appId;
             Close();
-            if (!probe && wParam == 23) MediaCard::OpenApp(app);
+            if (!probe && wParam == WidgetTile::kAskApp) MediaCard::OpenApp(app);
             else if (!probe && openSearch) openSearch();
         }
         return true;
@@ -806,7 +807,7 @@ std::optional<bool> FullscreenMedia::DispatchMediaKeys(UINT& message, WPARAM& wP
 
 bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (!surface) return false;
-    if (message == WM_TIMER && w == 92) {
+    if (message == WM_TIMER && w == kPillTimer) {
         StepPill();
         return true;
     }

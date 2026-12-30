@@ -54,11 +54,9 @@ using draw::TextWidth;
 namespace {
 
 // DIPs, from the C# QuickWindow / QuickGridSurface / QuickWidgetBoard (UI 9.5, non-Dex).
-constexpr float kWidth = 380, kHeight = 713, kRadius = quick_look::kPanelRadius;
-constexpr float kLeft = 18, kTop = 19, kRight = 18, kBottom = 14;
-constexpr float kFooter = 31, kFooterGap = 9;
+constexpr float kRadius = quick_look::kPanelRadius;
+constexpr float kLeft = 18, kTop = 19, kRight = 18;
 constexpr float kGap=quick_look::kGap,kControl=quick_look::kControl;
-constexpr UINT_PTR kClockTimer = 81;  // 82: the media card's wave
 
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), material::OnFace / OnInk (an on one).
 // Before 9.5: QuickPanel.Card and Inactive.
@@ -214,7 +212,7 @@ D2D1_SIZE_F QuickPanel::Preferred() {
     GetMonitorInfoW(monitor, &info);
     float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
     // ToggleQuick: 380 wide, min(650, max(320, screen - 100)) high.
-    return D2D1::SizeF(kWidth, std::min(style::Glass95() ? kHeight : 650.f, std::max(320.f, sh - 100)));
+    return D2D1::SizeF(kWidth, std::min(style::Glass95() ? kHeight : 650.f, std::max(kLeast, sh - 100)));
 }
 
 D2D1_POINT_2F QuickPanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
@@ -296,7 +294,7 @@ void QuickPanel::PlaceQuickFooter(ID2D1DeviceContext*& context, float& kHeader, 
     }
     if (editing) {
         DrawEditHint(context, boardTop);
-        boardTop += 66;
+        boardTop += kHintHeight;
     }
     DrawBoard(context);
 
@@ -376,10 +374,10 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
         DrawReferenceEditor(context);
         return;
     }
-    float kHeader = 66, kHeaderGap = style::Glass95() ? 10.f : 12.f;
+    float kHeader = kHeaderHeight, kHeaderGap = HeaderGap();
     float right = width - kRight;
     bool reference = style::Glass95();
-    float headerTop = 22, headerRight = right - 2;
+    float headerTop = kHeaderTop, headerRight = right - 2;
     float actionsWidth = (reference ? 3.f : 2.f) * 32 + (samsungSettings.empty() ? 0.f : 32.f);
     DrawQuickClock(context, headerTop, kHeader, headerRight - actionsWidth - 4);
     std::vector<std::pair<int, const char*>> tools;
@@ -1288,7 +1286,7 @@ bool QuickPanel::HitTestQuickAction(auto& over) {
 bool QuickPanel::DragQuickScroll() {
     // The board scrolls while a dragged widget is near its top or bottom.
     if (drag.key.empty() || drag.member) {
-        KillTimer(surface.Handle(), 83);
+        KillTimer(surface.Handle(), kScrollTimer);
         return true;
     }
     float delta = drag.at.y < boardTop + 30 ? -12.f : drag.at.y > boardBottom - 30 ? 12.f : 0.f;
@@ -1330,12 +1328,12 @@ std::optional<bool> QuickPanel::HandleQuickEvents(UINT& message, WPARAM& wParam,
         if (!drag.key.empty() && reinterpret_cast<HWND>(lParam) != surface.Handle()) EndDrag(true);
         return false;
     case WM_TIMER:
-        if (wParam == 83) {
+        if (wParam == kScrollTimer) {
             return DragQuickScroll();
         }
-        if (wParam == 84) {
+        if (wParam == kBlinkTimer) {
             if (picking && search.Focused()) Render();
-            else KillTimer(surface.Handle(), 84);
+            else KillTimer(surface.Handle(), kBlinkTimer);
             return true;
         }
         if (wParam == kClockTimer) {

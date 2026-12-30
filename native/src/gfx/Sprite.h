@@ -9,7 +9,7 @@ class Surface;
 
 // A small picture over a window's content that is drawn once and then only moved. Handing a new picture to the desktop
 // compositor costs several times what a new place costs, so what moves for minutes (the media wave, a running title, the
-// bar under a busy app) goes this way, at the same number of steps a second as before.
+// bar under a busy app) goes this way, a step for every frame of the display.
 // Everything is in the window's device pixels.
 class Sprite {
 public:

@@ -13,6 +13,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 #include "island/IslandParts.h"
 #include "launcher/ActivityChips.h"
 #include "shell/DataStore.h"
@@ -29,7 +30,6 @@ namespace otb {
 using namespace island;
 
 namespace {
-constexpr UINT_PTR kExpiry = 1, kBars = 2, kClock = 3, kScroll = 9, kHold = 10;
 constexpr UINT kCollapseMessage = WM_APP + 51;
 constexpr UINT kBandMessage = WM_APP + 152;
 Island* hooked = nullptr;
@@ -267,7 +267,7 @@ void Island::Refresh() {
 }
 
 void Island::UpdateBars() {
-    // The playing bars: thirty frames a second look the same as more and cost far less.
+    // The playing bars.
     bool bars = media.active && media.playing && style::Animations() &&
                 ((content.kind == Kind::Compact && (content.source == Source::Media || std::find(neighbours.begin(), neighbours.end(), Source::Media) != neighbours.end())) ||
                  (content.kind == Kind::Card && content.source == Source::Media));
@@ -277,18 +277,15 @@ void Island::UpdateBars() {
         const auto* currentItem = Activity(content.source);
         if (currentItem && live_view::LoadingBar(*currentItem)) bars = true;
     }
-    UINT wantBars = bars ? 33 : 0;
-    if (wantBars != barsPeriod) {
-        barsPeriod = wantBars;
-        if (wantBars) SetTimer(surface.Handle(), kBars, wantBars, nullptr);
-        else KillTimer(surface.Handle(), kBars);
-    }
+    if (bars) frame_timer::Start(surface.Handle(), kBars);
+    else frame_timer::Stop(surface.Handle(), kBars);
 }
 
 void Island::UpdateClocks() {
     if (outputOrigin && outputOrigin->Active()) {
-        for (UINT_PTR timer : {kBars, kClock, kScroll}) KillTimer(surface.Handle(), timer);
-        barsPeriod = clockPeriod = 0;
+        for (UINT_PTR timer : {kBars, kScroll}) frame_timer::Stop(surface.Handle(), timer);
+        KillTimer(surface.Handle(), kClock);
+        clockPeriod = 0;
         return;
     }
     UpdateBars();
@@ -491,7 +488,7 @@ std::optional<bool> Island::HandleIslandUpdate(UINT& message, WPARAM& wParam, LP
         result = TRUE;
         return true;
     case WM_TIMER:
-        if (wParam == 731) {
+        if (wParam == headlinePlayer.Timer()) {
             if (headlinePlayer.Tick(surface.Handle(), squircled && content.kind == Kind::Card && content.source == Source::Media, media)) Render();
             return true;
         }
@@ -980,12 +977,12 @@ void Island::Render() {
     surface.SetBackdropHidden(true);
     spots.clear();
     scrolls = false;
-    // A title found running is drawn again thirty times a second until it has stopped.
+    // A title found running is drawn again with every frame until it has stopped.
     struct Pace {
         Island& island;
         ~Pace() {
-            if (island.scrolls) SetTimer(island.surface.Handle(), kScroll, 33, nullptr);
-            else KillTimer(island.surface.Handle(), kScroll);
+            if (island.scrolls) frame_timer::Start(island.surface.Handle(), kScroll);
+            else frame_timer::Stop(island.surface.Handle(), kScroll);
         }
     } pace{*this};
     headlinePlayer.Update(surface.Handle(), squircled && content.kind == Kind::Card && content.source == Source::Media, media);

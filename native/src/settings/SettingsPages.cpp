@@ -15,7 +15,9 @@
 #include "desktop/WidgetDisplay.h"
 #include "ui/Loc.h"
 #include "settings/SettingsArt.h"
+#include "settings/PrefSpecs.h"
 #include "settings/SettingsModel.h"
+#include "system/Cities.h"
 #include "dock/WidgetPlacement.h"
 #include "system/GoogleTasks.h"
 #include "system/SoftwareUpdate.h"
@@ -120,6 +122,8 @@ Block Pref(const Writer& w, const std::wstring& title, const std::wstring& detai
     return Toggle(title, detail, [w, key, fallback] { return w.prefs().Flag(key, fallback) ? 1 : 0; },
                   [w, key](int value) { w.Set(key, value != 0); });
 }
+Block Pref(const Writer& w, const std::wstring& title, const std::wstring& detail, const prefs::Flag& flag) { return Pref(w, title, detail, flag.key, flag.fallback); }
+int Chosen(const Writer& w, const prefs::Number& number) { return std::clamp(w.prefs().Int(number.key, number.fallback), number.low, number.high); }
 
 // ChoiceRow: false is the left chip.
 Block Choice(const Writer& w, const std::wstring& title, const std::wstring& detail, const char* key, bool fallback,
@@ -908,10 +912,10 @@ Section MotionPage(const Writer& w) {
     rows.push_back(Note(L"패널이 링에서 펼쳐지는 효과, 요소가 차례로 나타나는 효과, 앱 등장 효과 같은 플루이드 전용 움직임입니다. "
                         L"항상 끄기는 플루이드 UI에서도 일반 열기·닫기를 쓰고, 항상 켜기는 이전 UI에서도 이 움직임을 씁니다.", 17, 2, 17, 10));
     rows.push_back(Pref(w, L"앱 실행 효과", L"독에서 앱을 켜거나 복원할 때 펼쳐지는 플루이드 실행 효과를 표시합니다. 끄면 지연 없이 바로 창을 엽니다",
-                        "LaunchBloom", true));
+                        prefs::kLaunchBloom));
     rows.push_back(Pref(w, L"앱 실행 효과의 배경 흐림", L"앱을 켤 때 펼쳐지는 유리 판 뒤를 흐리게 합니다. 끄면 흐림 없이 색 판만 보입니다",
-                        "LaunchBloomBlur", true));
-    rows.back().visible = [w] { return w.prefs().Flag("LaunchBloom", true); };
+                        prefs::kLaunchBloomBlur));
+    rows.back().visible = [w] { return w.prefs().Flag(prefs::kLaunchBloom.key, prefs::kLaunchBloom.fallback); };
     rows.push_back(Heading(L"Now Bar와 미디어"));
     rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
     rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
@@ -928,7 +932,7 @@ Section Panels(const Writer& w) {
     rows.push_back(Choice(w, L"알림센터", L"시계와 알림 버튼에서 열 화면", "NativeNotifications", false));
     rows.push_back(Pref(w, L"One Taskbar 알림 팝업", L"Windows 알림을 둥근 블러 카드로 표시합니다. 방해 금지와 앱별 배너 설정을 따릅니다",
                         "NotificationPopups", true));
-    rows.push_back(PrefSlider(w, L"알림 팝업 표시 시간", "notification", "NotificationPopupSeconds", 7, 2, 10, 1, L"초"));
+    rows.push_back(PrefSlider(w, L"알림 팝업 표시 시간", "notification", prefs::kPopupSeconds.key, prefs::kPopupSeconds.fallback, prefs::kPopupSeconds.low, prefs::kPopupSeconds.high, 1, L"초"));
     rows.back().detail = L"알림 팝업이 자동으로 사라지기까지 머무는 시간입니다. 마우스를 올리면 잠시 유지됩니다";
     rows.back().visible = [w] { return w.prefs().Flag("NotificationPopups", true); };
     rows.push_back(Pref(w, L"알림 표시 점", L"독의 시계 위에 받은 알림 수를 작은 점으로 표시합니다. 알림센터를 열면 사라집니다", "NotificationBadge", true));
@@ -941,18 +945,18 @@ Section Panels(const Writer& w) {
     rows.push_back(Heading(L"패널과 창 전환"));
     rows.push_back(Choice(w, L"빠른 설정", L"Wi-Fi·소리·배터리 버튼에서 열 화면", "NativeQuickSettings", false));
     rows.push_back(Toggle(L"빠른 설정 높이 자동 맞춤", L"배치된 위젯 행 수에 맞춰 빠른 설정 창 높이를 자동으로 조절합니다",
-                          [w] { return w.prefs().Flag("QuickAutoHeight", w.prefs().Int("UIVersion", 85) == 95) ? 1 : 0; },
-                          [w](int value) { w.Set("QuickAutoHeight", value != 0); }));
+                          [w] { return w.prefs().Flag(prefs::kQuickAutoHeight, prefs::QuickAutoHeight(w.prefs().Int("UIVersion", 85))) ? 1 : 0; },
+                          [w](int value) { w.Set(prefs::kQuickAutoHeight, value != 0); }));
     rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) >= 90 && !w.prefs().Flag("NativeQuickSettings", false); };
     rows.push_back(Choice(w, L"데스크톱 전환", L"독 버튼과 Win+Tab에서 열 화면", "NativeTaskView", false));
     rows.push_back(Chips(L"데스크톱 전환 배경", {L"기본 (테마)", L"실시간 화면 블러", L"바탕화면 블러"}, 3,
-                         [w] { return std::clamp(w.prefs().Int("OverviewBackground", 0), 0, 2); },
-                         [w](int value) { w.Set("OverviewBackground", value); }));
+                         [w] { return Chosen(w, prefs::kOverviewBackground); },
+                         [w](int value) { w.Set(prefs::kOverviewBackground.key, value); }));
     rows.back().detail = L"기본은 테마·플루이드 유리 배경, 실시간 화면 블러는 현재 화면을 순수 블러, 바탕화면 블러는 배경화면을 블러해 표시합니다";
     rows.back().visible = [w] { return !w.prefs().Flag("NativeTaskView", false); };
     rows.push_back(Choice(w, L"숨겨진 트레이 아이콘", L"상태 영역의 화살표에서 열 화면", "NativeTrayOverflow", false));
     rows.push_back(Pref(w, L"트레이 우클릭 시 Windows 창 숨기기", L"트레이 아이콘을 우클릭할 때 Windows 기본 트레이 창 없이 프로그램 메뉴만 띄웁니다",
-                        "TrayContextHideOverflow", false));
+                        prefs::kTrayMenuAlone));
     rows.back().visible = [w] { return !w.prefs().Flag("NativeTrayOverflow", false); };
     rows.push_back(Pref(w, L"8.5에서 주변 기기 연결 대신 Galaxy Buds 열기", L"Galaxy Buds 앱 설치가 필요합니다", "QuickGalaxyBuds", false));
     rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) < 90; };
@@ -972,7 +976,7 @@ Section Launcher(const Writer& w) {
     rows.push_back(Pref(w, L"시작 화면에 휴대폰 영역 표시", L"끄면 휴대폰과 연결 영역 없이 시작 화면이 더 작게 열립니다", "StartPhonePanel", true));
     rows.push_back(Pref(w, L"시작 화면에 미디어 표시", L"시작 화면 왼쪽에 나우바의 큰 미디어 플레이어를 표시합니다", "StartMenuMedia", false));
     rows.push_back(Choice(w, L"세로 독 시작 화면 위치", L"작업표시줄을 왼쪽·오른쪽에 둘 때 시작·앱·검색 화면을 여는 세로 위치",
-                          "SidePanelBottom", true, L"가운데", L"아래쪽"));
+                          prefs::kSidePanelBottom.key, prefs::kSidePanelBottom.fallback, L"가운데", L"아래쪽"));
     rows.back().visible = [w] {
         const int edge = w.prefs().Int("DockEdge", 3);
         return edge == 0 || edge == 2;
@@ -985,21 +989,21 @@ Section Launcher(const Writer& w) {
     rows.push_back(Choice(w, L"Alt+Tab 창 전환", L"작업표시줄 대체 모드에서 사용할 창 전환 화면", "NativeAltTab", false, L"One Taskbar", L"Windows 기본"));
     auto ownSwitcher = [w] { return !w.prefs().Flag("NativeAltTab", false); };
     rows.push_back(Chips(L"창 전환 표시 모니터", {L"마우스 커서", L"활성 창", L"주 모니터"}, 3,
-                         [w] { return std::clamp(w.prefs().Int("AltTabMonitor", 1), 0, 2); },
-                         [w](int value) { w.Set("AltTabMonitor", value); }));
+                         [w] { return Chosen(w, prefs::kSwitcherMonitor); },
+                         [w](int value) { w.Set(prefs::kSwitcherMonitor.key, value); }));
     rows.back().detail = L"Alt+Tab 창 전환 화면을 띄울 모니터를 고릅니다";
     rows.back().visible = ownSwitcher;
     rows.push_back(Pref(w, L"커서 모니터 창만 표시", L"마우스 커서가 있는 모니터의 창만 Alt+Tab에 표시합니다. Win+Alt+Tab으로 모든 모니터 창을 봅니다",
-                        "AltTabPerMonitor", false));
+                        prefs::kSwitcherPerMonitor));
     rows.back().visible = ownSwitcher;
     rows.push_back(Heading(L"앱 정리"));
     rows.push_back(Pref(w, L"Windows 시작 메뉴 폴더로 정리", L"앱 화면에서 Windows 시작 메뉴의 폴더별로 앱을 모읍니다", "GroupAppsByStartMenu", false));
     rows.push_back(Pref(w, L"앱 자동 폴더 정리", L"앱 화면에서 브라우저·게임·미디어처럼 비슷한 앱을 큰 폴더로 자동으로 묶습니다", "AutoFolderApps", false));
     rows.push_back(Pref(w, L"시작 화면 드래그 중 페이지 넘김", L"고정 앱을 끌면서 위·아래 가장자리에 머물거나 휠을 돌려 다른 페이지로 옮깁니다",
-                        "StartDragPageFlip", true));
+                        prefs::kDragTurnsPages));
     rows.push_back(Chips(L"드래그 이동·폴더 묶기 감도", {L"차분하게", L"보통", L"빠르게"}, 3,
-                         [w] { return std::clamp(w.prefs().Int("DragGroupingSpeed", 2), 0, 2); },
-                         [w](int value) { w.Set("DragGroupingSpeed", value); }));
+                         [w] { return Chosen(w, prefs::kDragSpeed); },
+                         [w](int value) { w.Set(prefs::kDragSpeed.key, value); }));
     rows.back().detail = L"시작 화면·모든 앱·독에서 아이콘을 옮기거나 폴더로 묶을 때의 반응 속도와 홀드 시간을 정합니다";
     MaterialBlocks(rows, w, false);
     return {L"시작과 검색", "search", std::move(rows)};
@@ -1215,12 +1219,15 @@ static void AddNowBarRows(auto& writer, auto& rows) {
     }
 }
 
+static std::vector<std::wstring> CityColumn(const wchar_t* const cities::City::* column) {
+    std::vector<std::wstring> values;
+    for (const auto& city : cities::kAll) values.push_back(city.*column);
+    return values;
+}
+
 static void AddBarWidgetRows(auto& writer, auto& rows) {
     rows.push_back(Heading(L"세계 시각"));
-    rows.push_back(TextCombo(writer, L"세계 시각 도시", "BarWidgetZone", L"UTC",
-                             {L"UTC", L"Korea Standard Time", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
-                              L"China Standard Time", L"AUS Eastern Standard Time"},
-                             {L"UTC", L"서울", L"런던", L"파리", L"뉴욕", L"로스앤젤레스", L"도쿄", L"베이징", L"시드니"}));
+    rows.push_back(TextCombo(writer, L"세계 시각 도시", "BarWidgetZone", L"UTC", CityColumn(&cities::City::zone), CityColumn(&cities::City::name)));
     rows.push_back(Heading(L"Now Bar 표시 방식"));
     rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일", L"삼성 헤드라인"},
                          [writer] { const int v = writer.prefs().Int("NowBarStyle", 1); return v == 2 ? 2 : v == 0 ? 1 : 0; },
@@ -1291,10 +1298,7 @@ static void AddReminderRows(auto& writer, auto& rows) {
 
 static Section AddDualClockZone(auto& writer, auto& rows) {
     rows.push_back(Heading(L"시계"));
-    rows.push_back(TextCombo(writer, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",
-                             {L"GMT Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Romance Standard Time",
-                              L"Tokyo Standard Time", L"China Standard Time", L"AUS Eastern Standard Time", L"UTC", L"Korea Standard Time"},
-                             {L"런던", L"뉴욕", L"로스앤젤레스", L"파리", L"도쿄", L"베이징", L"시드니", L"UTC", L"서울"}));
+    rows.push_back(TextCombo(writer, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time", CityColumn(&cities::City::zone), CityColumn(&cities::City::name)));
     rows.push_back(Heading(L"날씨 위치"));
     rows.push_back(Pref(writer, L"PC 위치 자동 사용", L"Windows 위치 서비스로 찾은 대략의 좌표로 날씨를 조회합니다. Windows 위치 권한이 켜져 있어야 합니다",
                         "WeatherAutoLocation", false));

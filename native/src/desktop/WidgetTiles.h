@@ -66,6 +66,8 @@ struct WidgetTile {
     // The player's media (set by the host before Draw) and the host's commands for keys the tile does not handle itself
     // (20 previous, 21 play/pause, 22 next, 23 open the playing app, 30 open the search).
     const MediaSession::State* media = nullptr;
+    // What a player or search tile asks of its owner: these ids, in this range.
+    enum Asked { kAskPrevious = 20, kAskPlay, kAskNext, kAskApp, kAskSearch = 30 };
     std::function<void(int)> action;
     Com<ID2D1Bitmap> cover;  // the player's cover on the host's render target
     unsigned coverVersion = ~0u;

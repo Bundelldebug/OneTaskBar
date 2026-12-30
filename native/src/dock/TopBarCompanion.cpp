@@ -19,7 +19,7 @@
 
 namespace otb {
 namespace {
-constexpr UINT_PTR kRest = 81, kBridge=82;
+constexpr UINT_PTR kBridge=82;
 constexpr int kMediaChip = 2, kActivityBase = 1000;
 std::wstring Pretty(std::wstring path) {
     const auto cut = path.find_last_of(L"\\/");
@@ -79,7 +79,7 @@ RECT TopBar::CompanionSlotBounds() const {
 
 void TopBar::LayoutGlance(const RECT& monitor) {
     if(!glance) return;
-    if(!style::companionBar || concealed){HideSatellites();KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);if(glance->Visible() || HomeInMotion())ResetReferenceInteraction();if(glance->Visible())glance->Hide();return;}
+    if(!style::companionBar || concealed){HideSatellites();KillTimer(glance->Handle(),kGlanceRest);KillTimer(glance->Handle(),kBridge);if(glance->Visible() || HomeInMotion())ResetReferenceInteraction();if(glance->Visible())glance->Hide();return;}
     if(homeDetailOwnsSource && !HomeInMotion()){HideSatellites();if(glance->Visible())glance->Hide();return;}
     glanceRows=probe?companion::Rows(activities,nullptr):companion::Current(activities);
     if(media.active)glanceRows.insert(glanceRows.begin(),{L"@media",media.title.empty()?loc::T(L"미디어"):media.title,media.artist,"play",
@@ -362,7 +362,7 @@ bool TopBar::DismissGlancePreview() {
 
 std::optional<bool> TopBar::HandleCompanionGlance(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result) {
     if(!style::companionBar || !glance)return false;
-    if (!fullscreenInteractive && message == WM_TIMER && (wParam == kRest || wParam == kBridge || wParam == kCompanionHoverTimer)) {
+    if (!fullscreenInteractive && message == WM_TIMER && (wParam == kGlanceRest || wParam == kBridge || wParam == kCompanionHoverTimer)) {
         KillTimer(glance->Handle(), wParam);
         return true;
     }
@@ -379,12 +379,12 @@ std::optional<bool> TopBar::HandleGlancePointer(UINT& message, WPARAM& wParam, L
     switch(message) {
     case WM_MOUSEACTIVATE:result=MA_NOACTIVATE;return true;
     case WM_MOUSEMOVE:if(!glanceHover){ArmCompanionHover(glance->Handle(),-1);glanceHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);
-        SetTimer(glance->Handle(),kRest,300,nullptr);DrawGlance();}return true;
-    case WM_MOUSELEAVE:CancelCompanionHover(glance->Handle());glanceHover=false;KillTimer(glance->Handle(),kRest);DrawGlance();return true;
+        SetTimer(glance->Handle(),kGlanceRest,300,nullptr);DrawGlance();}return true;
+    case WM_MOUSELEAVE:CancelCompanionHover(glance->Handle());glanceHover=false;KillTimer(glance->Handle(),kGlanceRest);DrawGlance();return true;
     case WM_TIMER:
         if(wParam==kCompanionHoverTimer)return InvokeCompanionHover(glance->Handle());
-        if(wParam==kRest){
-            KillTimer(glance->Handle(),kRest);
+        if(wParam==kGlanceRest){
+            KillTimer(glance->Handle(),kGlanceRest);
             if(glanceHover && !HoverEnabled(CompanionPanel::Home) && !CardOpen() && !glanceRows.empty()){
                 if (SelectGlanceSource()) return true;
             }return true;
@@ -435,7 +435,7 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             if(up==down&&!probe&&session){if(up==1)session->Previous();else if(up==2)session->PlayPause();else session->Next();}
             return true;
         }
-        KillTimer(glance->Handle(),kRest);
+        KillTimer(glance->Handle(),kGlanceRest);
         if(glanceKey==L"@day" || glanceKey==L"@media")ShowReferenceHome(true);
         else if(glancePreview && CardOpen()){glancePreview=false;KillTimer(glance->Handle(),kBridge);}
         else OpenGlance();

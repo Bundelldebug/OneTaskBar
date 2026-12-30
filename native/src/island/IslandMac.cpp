@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "gfx/FrameClock.h"
 #include "island/IslandParts.h"
 #include "shell/Icons.h"
 #include "ui/Draw.h"
@@ -73,7 +74,7 @@ const D2D1_COLOR_F kOrange = D2D1::ColorF(0xFF9F0A), kRed = D2D1::ColorF(0xFF453
 void Island::DrawBars(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float high, D2D1_COLOR_F color) {
     // The little waveform: five round bars, dots while paused.
     bool moving = media.playing && style::Animations();
-    double now = double(GetTickCount64());
+    double now = FrameClock::Milliseconds();
     const float shape[] = {.45f, .75f, 1.f, .65f, .35f};
     float x = centre.x - 8.5f;
     for (int i = 0; i < 5; ++i) {
@@ -131,7 +132,7 @@ void Island::DrawSatellite(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
 
 void Island::BlendLevelColors(ID2D1DeviceContext*& context, float& radius, auto& outline, D2D1_RECT_F& filled,
     auto& inside) {
-    float run = float(std::fmod(GetTickCount64() / 1600.0, 1.0));
+    float run = float(std::fmod(FrameClock::Milliseconds() / 1600.0, 1.0));
     float blend = (std::sin(run * 6.2831853f) + 1) / 2;
     auto mix = [blend](UINT a, UINT b) {
         D2D1_COLOR_F x = Rgb(a), y = Rgb(b);

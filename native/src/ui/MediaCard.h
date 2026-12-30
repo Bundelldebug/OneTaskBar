@@ -116,7 +116,8 @@ private:
     void DrawRippleSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, float opacity);
     bool waveRunning = false, seeking = false;
     double waveStrength = 0, waveFrom = 0, waveTarget = 0, waveAt = 0;
-    ULONGLONG waveStart = 0, seekUntil = 0;
+    double waveStart = 0;
+    ULONGLONG seekUntil = 0;
     D2D1_RECT_F seekRect{};
     double seekShown = 0;
     float posterEdge = 0;
@@ -125,7 +126,7 @@ private:
     Marquee titleLine, artistLine;
     HWND host = nullptr;
     bool scrolls = false;
-    // The Fluid arrival: when it began (seconds, GetTickCount64), the track it showed, and the quick timer it needs.
+    // The Fluid arrival: when it began (seconds, FrameClock::Milliseconds), the track it showed, and the quick timer it needs.
     double arriveAt = 0;
     std::wstring track;
     bool fast = false;

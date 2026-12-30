@@ -15,6 +15,7 @@
 #include "core/Log.h"
 #include "launcher/FolderMenu.h"
 #include "launcher/FolderIcon.h"
+#include "settings/PrefSpecs.h"
 #include "shell/AppWindows.h"
 #include "shell/DataStore.h"
 #include "shell/Icons.h"
@@ -73,7 +74,7 @@ StartMenu::StartMenu() : AdaptiveLauncher(L"One TaskBar · start menu", kRadius)
     dragging.turnPage = [this](int delta) {
         Json settings;
         data::Load(L"settings.json", settings);
-        if (!settings["StartDragPageFlip"].Bool(true)) return false;
+        if (!prefs::kDragTurnsPages.Read(settings)) return false;
         int pages = int(Current().size() + kPerPage - 1) / kPerPage;
         int next = std::clamp(page + delta, 0, std::max(0, pages - 1));
         if (next == page) return false;
@@ -613,7 +614,7 @@ void StartMenu::Wheel(int delta) {
     if (drag.Dragging()) {
         Json settings;
         data::Load(L"settings.json", settings);
-        if (!settings["StartDragPageFlip"].Bool(true)) return;
+        if (!prefs::kDragTurnsPages.Read(settings)) return;
     }
     // Pages of pins, like the C# pager arrows (also works while dragging a tile across pages).
     int pages = int(Current().size() + kPerPage - 1) / kPerPage;

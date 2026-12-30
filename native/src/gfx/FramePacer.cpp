@@ -2,19 +2,22 @@
 
 #include <windows.h>
 
+#include <algorithm>
+
 #include "core/Log.h"
 
 namespace otb {
 
 namespace {
+// What Windows assumes of a display that does not tell.
+constexpr double kUnknownRate = 60;
 using CompositorClockFn = DWORD(WINAPI*)(UINT count, const HANDLE* handles, DWORD timeout);
 }
 
 struct FramePacer::State {
     CompositorClockFn compositorClock = nullptr;
-    DWORD interval = 16;
+    double rate = 0;  // 0: to be read
     const char* method = "sleep";
-    HANDLE timer = nullptr;
 };
 
 FramePacer& FramePacer::Instance() {
@@ -29,12 +32,6 @@ FramePacer::FramePacer() : state(new State) {
     if (state->compositorClock) {
         state->method = "compositor-clock";
     }
-    DEVMODEW mode{};
-    mode.dmSize = sizeof(mode);
-    if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
-        state->interval = 1000 / mode.dmDisplayFrequency;
-    // The ordinary timers are up to 16 ms late, half a picture of the media wave.
-    state->timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     Log("pacer", state->method);
 }
 
@@ -47,17 +44,26 @@ void FramePacer::Wait() {
     }
     // WaitForVBlank has no timeout when an output disappears. The UI
     // dispatcher must still process shell input while displays reconnect.
-    Sleep(state->interval ? state->interval : 1);
+    Sleep(DWORD(std::max(1.0, 1000 / Rate())));
 }
 
-bool FramePacer::Rest(double seconds) {
-    if (seconds <= 0) return true;
-    LARGE_INTEGER due{};
-    due.QuadPart = -LONGLONG(seconds * 1e7);
-    if (!state->timer || !SetWaitableTimer(state->timer, &due, 0, nullptr, nullptr, FALSE))
-        return MsgWaitForMultipleObjectsEx(0, nullptr, DWORD(seconds * 1000) + 1, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT;
-    return MsgWaitForMultipleObjectsEx(1, &state->timer, 1000, QS_ALLINPUT, MWMO_INPUTAVAILABLE) != WAIT_OBJECT_0 + 1;
+double FramePacer::Rate() {
+    if (state->rate > 0) return state->rate;
+    DISPLAY_DEVICEW device{};
+    device.cb = sizeof(device);
+    for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &device, 0); ++i) {
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        // 0 and 1 stand for "the hardware's default" and say nothing.
+        if ((device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) && EnumDisplaySettingsW(device.DeviceName, ENUM_CURRENT_SETTINGS, &mode) &&
+            mode.dmDisplayFrequency > 1)
+            state->rate = std::max(state->rate, double(mode.dmDisplayFrequency));
+    }
+    if (state->rate <= 0) state->rate = kUnknownRate;
+    return state->rate;
 }
+
+void FramePacer::DisplaysChanged() { state->rate = 0; }
 
 const char* FramePacer::Method() const { return state->method; }
 

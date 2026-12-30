@@ -22,4 +22,5 @@ $f=Get-ChildItem $target -Recurse -Filter motion-scenes.json|Select-Object -Firs
 $s=Get-Content $f.FullName -Raw -Encoding UTF8|ConvertFrom-Json
 $s.scenes|Select-Object scene,moving,late,@{n='lostMs';e={[int]$_.lostMs}},@{n='longest';e={[math]::Round($_.longestMs,1)}},@{n='workMean';e={[math]::Round($_.workMeanMs,2)}},@{n='workMax';e={[math]::Round($_.workMaxMs,1)}},@{n='call';e={[int]$_.callMs}},@{n='slow (at/interval/work)';e={($_.slow|Select-Object -First 6|ForEach-Object{$_ -join '/'}) -join ' '}}|Format-Table -AutoSize
 "refresh $([math]::Round($s.scenes[0].refreshMs,2)) ms, passed $($s.passed), late $(($s.scenes|Measure-Object late -Sum).Sum) of $(($s.scenes|Measure-Object moving -Sum).Sum), lost $([int]($s.scenes|Measure-Object lostMs -Sum).Sum) ms"
+"motion without an end (a playing wave): late $(($s.scenes|Measure-Object endlessLate -Sum).Sum) of $(($s.scenes|Measure-Object endlessMoving -Sum).Sum), lost $([int]($s.scenes|Measure-Object endlessLostMs -Sum).Sum) ms"
 ($s.checks|Where-Object{-not $_.passed}).name

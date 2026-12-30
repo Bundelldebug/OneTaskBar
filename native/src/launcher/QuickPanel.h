@@ -17,6 +17,7 @@
 #include "ui/MediaCard.h"
 #include "ui/TextField.h"
 #include "ui/ScrollView.h"
+#include "ui/Style.h"
 #include "ui/BudsSymbol.h"
 
 namespace otb {
@@ -68,6 +69,11 @@ public:
     std::function<void()> openFullscreen;
 
 private:
+    // What stands around the board (DIPs), for drawing it and for the panel's height.
+    static constexpr float kHeaderTop = 22, kHeaderHeight = 66, kFooter = 31, kFooterGap = 9, kBottom = 14, kHintHeight = 66;
+    static constexpr float kEditorTop = 94, kEditorBottom = 65;  // the 9.5 editor's own header and footer
+    static constexpr float kWidth = 380, kHeight = 713, kLeast = 320;
+    static float HeaderGap() { return style::Glass95() ? 10.f : 12.f; }
     // A widget's rectangle on its way to a new place (board coordinates, unscrolled).
     struct FrameMotion {
         D2D1_RECT_F from{}, to{}, now{};
@@ -214,7 +220,9 @@ private:
     bool muted = false, expanded = false;
     int dragging = -1;  // 0 brightness, 1 volume, 2 the media position
     // The 4 x 2 media widget while something plays (its wave timer is 82).
-    MediaCard player{{kMediaOutput, kMediaShuffle, kMediaPrevious, kMediaPlay, kMediaNext, kMediaSeek, 0, kMediaArt}, 82};
+    // Timers of its window.
+    static constexpr UINT_PTR kClockTimer = 81, kWaveTimer = 82, kScrollTimer = 83, kBlinkTimer = 84;
+    MediaCard player{{kMediaOutput, kMediaShuffle, kMediaPrevious, kMediaPlay, kMediaNext, kMediaSeek, 0, kMediaArt}, kWaveTimer};
     bool probeMedia = false;
     float scroll = 0, boardHeight = 0, viewHeight = 0;
     ScrollView viewer;

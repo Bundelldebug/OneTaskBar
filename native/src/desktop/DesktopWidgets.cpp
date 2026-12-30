@@ -326,11 +326,11 @@ void DesktopWidgets::Click(Widget& widget, POINT at) {
 void DesktopWidgets::Act(int id) {
     // The player keys go to the media session; its cover brings the playing app forward (C# OpenMediaApplication);
     // the search tile opens the native search.
-    if (id == 20 && session) session->Previous();
-    else if (id == 21 && session) session->PlayPause();
-    else if (id == 22 && session) session->Next();
-    else if (id == 23 && !media.appId.empty()) MediaCard::OpenApp(media.appId);
-    else if (id == 30 && openSearch) openSearch();
+    if (id == WidgetTile::kAskPrevious && session) session->Previous();
+    else if (id == WidgetTile::kAskPlay && session) session->PlayPause();
+    else if (id == WidgetTile::kAskNext && session) session->Next();
+    else if (id == WidgetTile::kAskApp && !media.appId.empty()) MediaCard::OpenApp(media.appId);
+    else if (id == WidgetTile::kAskSearch && openSearch) openSearch();
 }
 
 void DesktopWidgets::HandleWidgetTimer(auto& widget) {

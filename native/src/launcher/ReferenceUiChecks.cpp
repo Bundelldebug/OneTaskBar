@@ -173,7 +173,7 @@ private:
             if (spot.id == QuickPanel::kAddItem) addAtBottom = spot.rect.top > quick.height - 60;
             if (spot.id == QuickPanel::kEdit) doneAtTop = spot.rect.bottom < quick.boardTop;
         }
-        check(L"Editor exposes Done above the board and Add below it", addAtBottom && doneAtTop && quick.boardTop == 94);
+        check(L"Editor exposes Done above the board and Add below it", addAtBottom && doneAtTop && quick.boardTop == quick.kEditorTop);
         check(L"Editor frame clock retires at rest", !FrameClock::Instance().Running(&quick.editorMotion));
         check(L"Board editor captured", shot(quick, L"editor"));
         quick.ProbeEdit(2);

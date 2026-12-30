@@ -277,7 +277,7 @@ bool WidgetTile::Press(int id) {
         if (id == 299) return google_tasks::PromptAdd(host);
         return id >= 200 && FinishTodo(id - 200);
     }
-    if (id >= 20 && id <= 30) {
+    if (id >= kAskPrevious && id <= kAskSearch) {
         if (action) action(id);
         return false;
     }

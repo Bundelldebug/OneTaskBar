@@ -4,7 +4,9 @@
 #include <cmath>
 
 #include "gfx/FrameClock.h"
+#include "settings/PrefSpecs.h"
 #include "shell/DataStore.h"
+#include "ui/QuickLook.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -14,21 +16,19 @@ bool QuickPanel::AutoHeight() const {
         return false;
     Json settings;
     data::Load(L"settings.json", settings);
-    return settings["QuickAutoHeight"].Bool(Reference95());
+    return settings[prefs::kQuickAutoHeight].Bool(prefs::QuickAutoHeight(style::Version()));
 }
 
 float QuickPanel::ReferenceHeight() const {
     int rows = 0;
     for (const auto& slot : Presented())
         rows = std::max(rows, slot.y + slot.rows);
-    const float top = Reference95() ? (editing ? 94.f : 98.f)
-                                    : ((style::Glass95() ? 98.f : 100.f) + (editing ? 66.f : 0.f));
-    const float bottom = Reference95() && editing ? 65.f : 54.f;
-    float natural = top + std::max(0.f, rows * 70.f - 10) + bottom;
+    const float top = Reference95() && editing ? kEditorTop : kHeaderTop + kHeaderHeight + HeaderGap() + (editing ? kHintHeight : 0);
+    const float bottom = Reference95() && editing ? kEditorBottom : kFooterGap + kFooter + kBottom;
+    float natural = top + std::max(0.f, rows * (quick_look::kControl + quick_look::kGap) - quick_look::kGap) + bottom;
     float room = AvailableHeight();
-    if (room <= 0)
-        room = 900;
-    return std::min(room, picking ? 713.f : std::max(320.f, natural));
+    const float wanted = picking ? kHeight : std::max(kLeast, natural);
+    return room > 0 ? std::min(room, wanted) : wanted;  // no display to measure yet
 }
 
 void QuickPanel::ResizeReference() {

@@ -13,7 +13,13 @@ if (-not (Test-Path $exe)) { Copy-Item -LiteralPath $Executable -Destination $ex
 # Without windows of their own; they run beside the others.
 $plain = 'loc data apps admin-trust reminder-sync window-table start-key startup-check thread-lifetime update-check rows' -split ' '
 $shown = 'activity activity-output band bar-widgets buds chips clock-controls dex display-parts dock-alignment dock-edges dock-power dock-row-motion drop features flight fullscreen hud icons island island-order island-reference launch linked-apps live-cards live-notifications loading media-art media-logo notice nowbar-order nowbar-reference options oriel output-devices pinned-tray power-cadence preferences recent-apps reference-motion reference-ui render-quality start-phone topbar-art topbar-output topbar-power touch widget-displays widgets work-area' -split ' '
-if ($Modes) { $plain = @($plain | Where-Object { $_ -in $Modes }); $shown = @($shown | Where-Object { $_ -in $Modes }) }
+if ($Modes) {
+    # "pwsh -File" hands a list over as one text. A name that is not known would run nothing and look like a pass.
+    $Modes = @($Modes -split ',' | ForEach-Object Trim | Where-Object { $_ })
+    $unknown = @($Modes | Where-Object { $_ -notin $plain -and $_ -notin $shown })
+    if ($unknown -or -not $Modes) { throw "No such check: $($unknown -join ', ')" }
+    $plain = @($plain | Where-Object { $_ -in $Modes }); $shown = @($shown | Where-Object { $_ -in $Modes })
+}
 $run = {
     param($root, $exe, $report, $modes, $looks, $timeout)
     Set-Location $root
@@ -36,6 +42,7 @@ $results | Set-Content "$Report/results.txt"
 $failed = @($results | Where-Object { $_ -notmatch ' 0$' })
 $failed
 "runs $($results.Count), failed $($failed.Count)"
+if (-not $results) { throw 'Nothing ran.' }
 if ($NoSessions) { exit [int]($failed.Count -gt 0) }
 $good = $failed.Count -eq 0
 foreach ($case in @(@('Recovery', 'Full', 'Owner'), @('Panels', 'Stress', 'Owner'), @('Runtime', 'Used', 'Reference'))) {

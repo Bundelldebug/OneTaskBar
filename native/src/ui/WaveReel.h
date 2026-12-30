@@ -18,8 +18,6 @@ public:
     void Close();
 
 private:
-    // Steps a second the pictures are made for: what the wave was drawn at before.
-    static constexpr double kRate = 38;
     static constexpr int kLayers = 3;
     void Fill(int from, int to);
 
@@ -27,6 +25,7 @@ private:
     D2D1_RECT_F shape{};
     D2D1_COLOR_F tone{};
     float corner = 0, scale = 0;
+    double rate = 0;  // pictures a second they were made for: the display's
     int cell = 0, rows = 0, filled = 0, top = 0;
 };
 

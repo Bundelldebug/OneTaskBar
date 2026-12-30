@@ -1,4 +1,6 @@
 #include "desktop/FullscreenMedia.h"
+#include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 #include "gfx/Surface.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Draw.h"
@@ -8,24 +10,24 @@
 
 namespace otb {
 namespace {
-constexpr UINT_PTR kMotion = 92;
+constexpr double kPillMs = 280;
 constexpr int kToggle = 920, kClock = 925, kSource = 930, kNotice = 950;
 }
 
 void FullscreenMedia::AnimatePill(bool expand, float shift) {
     pillFrom = pillExpand;
     pillOpen = expand;
-    pillTime = GetTickCount64();
+    pillTime = FrameClock::Milliseconds();
     pillShift = shift;
-    if (style::Animations()) SetTimer(surface->Handle(), kMotion, 16, nullptr);
+    if (style::Animations()) frame_timer::Start(surface->Handle(), kPillTimer);
     StepPill();
 }
 
 void FullscreenMedia::StepPill() {
-    const float t = style::Animations() ? std::min(1.f, (GetTickCount64() - pillTime) / 280.f) : 1.f;
+    const float t = style::Animations() ? std::min(1.f, float((FrameClock::Milliseconds() - pillTime) / kPillMs)) : 1.f;
     pillExpand = pillFrom + (float(pillOpen) - pillFrom) * (1 - std::pow(1 - t, 3.f));
     if (t >= 1) {
-        KillTimer(surface->Handle(), kMotion);
+        frame_timer::Stop(surface->Handle(), kPillTimer);
         pillShift = 0;
     }
     if (Visible()) Paint();
@@ -59,7 +61,7 @@ bool FullscreenMedia::PillInput(UINT message, float x, float y) {
         if (target > .5 && media.active && pillKey.empty() &&
             player.Down((x - playerAt.x) / playerZoom, (y - playerAt.y) / playerZoom, media))
             return HandleSeekRelease();
-        KillTimer(surface->Handle(), kMotion);
+        frame_timer::Stop(surface->Handle(), kPillTimer);
         pillStartX = x;
         pillStartY = y;
         pillHeld = true;
@@ -191,7 +193,7 @@ bool FullscreenMedia::DrawStack(ID2D1DeviceContext* c, D2D1_RECT_F& pill, D2D1_R
     if (!hubEnabled || hubRows.empty()) return false;
     if (!media.active && pillKey.empty()) pillKey = hubRows.front().key;
     const auto row = std::find_if(hubRows.begin(), hubRows.end(), [&](const auto& r) { return r.key == pillKey; });
-    const float t = pillHeld ? 0 : std::min(1.f, (GetTickCount64() - pillTime) / 280.f);
+    const float t = pillHeld ? 0 : std::min(1.f, float((FrameClock::Milliseconds() - pillTime) / kPillMs));
     const float offset = pillShift * (1 - t) * (1 - t) * (1 - t);
     auto mix = [&](float a, float b) { return a + (b - a) * progress; };
     const bool front = row != hubRows.end();

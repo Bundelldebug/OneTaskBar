@@ -68,7 +68,7 @@ bool TopBar::ShowInlineNotice(const NotificationFeed::Item& n) {
     compactDownKey=0;
     if(GetCapture()==glance->Handle())ReleaseCapture();
     CancelCompanionHover(glance->Handle());
-    KillTimer(glance->Handle(),81);
+    KillTimer(glance->Handle(),kGlanceRest);
     UpdateInlineFace(&n);
     return true;
 }
@@ -135,7 +135,7 @@ bool TopBar::CheckInlineLeaseExpiry(ULONGLONG now){
 }
 bool TopBar::OpenInlineApp(UINT& message, WPARAM& wParam, LPARAM& lParam) {
     if(inlineNotice.live.empty()||HomeInMotion())return false;
-    if(message==WM_TIMER&&(wParam==81||wParam==kCompanionHoverTimer))return true;
+    if(message==WM_TIMER&&(wParam==kGlanceRest||wParam==kCompanionHoverTimer))return true;
     if(message==WM_MOUSEMOVE){
         if(!inlineHover){inlineHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);}
         return true;

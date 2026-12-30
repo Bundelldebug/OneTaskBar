@@ -177,7 +177,7 @@ private:
     void WatchOrder(bool watch);
     void KeepAbove();
     static void CALLBACK ForegroundEvent(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
-    static constexpr UINT kOrderMessage = WM_APP + 156;
+    static constexpr UINT kOrderMessage = WM_APP + 156, kOutsideMessage = WM_APP + 99;
     MONITORINFO Screen() const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
@@ -190,6 +190,8 @@ private:
     MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kArt}, 2};
     Marquee capsuleTitle;
     bool titleTimer = false;
+    // Timers of its window; 2 is the player's.
+    static constexpr UINT_PTR kTitleTimer = 3, kRingTimer = 4, kTrackTimer = 5, kRoomTimer = 6, kRestTimer = 7, kAwayTimer = 8;
     // ArtworkPalette.Glass of the cover: the bar's own glass (tone at 220, fading to 78 % of it).
     IWICBitmapSource* paletteOf = nullptr;
     D2D1_COLOR_F tone{};

@@ -21,6 +21,7 @@
 #include "core/Background.h"
 #include "core/Com.h"
 #include "core/Json.h"
+#include "settings/PrefSpecs.h"
 #include "core/Log.h"
 #include "shell/Pins.h"
 #include "shell/Takeover.h"
@@ -683,7 +684,7 @@ void TraySession::Invoke(size_t index, bool context, int times) {
         }
         IUIAutomationElement* element = shared->elements[index].Get();
         if (context) {
-            const bool hideOverflow = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TrayContextHideOverflow"].Bool(false);
+            const bool hideOverflow = prefs::kTrayMenuAlone.Read(Json::ReadFile(LegacyDataFolder() + L"\\settings.json"));
             shared->keep = true;
             if (hideOverflow) {
                 tray_detail::MaskOverflow();

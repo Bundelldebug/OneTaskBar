@@ -9,6 +9,7 @@
 
 #include "core/Log.h"
 #include "shell/AdminSupport.h"
+#include "settings/PrefSpecs.h"
 #include "shell/DataStore.h"
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
@@ -98,7 +99,7 @@ D2D1_POINT_2F LauncherPanel::Position(float w, float h, float, float, const D2D1
     if (style::DockVertical()) {
         Json settings;
         data::Load(L"settings.json", settings);
-        if (!settings["SidePanelBottom"].Bool(true)) {
+        if (!prefs::kSidePanelBottom.Read(settings)) {
             sideCentered = true;
             return D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - w,
                                  work.top + std::max(0.f, (work.bottom - work.top - h) / 2));

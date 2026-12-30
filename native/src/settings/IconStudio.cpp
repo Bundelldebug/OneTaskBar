@@ -148,7 +148,7 @@ void IconStudio::Open(bool dark) {
         status.clear();
         selected = -1;
         Filter();
-        HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        HMONITOR monitor = PointerMonitor();
         MONITORINFO info{sizeof(info)};
         GetMonitorInfoW(monitor, &info);
         surface.UseMonitorDpi(monitor);

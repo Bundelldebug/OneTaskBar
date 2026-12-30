@@ -23,8 +23,7 @@ using draw::TextWidth;
 
 namespace {
 
-constexpr float kLeft = 18, kRight = 18, kHintHeight = 66;
-constexpr UINT_PTR kScrollTimer = 83, kBlinkTimer = 84;
+constexpr float kLeft = 18, kRight = 18;
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 

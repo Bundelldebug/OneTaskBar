@@ -9,8 +9,10 @@ class FramePacer {
 public:
     static FramePacer& Instance();
     void Wait();
-    // Sleeps `seconds`, or until a message arrives: false then.
-    bool Rest(double seconds);
+    // Pictures a second of the fastest display in use: the compositor's clock runs at that rate.
+    double Rate();
+    // The displays or their modes changed.
+    void DisplaysChanged();
     const char* Method() const;
 
 private:
