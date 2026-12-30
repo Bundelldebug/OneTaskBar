@@ -1,5 +1,16 @@
 # Validation
 
+## Native 10.0.1 A1A4 development, processor and memory at rest, 2026-12-30
+
+Code 2608f7e, installed 5B9DBD95, before 03BA3870, tried and taken back CB779EB8 (8dd2a6e). Reports in `.qa-data/rest-1230`.
+- **The processor use did not go down.** UI 100, music, every widget, four sample activities with an assistant's light, 60 notifications, 20 s, in turn (`ab2`; no other programs busy, so not all of the worst conditions), before / installed / tried: 5.43, 5.30, 5.62 / 5.35, 5.49, 5.26 / 5.69, 5.26 % of one core by cycles; private memory 259, 266, 257 / 261, 257, 257 / 257, 264 MiB; 181 pictures a second all. One more pair before (`ab1`): 5.47 / - / 5.69 %.
+- What was tried: the light on an answering assistant's chip, the bar under a busy app and a turning record handed over through DirectComposition. In a bench where only one picture moves (four rounds) the app took 1.79, 1.76, 1.81, 1.77 % through Windows.UI.Composition and 0.53, 0.49, 0.72, 0.54 % directly; the compositor's own share did not differ clearly (one outlier of 21 against 11 %, cause not known). With music the wave keeps the old cost, so nothing is left of it.
+- Why it was taken back: every frame read through desktop duplication, a half clear part handed from the window to the picture and back. A sprite: 0 wrong frames in all runs. The direct picture inside a frame: twice there in about 170 frames of 680 (60 rounds). Both sides committed together, 500 handovers at each of five moments of a frame: 8 to 16 wrong frames each, never none. It also does not follow a window that fades (read in the code, not seen).
+- Letting the compositor move the light by itself was dropped before: it ran 8 % too fast here.
+- **Memory:** the picture of a folded window is let go when the window is opened another way than by the flight back; about 18 MiB for a maximised window at 2560 x 1440 (from the pictures' sizes, not measured in the running app). `flight` fails on the code before ("STILL HELD") and passes now.
+- `full` (5B9DBD95): 111 of 111 and the three sessions; with music 2.48 % of one core, 180.5 pictures a second, 195 MiB private.
+- Not measured: battery, several monitors, high scale, a busy graphics card, real apps with many windows; `Measure-Worst.ps1` was not repeated.
+
 ## Native 10.0.1 A1A4 development, optimization, 2026-12-30
 
 Code 5b2d6ce, reports in `.qa-data/opt-1230`. Before = `x/base` 47AB2257 (7d97e1d with the measuring tool), measured = `x/opt5` 30E45D42, installed = 03BA3870 (`applied`). It differs from the measured one only in what runs when a card or the bar is destroyed.
