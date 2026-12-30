@@ -40,6 +40,9 @@ public:
         Surface* over = nullptr;
     };
 
+    ~MediaCard();
+    MediaCard(const MediaCard&) = delete;
+    MediaCard& operator=(const MediaCard&) = delete;
     MediaCard(Ids ids, UINT_PTR timer) : ids(ids), timer(timer) {}
 
     void SetExtraKeys(int art,int repeat){ids.art=art;ids.repeat=repeat;}

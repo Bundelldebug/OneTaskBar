@@ -117,6 +117,11 @@ void MediaCard::Run(Pace next) {
     pace = next;
 }
 
+MediaCard::~MediaCard() {
+    // The window may be gone already; its frames go with the card, not a frame later.
+    if (pace == Pace::Frames) frame_timer::Stop(host, timer);
+}
+
 void MediaCard::Rejoin() {
     rested = 0;
     if (!lifted) return;

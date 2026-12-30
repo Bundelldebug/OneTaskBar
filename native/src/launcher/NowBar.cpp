@@ -83,6 +83,7 @@ NowBar::~NowBar() {
     FrameClock::Instance().Stop(&waveFrames);
     FrameClock::Instance().Stop(&mediaWidth);
     FrameClock::Instance().Stop(&activity);
+    frame_timer::Stop(surface->Handle(), kTitleTimer);
     if (outside) UnhookWindowsHookEx(outside);
     if (hooked == this) hooked = nullptr;
 }
