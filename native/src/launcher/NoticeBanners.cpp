@@ -1,5 +1,6 @@
 #include "system/SoundFile.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "ui/Loc.h"
 #include "launcher/NoticeBanners.h"
 #include "dock/TopBar.h"
@@ -293,7 +294,7 @@ void IconSpill(ID2D1DeviceContext* context, IWICBitmapSource* logo, const D2D1_R
     D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(colour.r, colour.g, colour.b, 150 / 255.f)}, {1.f, D2D1::ColorF(colour.r, colour.g, colour.b, 0)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> brush;
-    context->CreateGradientStopCollection(stops, 2, collection.Put());
+    collection = gradient::Stops(context, stops, 2);
     if (!collection) return;
     float w = card.right - card.left, h = card.bottom - card.top;
     context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(D2D1::Point2F(card.left + w * .08f, card.top + h * .6f), D2D1::Point2F(), w * .85f, h * 1.3f),

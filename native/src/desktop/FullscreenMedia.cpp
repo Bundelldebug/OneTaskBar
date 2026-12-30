@@ -1,5 +1,6 @@
 #include "desktop/FullscreenMedia.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "ui/Loc.h"
 
 #include <windowsx.h>
@@ -324,7 +325,7 @@ void FullscreenMedia::DrawGlassCard(float& openProgress, bool& fluid, ID2D1Devic
             {1.f, D2D1::ColorF(glassTone.r * .78f, glassTone.g * .78f, glassTone.b * .78f, 220 / 255.f * openProgress * (1 - openProgress))}};
         Com<ID2D1GradientStopCollection> collection;
         Com<ID2D1LinearGradientBrush> glass;
-        context->CreateGradientStopCollection(stops, 2, collection.Put());
+        collection = gradient::Stops(context, stops, 2);
         if (collection)
             context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, card.top), D2D1::Point2F(0, card.bottom)),
                                                collection.Get(), glass.Put());

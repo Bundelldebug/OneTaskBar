@@ -1,5 +1,6 @@
 #include "ui/LiveActivityView.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 
 #include <algorithm>
 #include <cmath>
@@ -222,7 +223,7 @@ static void DrawBudsArt(ID2D1DeviceContext*& context, auto& item, float& alpha, 
                 Com<ID2D1GradientStopCollection> stops;
                 const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(colour::kBudsGlow, .34f * alpha)}, {1.f, D2D1::ColorF(colour::kBudsGlow, 0.f)}};
                 Com<ID2D1RadialGradientBrush> glow;
-                context->CreateGradientStopCollection(list, 2, stops.Put());
+                stops = gradient::Stops(context, list, 2);
                 const auto centre = D2D1::Point2F(x + dw / 2, y + dh * .3f);
                 if (stops)
                     context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(), dw * .5f, dh * .42f), stops.Get(), glow.Put());
@@ -278,7 +279,7 @@ static bool DrawBudsDetails(ID2D1DeviceContext*& context, auto& item, const D2D1
         Com<ID2D1GradientStopCollection> stops;
         const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(colour::kBudsTop, .98f * alpha)}, {1.f, D2D1::ColorF(colour::kBudsBottom, .98f * alpha)}};
         Com<ID2D1LinearGradientBrush> fill;
-        context->CreateGradientStopCollection(list, 2, stops.Put());
+        stops = gradient::Stops(context, list, 2);
         if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)), stops.Get(), fill.Put());
         if (fill) context->FillRoundedRectangle(shape, fill.Get());
     }
@@ -318,7 +319,7 @@ void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D
         Com<ID2D1GradientStopCollection> stops;
         const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(colour::kPhoneGlow, .55f * alpha)}, {.6f, D2D1::ColorF(colour::kPhoneDeep, .16f * alpha)}, {1.f, D2D1::ColorF(colour::kPhoneDeep, 0.f)}};
         Com<ID2D1RadialGradientBrush> glow;
-        context->CreateGradientStopCollection(list, 3, stops.Put());
+        stops = gradient::Stops(context, list, 3);
         if (stops) context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(0, 0), plate * .72f, plate * .72f), stops.Get(), glow.Put());
         if (glow) context->FillEllipse(D2D1::Ellipse(centre, plate * .72f, plate * .72f), glow.Get());
     }

@@ -1,5 +1,6 @@
 #include "settings/SettingsArt.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "system/SoftwareUpdate.h"
 
 #include <algorithm>
@@ -30,7 +31,7 @@ void Lamp(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, flo
     D2D1_GRADIENT_STOP stops[] = {{0, color}, {1, clear}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> brush;
-    if (FAILED(context->CreateGradientStopCollection(stops, 2, collection.Put()))) return;
+    if (!(collection = gradient::Stops(context, stops, 2))) return;
     float w = box.right - box.left, h = box.bottom - box.top;
     if (FAILED(context->CreateRadialGradientBrush(
             D2D1::RadialGradientBrushProperties(D2D1::Point2F(box.left + u * w, box.top + v * h), D2D1::Point2F(0, 0), .75f * w, .6f * h),

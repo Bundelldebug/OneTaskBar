@@ -61,6 +61,7 @@ public:
     // --panel-probe: the C# media9 check's sample track.
     static MediaSession::State Sample();
     static bool CheckArtwork();
+    static constexpr float kWaveCover = 144 / 255.f;  // of the wave's strongest layers
     static void CheckPictures(auto& record);
     // The keys: true for those the playing app allows; Run carries out shuffle / previous / play / next.
     bool Enabled(int id, const MediaSession::State& media) const;

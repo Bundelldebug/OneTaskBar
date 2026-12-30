@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace otb {
@@ -32,6 +33,8 @@ public:
     // Only decoration moves and no display is on: nothing is drawn until one is.
     bool Unseen() const;
     size_t Count() const { return steps.size(); }
+    // Which motions run that should come to an end, for the log: the functions that started them.
+    std::string Names() const;
     // One frame: advances every step by the real time since the last frame. The loop says when the display's frame began
     // (Woke): counted from there the steps stay even, whatever the messages handled before the drawing took.
     void Tick();

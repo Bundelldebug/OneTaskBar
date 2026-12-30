@@ -175,6 +175,7 @@ void ObserveNotifications(const NotificationFeed::State& state) {
 }
 
 std::vector<Item> NotificationItems() {
+    if (notices.empty() && connections.empty()) return {};  // asked several times while the bar moves: no file is opened for it
     const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     std::vector<Item> result;
     const bool enabled = Enabled(settings);

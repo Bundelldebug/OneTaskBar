@@ -1,5 +1,6 @@
 #include "dock/CompanionClock.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "dock/Dock.h"
@@ -980,7 +981,7 @@ static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
                                   {1.f, D2D1::ColorF(colour::kRed, 0)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> glow;
-    context->CreateGradientStopCollection(stops, 3, collection.Put());
+    collection = gradient::Stops(context, stops, 3);
     D2D1_POINT_2F middlePoint = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     float reach = (box.right - box.left) * (kAttentionReach + kAttentionSwell * pulse);
     if (collection)

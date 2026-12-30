@@ -7,6 +7,7 @@
 
 #include "core/Json.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "custom/Widgets.h"
 #include "custom/Power.h"
 #include "ui/BatteryPill.h"
@@ -189,7 +190,7 @@ void WidgetTile::DrawGaugeStops(ID2D1DeviceContext*& context, auto& scheme, auto
             auto mix = [blend](D2D1_COLOR_F a, D2D1_COLOR_F b) { return D2D1::ColorF(a.r + (b.r - a.r) * blend, a.g + (b.g - a.g) * blend, a.b + (b.b - a.b) * blend); };
             D2D1_GRADIENT_STOP mixed[] = {{0.f, mix(stops[0].color, stops[1].color)}, {.48f, mix(stops[1].color, stops[2].color)}, {1.f, mix(stops[2].color, stops[0].color)}};
             Com<ID2D1GradientStopCollection> collection;
-            context->CreateGradientStopCollection(mixed, 3, collection.Put());
+            collection = gradient::Stops(context, mixed, 3);
             if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(5, 0), D2D1::Point2F(55, 0)), collection.Get(), run.Put());
         }
         // Not charging: the level colour (green, red at 20 % or less), as the C# phone-style rings.

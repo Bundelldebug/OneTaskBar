@@ -1,5 +1,6 @@
 #include "ui/LiveActivityView.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 
 #include <algorithm>
 #include <cmath>
@@ -62,7 +63,7 @@ void DrawAiLoadingBar(ID2D1DeviceContext* context, const D2D1_RECT_F& box, UINT 
     D2D1_GRADIENT_STOP stops[] = {{0.f, clear}, {.35f, accent}, {.65f, bright}, {1.f, clear}};
     Com<ID2D1GradientStopCollection> coll;
     Com<ID2D1LinearGradientBrush> glow;
-    if (SUCCEEDED(context->CreateGradientStopCollection(stops, 4, coll.Put())) &&
+    if ((coll = gradient::Stops(context, stops, 4)) &&
         SUCCEEDED(context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(segL, 0), D2D1::Point2F(segR, 0)), coll.Get(), glow.Put()))) {
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(segL, bar.top, segR, bar.bottom), 2.5f, 2.5f), glow.Get());
     }

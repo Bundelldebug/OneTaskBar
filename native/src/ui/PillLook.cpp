@@ -1,4 +1,5 @@
 #include "ui/PillLook.h"
+#include "gfx/GradientStops.h"
 
 #include <algorithm>
 #include <cmath>
@@ -68,7 +69,7 @@ void Halo(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D
         {.55f, D2D1::ColorF(colour.r, colour.g, colour.b, .7f * strength)},
         {1.f, D2D1::ColorF(colour.r, colour.g, colour.b, .35f * strength)},
     };
-    context->CreateGradientStopCollection(gradient, 3, stops.Put());
+    stops = gradient::Stops(context, gradient, 3);
     Com<ID2D1LinearGradientBrush> rim;
     if (stops)
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom)), stops.Get(),

@@ -1,5 +1,6 @@
 #include "ui/TileOptics.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "ui/Style.h"
 
 #include <algorithm>
@@ -18,7 +19,7 @@ Com<ID2D1LinearGradientBrush> Linear(ID2D1DeviceContext* context, const D2D1_REC
                                      D2D1_POINT_2F from, D2D1_POINT_2F to) {
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> brush;
-    if (FAILED(context->CreateGradientStopCollection(stops, count, collection.Put()))) return brush;
+    if (!(collection = gradient::Stops(context, stops, count))) return brush;
     float w = box.right - box.left, h = box.bottom - box.top;
     context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left + w * from.x, box.top + h * from.y),
                                                                            D2D1::Point2F(box.left + w * to.x, box.top + h * to.y)),
@@ -33,7 +34,7 @@ Com<ID2D1RadialGradientBrush> Radial(ID2D1DeviceContext* context, const D2D1_REC
     D2D1_GRADIENT_STOP stops[] = {{0.f, colour}, {1.f, clear}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> brush;
-    if (FAILED(context->CreateGradientStopCollection(stops, 2, collection.Put()))) return brush;
+    if (!(collection = gradient::Stops(context, stops, 2))) return brush;
     float w = box.right - box.left, h = box.bottom - box.top;
     context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(D2D1::Point2F(box.left + w * cx, box.top + h * cy), D2D1::Point2F(), w * rx, h * ry),
                                        collection.Get(), brush.Put());
@@ -103,7 +104,7 @@ void optics::Flare(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
     D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(colour::kWhite, 235 / 255.f)}, {.45f, D2D1::ColorF(colour::kTileLight, 120 / 255.f)}, {1.f, D2D1::ColorF(colour::kTileLight, 0 / 255.f)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> brush;
-    if (FAILED(context->CreateGradientStopCollection(stops, 3, collection.Put()))) return;
+    if (!(collection = gradient::Stops(context, stops, 3))) return;
     float w = box.right - box.left, h = box.bottom - box.top;
     if (FAILED(context->CreateRadialGradientBrush(
             D2D1::RadialGradientBrushProperties(D2D1::Point2F(box.left + w * across, box.bottom), D2D1::Point2F(), w * .75f, h * 1.1f),

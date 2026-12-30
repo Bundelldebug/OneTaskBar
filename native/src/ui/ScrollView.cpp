@@ -1,5 +1,6 @@
 #include "ui/ScrollView.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 
 #include <algorithm>
 
@@ -28,7 +29,7 @@ void ScrollView::Begin(ID2D1DeviceContext* context, const D2D1_RECT_F& area, flo
                                        {1, D2D1::ColorF(colour::kBlack, below ? 0.f : 1.f)}};
         Com<ID2D1GradientStopCollection> collection;
         Com<ID2D1LinearGradientBrush> mask;
-        if (SUCCEEDED(context->CreateGradientStopCollection(stops, 4, collection.Put())) &&
+        if ((collection = gradient::Stops(context, stops, 4)) &&
             SUCCEEDED(context->CreateLinearGradientBrush(
                 D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, view.top), D2D1::Point2F(0, view.bottom)), collection.Get(), mask.Put()))) {
             D2D1_LAYER_PARAMETERS1 layer = D2D1::LayerParameters1(view, nullptr, D2D1_ANTIALIAS_MODE_ALIASED,

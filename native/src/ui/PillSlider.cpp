@@ -1,5 +1,6 @@
 #include "ui/PillSlider.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 
 #include <algorithm>
 #include <string>
@@ -47,13 +48,13 @@ static void DrawGlassTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect
     D2D1_GRADIENT_STOP depthStops[] = {{0.f, D2D1::ColorF(colour::kBlack, 0 / 255.f)}, {.64f, D2D1::ColorF(colour::kBlack, 0 / 255.f)}, {1.f, D2D1::ColorF(colour::kLensShade, 19 / 255.f)}};
     Com<ID2D1GradientStopCollection> depthCollection;
     Com<ID2D1LinearGradientBrush> depth;
-    context->CreateGradientStopCollection(depthStops, 3, depthCollection.Put());
+    depthCollection = gradient::Stops(context, depthStops, 3);
     if (depthCollection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom)), depthCollection.Get(), depth.Put());
     if (depth) context->FillRectangle(box, depth.Get());
     D2D1_GRADIENT_STOP rimStops[] = {{0.f, D2D1::ColorF(colour::kWhite, 180 / 255.f)}, {.18f, D2D1::ColorF(colour::kKnobLight, 92 / 255.f)}, {.52f, D2D1::ColorF(colour::kKnobGlow, 12 / 255.f)}, {1.f, D2D1::ColorF(colour::kKnobEdge, 58 / 255.f)}};
     Com<ID2D1GradientStopCollection> rimCollection;
     Com<ID2D1LinearGradientBrush> rim;
-    context->CreateGradientStopCollection(rimStops, 4, rimCollection.Put());
+    rimCollection = gradient::Stops(context, rimStops, 4);
     float bw = box.right - box.left, bh = box.bottom - box.top;
     if (rimCollection)
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left + bw * .18f, box.top), D2D1::Point2F(box.left + bw * .78f, box.bottom)),

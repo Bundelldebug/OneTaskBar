@@ -457,6 +457,16 @@ bool NowBar::CheckReference() {
         const auto cover = bar.media.cover;
         ExerciseRibbonFrames(paintCpuUs, paintWallUs, check, bar, width, wavePixels, capture);
         CheckHeadline(check, bar, cover, capture);
+        // The cover changes just as the bar goes (a video going to the whole screen): nothing may go on running unseen.
+        bar.Refresh();
+        PumpReference(700);
+        if (bar.media.cover) bar.media.cover.Reset();
+        else bar.media.cover = MediaCard::Sample().cover;
+        bar.Paint();
+        const bool changing = bar.shown && bar.toneAt >= 0 && FrameClock::Instance().Running(&bar.waveFrames);
+        bar.StopBarMotion();
+        PumpReference(900);
+        check(L"A bar hidden while its cover changes leaves no motion running", changing && !bar.shown && !FrameClock::Instance().Running(&bar.waveFrames));
         data::SetPreferenceNumber("NowBarStyle", 1);
     }
     return SetReferenceStyle(passed, paintCpuUs, paintWallUs, checks, check, original);

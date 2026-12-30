@@ -3,6 +3,7 @@
 // into two blobs when it changes, and a card that drops below, turns to the cover's dark glass and fills in.
 #include "island/Island.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "gfx/FrameClock.h"
 #include "ui/MediaCard.h"
 #include "ui/LiveActivityView.h"
@@ -300,7 +301,7 @@ void Island::FeatherWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, fl
     if (!mask) {
         const D2D1_GRADIENT_STOP colors[] = {{0, D2D1::ColorF(colour::kBlack, 1.f)}, {.55f, D2D1::ColorF(colour::kBlack, .35f)}, {1, D2D1::ColorF(colour::kBlack, 0.f)}};
         Com<ID2D1GradientStopCollection> stops;
-        context->CreateGradientStopCollection(colors, 3, stops.Put());
+        stops = gradient::Stops(context, colors, 3);
         if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(), D2D1::Point2F(1, 0)), stops.Get(), mask.Put());
     }
     if (!mask) return;

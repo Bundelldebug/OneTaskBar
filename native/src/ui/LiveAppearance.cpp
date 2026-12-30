@@ -1,5 +1,6 @@
 #include "ui/LiveActivityView.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 
 #include <algorithm>
 #include <map>
@@ -58,7 +59,7 @@ void ClockSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float rad
     if (!clockFilm) {
         const D2D1_GRADIENT_STOP colours[] = {{0, D2D1::ColorF(colour::kClockTop, .93f)}, {.52f, D2D1::ColorF(colour::kClockMiddle, .96f)}, {1, D2D1::ColorF(colour::kClockBottom, .96f)}};
         Com<ID2D1GradientStopCollection> stops;
-        context->CreateGradientStopCollection(colours, 3, stops.Put());
+        stops = gradient::Stops(context, colours, 3);
         if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)), stops.Get(), clockFilm.Put());
     }
     if (clockFilm) {

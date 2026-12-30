@@ -1,5 +1,6 @@
 // Artwork resources belong to the player and canonical D2D device, never a borrowed atlas context.
 #include "ui/MediaCard.h"
+#include "gfx/GradientStops.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Style.h"
 #include "gfx/FrameClock.h"
@@ -69,7 +70,7 @@ void MediaCard::DrawSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect
         D2D1_COLOR_F tone = D2D1::ColorF(std::round(toneColor.r * 255 * .2f) / 255, std::round(toneColor.g * 255 * .2f) / 255, std::round(toneColor.b * 255 * .2f) / 255);
         D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(tone.r, tone.g, tone.b, 176 / 255.f)}, {1.f, D2D1::ColorF(tone.r, tone.g, tone.b, 196 / 255.f)}};
         Com<ID2D1GradientStopCollection> collection;
-        context->CreateGradientStopCollection(stops, 2, collection.Put());
+        collection = gradient::Stops(context, stops, 2);
         if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, rect.top), D2D1::Point2F(0, rect.bottom)), collection.Get(), coverTint.Put());
     }
     if (oldBitmap && Rippling()) {

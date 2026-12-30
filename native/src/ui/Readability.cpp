@@ -33,12 +33,20 @@ double readability::Around(const RECT& box, float scale) {
     PrepareScratch(scratch, screen, kGrid, kGrid, COLORONCOLOR);
     double total = 0;
     int stripsRead = 0;
-    if (scratch.memory && scratch.bitmap && scratch.bits) {
+    // Every look at the screen waits for the graphics card (5 to 6 ms, whatever its size), so the strips are taken from
+    // one look at the piece of the screen that holds them all.
+    RECT held{}, whole{box.left - gap - strip, box.top - gap - strip, box.right + gap + strip, box.bottom + gap + strip};
+    LuminanceScratch look;
+    if (IntersectRect(&held, &whole, &info.rcMonitor)) PrepareScratch(look, screen, held.right - held.left, held.bottom - held.top, COLORONCOLOR);
+    const bool looked = look.memory && look.bits &&
+                        BitBlt(look.memory, 0, 0, held.right - held.left, held.bottom - held.top, screen, held.left, held.top, SRCCOPY);
+    if (looked && scratch.memory && scratch.bitmap && scratch.bits) {
         for (const RECT& area : strips) {
             RECT clipped;
             if (!IntersectRect(&clipped, &area, &info.rcMonitor) || clipped.right - clipped.left < 10 || clipped.bottom - clipped.top < 10) continue;
-            if (!StretchBlt(scratch.memory, 0, 0, kGrid, kGrid, screen, clipped.left, clipped.top, clipped.right - clipped.left, clipped.bottom - clipped.top, SRCCOPY))
+            if (!StretchBlt(scratch.memory, 0, 0, kGrid, kGrid, look.memory, clipped.left - held.left, clipped.top - held.top, clipped.right - clipped.left, clipped.bottom - clipped.top, SRCCOPY))
                 continue;
+            GdiFlush();
             double lum = otb_mean_luminance_bgra(static_cast<const uint8_t*>(scratch.bits), kGrid * kGrid);
             if (lum >= 0) {
                 total += lum;

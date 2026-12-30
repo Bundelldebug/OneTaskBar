@@ -1,5 +1,6 @@
 #include "settings/SettingsPaint.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "ui/Access.h"
 #include "ui/Loc.h"
 
@@ -66,7 +67,7 @@ void Gradient(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius,
     D2D1_GRADIENT_STOP stops[] = {{0, first}, {1, second}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> brush;
-    if (FAILED(context->CreateGradientStopCollection(stops, 2, collection.Put()))) return;
+    if (!(collection = gradient::Stops(context, stops, 2))) return;
     if (FAILED(context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), collection.Get(), brush.Put()))) return;
     context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
 }

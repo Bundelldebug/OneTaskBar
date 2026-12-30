@@ -83,6 +83,13 @@ bool FrameClock::Decoration() const {
     return !steps.empty() && later.empty() && std::all_of(steps.begin(), steps.end(), [](const Entry& e) { return e.passive; });
 }
 
+std::string FrameClock::Names() const {
+    std::string names;
+    for (const auto& entry : steps)
+        if (!entry.passive) names += std::string(" ") + entry.step.target_type().name();
+    return names;
+}
+
 bool FrameClock::Unseen() const { return Decoration() && !otb_display_on(); }
 
 double FrameClock::DueIn() const {
@@ -366,7 +373,7 @@ int RunMessageLoop() {
             if (!busySince) busySince = now;
             if (now - busySince > 20000 && now - busyLogged > 60000) {
                 busyLogged = now;
-                Log("clock", "animating for " + std::to_string((now - busySince) / 1000) + " s, " + std::to_string(clock.Count()) + " steps");
+                Log("clock", "animating for " + std::to_string((now - busySince) / 1000) + " s, " + std::to_string(clock.Count()) + " steps:" + clock.Names());
             }
         } else {
             busySince = 0;

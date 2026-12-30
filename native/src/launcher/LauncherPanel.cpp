@@ -6,6 +6,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include "core/Log.h"
@@ -30,6 +31,7 @@ namespace otb {
 namespace {
 constexpr UINT kCloseMessage = WM_APP + 52;
 constexpr UINT_PTR kReadTimer = 91;
+constexpr UINT kReadMessage = WM_APP + 291;
 constexpr double kAppearSeconds = .23, kLeaveSeconds = .145, kReplaceSeconds = .32;
 LauncherPanel* hooked = nullptr;
 
@@ -273,11 +275,11 @@ void LauncherPanel::Place() {
     TrackPanelScreen(scale);
 }
 
-bool LauncherPanel::Read(bool fresh) {
+bool LauncherPanel::Read(bool fresh, const double* around) {
     if (fresh) brightness = -1;
     int level = PlainTint() ? -1 : 0;
     if (style::Fluid() && !PlainTint()) {
-        double now = readability::Around(panelScreen, surface.Scale());
+        double now = around ? *around : readability::Around(panelScreen, surface.Scale());
         // Small changes are ignored (LiquidReadability.Hysteresis).
         if (now < 0 || (brightness >= 0 && std::abs(now - brightness) < .045)) return false;
         brightness = now;
@@ -1838,11 +1840,19 @@ std::optional<bool> LauncherPanel::HandlePanelHover(UINT& message, WPARAM& wPara
             return true;
         }
         if (wParam != kReadTimer) return Extra(message, wParam, lParam, result);  // the panel's own timers
-        // The backdrop may have changed under an open Fluid panel.
-        if (!closing && fade < 0 && appear >= 1 && Read(false)) {
-            AdvanceStatusMotion();
-        }
+        // The backdrop may have changed under an open Fluid panel. Looking takes longer than a frame: off this thread.
+        if (!closing && fade < 0 && appear >= 1 && style::Fluid() && !PlainTint())
+            dock_look::RunSample([target = surface.Handle(), box = panelScreen, scale = surface.Scale()] {
+                PostMessageW(target, kReadMessage, WPARAM(std::bit_cast<uint64_t>(readability::Around(box, scale))), MAKELPARAM(box.left, box.top));
+            });
         return true;
+    case kReadMessage: {
+        // Of the place the panel still has.
+        const double around = std::bit_cast<double>(uint64_t(wParam));
+        if (lParam == LPARAM(MAKELPARAM(panelScreen.left, panelScreen.top)) && !closing && fade < 0 && appear >= 1 && Read(false, &around))
+            AdvanceStatusMotion();
+        return true;
+    }
     case WM_MOUSEMOVE: {
         return ResetPanelHover(lParam, scale);
     }

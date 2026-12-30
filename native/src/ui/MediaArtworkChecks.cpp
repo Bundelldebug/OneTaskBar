@@ -1,9 +1,14 @@
 #include "ui/MediaCard.h"
 #include "gfx/FrameClock.h"
+#include "gfx/GradientStops.h"
 #include "gfx/Surface.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "PanelProbe.h"
+#include "ui/FluidLook.h"
+#include "ui/Material.h"
+#include "ui/TileOptics.h"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -141,11 +146,12 @@ void MediaCard::CheckPictures(auto& record) {
     const auto apart = Shown(surface.Handle());
     SaveProbeWindow(surface.Handle(), DataFolder() + L"\\media-card-pictures.png");
     // Drawing the whole card comes to its wave a little later than drawing the picture did, so the same moment is looked
-    // for within a few milliseconds. The bar has to be the same there to the pixel. Words are set to quarters of a pixel,
-    // so the edge of one above it may differ by what a quarter of cover gives through DirectWrite's gamma.
-    constexpr int kRounding = 3;  // blending twice rounds twice
-    constexpr float kTextGamma = 1.8f;
-    const int kWordEdge = int(255 * std::pow(.25f, 1 / kTextGamma));
+    // for within a few milliseconds. Words are set to quarters of a pixel, so the edge of one above the bar may differ by
+    // what a quarter of cover gives through DirectWrite's gamma. The bar's edges may differ by one of Direct2D's samples:
+    // the very same shape drawn at another whole pixel of its surface, as the picture is, came out so in 28 of 200 tries,
+    // by up to an eighth of the wave's strongest layer.
+    constexpr float kTextGamma = 1.8f, kEdgeSample = 1 / 8.f;
+    const int kWordEdge = int(255 * std::pow(.25f, 1 / kTextGamma)), kWaveEdge = int(std::ceil(kWaveCover * 255 * kEdgeSample));
     constexpr double kLatest = 4, kStep = .25;
     const double began = player.waveStart;
     RECT frame{};
@@ -166,7 +172,7 @@ void MediaCard::CheckPictures(auto& record) {
         for (int y = 0; y < down; ++y)
             for (int x = 0; x < across; ++x) {
                 const size_t at = size_t(y) * across + x;
-                const int allowed = y < barTop ? kWordEdge : kRounding;
+                const int allowed = y < barTop ? kWordEdge : kWaveEdge;
                 bool same = true;
                 for (int shift : {0, 8, 16}) same = same && std::abs(int(whole[at] >> shift & 255) - int(apart[at] >> shift & 255)) <= allowed;
                 found += !same;
@@ -197,6 +203,53 @@ void MediaCard::CheckPictures(auto& record) {
     player.Stop(surface.Handle());
 }
 
+// An element's glass, rims and lights, as an arriving panel draws them for every tile in every frame.
+static std::vector<UINT32> Element(ID2D1DeviceContext* context, bool afresh) {
+    constexpr UINT kSide = 240;
+    std::vector<UINT32> pixels(kSide * kSide);
+    const auto format = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+    Com<ID2D1Bitmap1> target, copy;
+    context->CreateBitmap({kSide, kSide}, nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, format), target.Put());
+    context->CreateBitmap({kSide, kSide}, nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, format), copy.Put());
+    if (!target || !copy) return {};
+    const auto box = D2D1::RectF(20, 20, 220, 220);
+    const std::function<void()> parts[] = {
+        [&] { fluid_look::Field(context, box, box, 30); },
+        [&] { material::GlassPlate(context, box, 30); },
+        [&] { material::Rim(context, box, 30); },
+        [&] { fluid_look::Rim(context, box, 30, 2, .3f); },
+        [&] { fluid_look::Sweep(context, box, 30, .5f); },
+        [&] { fluid_look::Orb(context, D2D1::Point2F(120, 120), 40, .2f); },
+        [&] { optics::Flare(context, box, 30, .5f, .1); },
+    };
+    context->SetTarget(target.Get());
+    context->BeginDraw();
+    context->Clear(D2D1::ColorF(0, 0));
+    for (const auto& part : parts) {
+        if (afresh) gradient::Release();
+        part();
+    }
+    if (FAILED(context->EndDraw())) return {};
+    context->SetTarget(nullptr);
+    D2D1_MAPPED_RECT map{};
+    if (FAILED(copy->CopyFromBitmap(nullptr, target.Get(), nullptr)) || FAILED(copy->Map(D2D1_MAP_OPTIONS_READ, &map))) return {};
+    for (UINT y = 0; y < kSide; ++y) std::copy_n(reinterpret_cast<const UINT32*>(map.bits + y * map.pitch), kSide, pixels.begin() + y * kSide);
+    copy->Unmap();
+    return pixels;
+}
+
+static void CheckGradients(auto& record, ID2D1DeviceContext* context) {
+    if (!context) return record(L"A context to draw the gradients with", false);
+    const auto afresh = Element(context, true);
+    const auto first = Element(context, false);
+    const unsigned made = gradient::Made();
+    bool same = !afresh.empty() && first == afresh && std::any_of(first.begin(), first.end(), [](UINT32 pixel) { return pixel != 0; });
+    for (int i = 0; i < 20; ++i) same = same && Element(context, false) == afresh;
+    record(L"An element drawn with kept gradient colours is the same to the pixel", same);
+    record(L"An element drawn again makes no gradient colours", made > 0 && gradient::Made() == made);
+    Log("media-art", "gradient colours made " + std::to_string(made) + ", after 20 more drawings " + std::to_string(gradient::Made()));
+}
+
 bool MediaCard::CheckArtwork() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     Json checks = Json::Array();
@@ -211,6 +264,7 @@ bool MediaCard::CheckArtwork() {
     CheckPictures(record);
     Com<ID2D1DeviceContext> a, b;
     Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, a.Put());
+    CheckGradients(record, a.Get());
     return CheckLargeArtwork(checks, passed, record, b, a);
 }
 }  // namespace otb

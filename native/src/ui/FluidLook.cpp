@@ -1,5 +1,6 @@
 #include "ui/FluidLook.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,7 +28,7 @@ Com<ID2D1LinearGradientBrush> Linear(ID2D1DeviceContext* context, const D2D1_GRA
                                      D2D1_POINT_2F to, float opacity = 1) {
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> brush;
-    if (SUCCEEDED(context->CreateGradientStopCollection(stops, count, collection.Put())))
+    if ((collection = gradient::Stops(context, stops, count)))
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), D2D1::BrushProperties(opacity), collection.Get(),
                                            brush.Put());
     return brush;
@@ -88,7 +89,7 @@ void fluid_look::Field(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, ID
         Com<ID2D1GradientStopCollection> collection;
         Com<ID2D1RadialGradientBrush> brush;
         D2D1_POINT_2F at = D2D1::Point2F(panel.left + w * pool.x, panel.top + h * pool.y);
-        if (SUCCEEDED(context->CreateGradientStopCollection(stops, 3, collection.Put())))
+        if ((collection = gradient::Stops(context, stops, 3)))
             context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(at, D2D1::Point2F(), w * pool.across, h * pool.down),
                                                D2D1::BrushProperties(alpha), collection.Get(), brush.Put());
         if (brush) context->FillGeometry(shape, brush.Get());
@@ -165,7 +166,7 @@ void fluid_look::Orb(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float ra
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> halo;
     float reach = r * 1.75f;
-    if (SUCCEEDED(context->CreateGradientStopCollection(glow, 4, collection.Put())))
+    if ((collection = gradient::Stops(context, glow, 4)))
         context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(), reach, reach),
                                            D2D1::BrushProperties(opacity), collection.Get(), halo.Put());
     if (halo) context->FillEllipse(D2D1::Ellipse(centre, reach, reach), halo.Get());
@@ -329,7 +330,7 @@ void fluid_look::Wipe(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> brush;
     float reach = std::max(14.f, h * .95f);
-    if (SUCCEEDED(context->CreateGradientStopCollection(glow, 3, collection.Put())))
+    if ((collection = gradient::Stops(context, glow, 3)))
         context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(), reach * .75f, reach), collection.Get(), brush.Put());
     if (brush) context->FillEllipse(D2D1::Ellipse(centre, reach * .75f, reach), brush.Get());
 }

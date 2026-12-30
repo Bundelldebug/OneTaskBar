@@ -1,4 +1,5 @@
 #include "gfx/Graphics.h"
+#include "gfx/GradientStops.h"
 
 #include <dxgi1_3.h>
 
@@ -99,7 +100,7 @@ void Graphics::Release() {
     output_icons::Release();
     blur_in::Release();
     draw::ForgetText();
-    material::Release();
+    gradient::Release();
     wc::ClearBackdropFactories();
     composition.Reset();
     wic.Reset();

@@ -1,5 +1,6 @@
 #include "custom/Look.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "launcher/NowBar.h"
 #include "ui/NowPlayerLayout.h"
 #include "ui/Headline.h"
@@ -275,6 +276,9 @@ void NowBar::StopBarMotion() {
         FrameClock::Instance().Stop(&sweep);
         FrameClock::Instance().Stop(&swap);
         swap = 1;
+        // The new cover's colour is taken where the bar is placed, which it is not until it comes back: its frames would
+        // wait for that for ever.
+        FrameClock::Instance().Stop(&waveFrames);
         RetireReference();
     }
     if (observed) observed();
@@ -627,7 +631,7 @@ void NowBar::ShapeGlow(D2D1_RECT_F& shape, auto& carved, ID2D1DeviceContext*& co
                                   {1.f, D2D1::ColorF(std::round(tone.r * 255 * .78f) / 255, std::round(tone.g * 255 * .78f) / 255, std::round(tone.b * 255 * .78f) / 255, 220 / 255.f)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> glass;
-    context->CreateGradientStopCollection(stops, 2, collection.Put());
+    collection = gradient::Stops(context, stops, 2);
     if (collection)
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, shape.top), D2D1::Point2F(0, shape.bottom)), collection.Get(), glass.Put());
     if (glass) {
@@ -1093,7 +1097,7 @@ void NowBar::Paint() {
             if ((bar->player.Rippling() || bar->toneAt >= 0) && !FrameClock::Instance().Running(&bar->waveFrames))
                 FrameClock::Instance().Run(&bar->waveFrames, [b = bar](double) {
                     if (b->shown) b->FrameDraw(false);
-                    return b->player.Rippling() || b->toneAt >= 0;
+                    return b->shown && (b->player.Rippling() || b->toneAt >= 0);
                 });
         }
     } waveFrames{this};

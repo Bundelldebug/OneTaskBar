@@ -1,4 +1,5 @@
 #include "desktop/WidgetGallery.h"
+#include "gfx/GradientStops.h"
 #include "desktop/WidgetCatalog.h"
 
 #include <windowsx.h>
@@ -156,7 +157,7 @@ void WidgetGallery::Tile(ID2D1DeviceContext* context, int index, const D2D1_RECT
     if (kind) {
         D2D1_GRADIENT_STOP stops[] = {{0.f, widgets::Rgb(kind->top)}, {1.f, widgets::Rgb(kind->bottom)}};
         Com<ID2D1GradientStopCollection> collection;
-        if (SUCCEEDED(context->CreateGradientStopCollection(stops, 2, collection.Put())))
+        if ((collection = gradient::Stops(context, stops, 2)))
             context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), D2D1::Point2F(x + w, y + h)), collection.Get(), own.Put());
     }
     if (own) context->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), own.Get());

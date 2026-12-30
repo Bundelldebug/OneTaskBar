@@ -1,5 +1,6 @@
 #include "launcher/DetailPanel.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "ui/Loc.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FrameTimer.h"
@@ -1236,7 +1237,7 @@ void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
     D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(colour::kWhite, 170 / 255.f)}, {1.f, D2D1::ColorF(colour::kWhite, 0 / 255.f)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> fade;
-    context->CreateGradientStopCollection(stops, 2, collection.Put());
+    collection = gradient::Stops(context, stops, 2);
     if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(0, area.bottom)), collection.Get(), fade.Put());
     context->PushLayer(D2D1::LayerParameters1(area, corners.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .45f, fade.Get()), nullptr);
     float scale = std::max(area.right / size.width, area.bottom / size.height);

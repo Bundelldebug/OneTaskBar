@@ -1,6 +1,7 @@
 // The island's pictures, measured from the owner's MacBook island videos (points taken as DIPs).
 #include "island/Island.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "ui/MediaCard.h"
 #include "ui/LiveActivityView.h"
 
@@ -142,7 +143,7 @@ void Island::BlendLevelColors(ID2D1DeviceContext*& context, float& radius, auto&
     D2D1_GRADIENT_STOP stops[] = {{0.f, mix(colour::kLightDeep, colour::kLightSky)}, {.5f, mix(colour::kLightCyan, colour::kLightBlue)}, {1.f, mix(colour::kLightBlue, colour::kLightIce)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> blue;
-    context->CreateGradientStopCollection(stops, 3, collection.Put());
+    collection = gradient::Stops(context, stops, 3);
     if (collection)
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(filled.left, 0), D2D1::Point2F(filled.right, 0)),
                                            collection.Get(), blue.Put());

@@ -1,5 +1,6 @@
 #include "desktop/WidgetTiles.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -12,7 +13,7 @@ void WidgetTile::DrawBriefing(ID2D1DeviceContext* context, const TileScheme& sch
     Com<ID2D1GradientStopCollection> stops;
     Com<ID2D1LinearGradientBrush> glow;
     D2D1_GRADIENT_STOP colours[] = {{0, D2D1::ColorF(colour::kBriefingStart)}, {1, D2D1::ColorF(colour::kBriefingEnd)}};
-    context->CreateGradientStopCollection(colours, 2, stops.Put());
+    stops = gradient::Stops(context, colours, 2);
     if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 14), D2D1::Point2F(0, 48)), stops.Get(), glow.Put());
     if (glow) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(34, 32), 17, 17), glow.Get());
     glyphs::Draw(context, "brightness", D2D1::ColorF(colour::kWhite), D2D1::Point2F(34, 32), 21);

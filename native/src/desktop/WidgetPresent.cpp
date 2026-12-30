@@ -8,6 +8,7 @@
 
 #include "custom/Widgets.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include <d2d1effects.h>
 #include "desktop/DesktopWidgets.h"
 #include "desktop/WidgetCatalog.h"
@@ -36,7 +37,7 @@ Com<ID2D1LinearGradientBrush> Gradient(ID2D1DeviceContext* context, std::initial
     std::vector<D2D1_GRADIENT_STOP> list(stops);
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> brush;
-    context->CreateGradientStopCollection(list.data(), UINT32(list.size()), collection.Put());
+    collection = gradient::Stops(context, list.data(), UINT32(list.size()));
     if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), collection.Get(), brush.Put());
     return brush;
 }
@@ -46,7 +47,7 @@ void Pool(ID2D1DeviceContext* context, const D2D1_RECT_F& card, D2D1_POINT_2F at
     D2D1_GRADIENT_STOP stops[] = {{0.f, colour}, {1.f, D2D1::ColorF(colour.r, colour.g, colour.b, 0)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> brush;
-    if (SUCCEEDED(context->CreateGradientStopCollection(stops, 2, collection.Put())))
+    if ((collection = gradient::Stops(context, stops, 2)))
         context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(at, D2D1::Point2F(), across, down), collection.Get(), brush.Put());
     if (brush) context->FillRectangle(card, brush.Get());
 }

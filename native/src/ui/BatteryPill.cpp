@@ -1,5 +1,6 @@
 #include "ui/BatteryPill.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 
 #include <algorithm>
 #include <cmath>
@@ -106,7 +107,7 @@ static Com<ID2D1LinearGradientBrush> MakeChargeBrush(ID2D1DeviceContext*& contex
     D2D1_GRADIENT_STOP stops[] = {{0.f, mix(purple, cyan)}, {.48f, mix(cyan, blue)}, {1.f, mix(blue, purple)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> run;
-    context->CreateGradientStopCollection(stops, 3, collection.Put());
+    collection = gradient::Stops(context, stops, 3);
     if (collection)
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(left, 0), D2D1::Point2F(std::max(left + 1, right), 0)),
                                            collection.Get(), run.Put());

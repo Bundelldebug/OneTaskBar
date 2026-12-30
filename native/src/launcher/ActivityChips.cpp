@@ -1,5 +1,6 @@
 #include "ui/Headline.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "ui/CompactActivityFace.h"
 #include "launcher/ActivityChips.h"
 #include "core/RustFeatures.h"
@@ -93,7 +94,7 @@ Com<ID2D1Brush> ChargeBrush(ID2D1DeviceContext* context, const D2D1_RECT_F& box)
     D2D1_GRADIENT_STOP stops[] = {{0.f, Rgb(colour::kChargeBlue)}, {.48f, Rgb(colour::kChargeDeep)}, {1.f, Rgb(colour::kChargeViolet)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> run;
-    context->CreateGradientStopCollection(stops, 3, collection.Put());
+    collection = gradient::Stops(context, stops, 3);
     if (collection)
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)),
                                            collection.Get(), run.Put());
@@ -109,7 +110,7 @@ void Glow(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D
                                   {1.f, D2D1::ColorF(colour.r, colour.g, colour.b, 0)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1RadialGradientBrush> brush;
-    context->CreateGradientStopCollection(stops, 3, collection.Put());
+    collection = gradient::Stops(context, stops, 3);
     if (!collection) return;
     float reach = std::max(60.f, (box.right - box.left) * .78f);
     context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(from, D2D1::Point2F(0, 0), reach, (box.bottom - box.top) * 1.1f),

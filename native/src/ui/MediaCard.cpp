@@ -1,5 +1,6 @@
 #include "ui/MediaCard.h"
 #include "gfx/Colours.h"
+#include "gfx/GradientStops.h"
 #include "shell/SamsungSelect.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FrameTimer.h"
@@ -373,7 +374,7 @@ void MediaCard::DrawMoving(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, 
         ++wavesDrawn;
         double phase = (FrameClock::Milliseconds() - waveStart) / 1000.0 * 2.7;
         D2D1_COLOR_F light = D2D1::ColorF((accent.r + 1) / 2, (accent.g + 1) / 2, (accent.b + 1) / 2, 112 / 255.f);
-        D2D1_COLOR_F layers[] = {light, D2D1::ColorF(colour::kWhite, 144 / 255.f), WithAlpha(accent, 144 / 255.f)};
+        D2D1_COLOR_F layers[] = {light, D2D1::ColorF(colour::kWhite, kWaveCover), WithAlpha(accent, kWaveCover)};
         for (int layer = 0; layer < 3; ++layer) {
             auto shape = WaveShape(bar.left + kInset, length, y, std::max(0.f, y - bar.top - 3) * (1 - layer * .14) * waveStrength, phase, layer);
             brush->SetColor(layers[layer]);
@@ -404,7 +405,7 @@ void MediaCard::DrawCoverSymbol(ID2D1DeviceContext*& context, auto& media, D2D1_
     D2D1_GRADIENT_STOP shadeStops[] = {{0.f, D2D1::ColorF(colour::kBlack, 0 / 255.f)}, {1.f, D2D1::ColorF(colour::kBlack, 225 / 255.f)}};
     Com<ID2D1GradientStopCollection> shadeCollection;
     Com<ID2D1LinearGradientBrush> shade;
-    context->CreateGradientStopCollection(shadeStops, 2, shadeCollection.Put());
+    shadeCollection = gradient::Stops(context, shadeStops, 2);
     float shadeTop = cover.bottom - 100;
     if (shadeCollection)
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, shadeTop), D2D1::Point2F(0, cover.bottom)), shadeCollection.Get(), shade.Put());
@@ -889,7 +890,7 @@ void MediaCard::DrawArtworkSurface(ID2D1DeviceContext* context, const D2D1_RECT_
     D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(tone.r, tone.g, tone.b, 176 / 255.f)}, {1.f, D2D1::ColorF(tone.r, tone.g, tone.b, 196 / 255.f)}};
     Com<ID2D1GradientStopCollection> collection;
     Com<ID2D1LinearGradientBrush> tint;
-    context->CreateGradientStopCollection(stops, 2, collection.Put());
+    collection = gradient::Stops(context, stops, 2);
     if (collection)
         context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, rect.top), D2D1::Point2F(0, rect.bottom)), collection.Get(), tint.Put());
     if (tint) context->FillRectangle(rect, tint.Get());

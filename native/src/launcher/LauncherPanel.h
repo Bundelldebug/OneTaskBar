@@ -257,7 +257,7 @@ private:
     D2D1_RECT_F activityContentPose{};
     Bud activityBud;
     // The Fluid UI's readability step for the panel at its place; true when it changed.
-    bool Read(bool fresh);
+    bool Read(bool fresh, const double* around = nullptr);  // `around`: already looked at
     void DrawGlass(const D2D1_RECT_F& shape, float corner = -1);
     void Motion(float opacity, float scale, float originX, float originYFraction, float shift);
     void FadeAway();
