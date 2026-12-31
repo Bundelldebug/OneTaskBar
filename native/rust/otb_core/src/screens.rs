@@ -91,7 +91,7 @@ pub extern "C" fn otb_screens_keep(on: bool) {
 #[no_mangle]
 pub extern "C" fn otb_screens_note() {
     let now = unsafe { GetTickCount64() };
-    if !ON.load(Ordering::Acquire) || WAITING.load(Ordering::Acquire) || now - NOTED.load(Ordering::Acquire) < 15_000 || NOTING.swap(true, Ordering::AcqRel) {
+    if !ON.load(Ordering::Acquire) || WAITING.load(Ordering::Acquire) || now.saturating_sub(NOTED.load(Ordering::Acquire)) < 15_000 || NOTING.swap(true, Ordering::AcqRel) {
         return;
     }
     NOTED.store(now, Ordering::Release);

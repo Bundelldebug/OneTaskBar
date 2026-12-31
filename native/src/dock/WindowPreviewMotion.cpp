@@ -8,7 +8,6 @@
 
 namespace otb {
 namespace {
-constexpr UINT_PTR kAfterClose = 4;
 float Ease(double time, double duration) {
     float t = float(std::clamp(time / duration, 0., 1.));
     return t * t * (3 - 2 * t);
@@ -137,7 +136,7 @@ void WindowPreviews::BeginClose(HWND source) {
     GetWindowThreadProcessId(source, &closingPid);
     if (!style::Animations()) {
         SendClose();
-        SetTimer(surface.Handle(), kAfterClose, 90, nullptr);
+        SetTimer(surface.Handle(), kRebuildTimer, 90, nullptr);
         return;
     }
     // Let the real thumbnail fade before asking its owner to close. If a save dialog vetoes closure,
@@ -151,7 +150,7 @@ void WindowPreviews::BeginClose(HWND source) {
         UpdateThumbnails();
         if (t == 1) {
             SendClose();
-            SetTimer(surface.Handle(), kAfterClose, 90, nullptr);
+            SetTimer(surface.Handle(), kRebuildTimer, 90, nullptr);
         }
         return t < 1;
     });

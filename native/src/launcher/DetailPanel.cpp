@@ -1156,9 +1156,9 @@ void DetailPanel::ChooseOutput(int index) {
     std::wstring id = outputs[index].id;
     HWND window = surface.Handle();
     background::Run("DetailPanel.ChooseOutput", [id, window] {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         bool done = SetAudioOutput(id);
-        CoUninitialize();
+        if (SUCCEEDED(com)) CoUninitialize();
         PostMessageW(window, kOutputMessage, done ? 1 : 0, 0);
     });
 }

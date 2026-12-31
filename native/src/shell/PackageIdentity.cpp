@@ -133,7 +133,7 @@ bool identity::Relaunch(const std::wstring& arguments) {
     CoTaskMemFree(local);
     if (_wcsicmp(self, expected.c_str()) != 0) return false;
     if (Elevated()) return HandToShell(arguments);
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     bool started = false;
     {
         Com<IApplicationActivationManager> manager;
@@ -144,7 +144,7 @@ bool identity::Relaunch(const std::wstring& arguments) {
             Log("identity", started ? "relaunched with the package identity" : "package start refused " + std::to_string(result));
         }
     }
-    CoUninitialize();
+    if (SUCCEEDED(com)) CoUninitialize();
     // Issue 35: on some PCs the activation manager refuses the package start although the registration is fine; the
     // shell's own start (as for elevated starts) is tried then, before staying without the identity.
     if (!started) started = HandToShell(arguments);

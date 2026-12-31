@@ -273,7 +273,7 @@ bool Outdated() {
 }
 
 std::wstring Set(bool on) {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const bool before = Registered();
     changing = true;  // the earlier helper must not start again while its file is replaced
     outside::Result result = outside::Run(on ? L"--admin-elevate on" : L"--admin-elevate off", 190);
@@ -294,7 +294,7 @@ std::wstring Set(bool on) {
     } else {
         message = L"관리자 권한 설정을 저장하지 못했습니다";
     }
-    CoUninitialize();
+    if (SUCCEEDED(com)) CoUninitialize();
     return message;
 }
 
@@ -439,7 +439,7 @@ int RunHelper() {
 
 void RunElevate(const std::wstring& commandLine) {
     bool on = outside::Word(commandLine, L"--admin-elevate") == L"on";
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     wchar_t self[MAX_PATH];
     outside::Result result = outside::Result::kFailed;
     std::wstring sid = logon::CurrentSid();
@@ -461,18 +461,23 @@ void RunElevate(const std::wstring& commandLine) {
         }
     }
     outside::Finish(commandLine, result);
+    if (SUCCEEDED(com)) CoUninitialize();
 }
 
 int RunRegister(const std::wstring& commandLine) {
     size_t at = commandLine.find(L"--admin-register ");
     if (at == std::wstring::npos || !SelfElevated()) return 2;
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     bool on = outside::Word(commandLine, L"--admin-register") == L"on";
     size_t sid = commandLine.find(L' ', at + 17);
     // A standard user entering another account's password would register the task for that account instead.
-    if (sid == std::wstring::npos || commandLine.compare(sid + 1, logon::CurrentSid().size(), logon::CurrentSid()) != 0) return 3;
+    if (sid == std::wstring::npos || commandLine.compare(sid + 1, logon::CurrentSid().size(), logon::CurrentSid()) != 0) {
+        if (SUCCEEDED(com)) CoUninitialize();
+        return 3;
+    }
     bool done = Register(on);
     Log("admin", std::string(on ? "register " : "remove ") + (done ? "done" : "failed"));
+    if (SUCCEEDED(com)) CoUninitialize();
     return done ? 0 : 1;
 }
 

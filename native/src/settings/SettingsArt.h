@@ -30,5 +30,7 @@ bool ChargePreviewRunning();
 void Picture(ID2D1DeviceContext* context, const std::wstring& path, const D2D1_RECT_F& box, float radius);
 // The "배경에 맞춤" dot.
 D2D1_COLOR_F WallpaperAccent();
+// Releases cached Direct2D bitmaps owned by the settings artwork helpers.
+void ReleaseArt();
 
 }  // namespace otb::settings

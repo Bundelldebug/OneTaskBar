@@ -47,6 +47,7 @@ NoticePanel::NoticePanel() : LauncherPanel(L"One TaskBar · notifications", kRad
 
 NoticePanel::~NoticePanel() {
     FrameClock::Instance().Stop(&reshaping);
+    FrameClock::Instance().Stop(&swipe);
     if (frontHook) UnhookWinEvent(frontHook);
     if (watching == this) watching = nullptr;
 }
@@ -820,6 +821,8 @@ std::optional<bool> NoticePanel::HandleNoticeSurface(UINT& message, WPARAM& wPar
     switch (message) {
     case WM_SHOWWINDOW:
         if (!wParam) {
+            FrameClock::Instance().Stop(&swipe);
+            swipe = Swipe{};
             player.Stop(surface.Handle());
             session.reset();
             if (!probe) media = {};

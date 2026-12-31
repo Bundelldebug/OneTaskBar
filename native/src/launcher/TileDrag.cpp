@@ -160,7 +160,11 @@ void TileDrag::Start(float x, float y) {
     edge = groupHold = reorderHold = 0;
     last = D2D1::Point2F(x, y);
     const int idx = Find(source);
-    sourceFolder = idx >= 0 && places[idx].folder;
+    if (idx < 0 || idx >= int(places.size())) {
+        dragging = false;
+        return;
+    }
+    sourceFolder = places[idx].folder;
     const D2D1_RECT_F rect = places[idx].rect;
     size = D2D1::SizeF(rect.right - rect.left, rect.bottom - rect.top);
     host.resetPresses();
@@ -212,6 +216,7 @@ void TileDrag::ApplyReorder(int target, bool after, int moving) {
         for (int i = 0; i < int(places.size()); ++i)
             if (i != moving) order.push_back(i);
         auto anchor = std::find(order.begin(), order.end(), target);
+        if (anchor == order.end()) return;
         order.insert(anchor + (after ? 1 : 0), moving);
         for (int slot = 0; slot < int(order.size()); ++slot) {
             const Place& place = places[order[slot]];

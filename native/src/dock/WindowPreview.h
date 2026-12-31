@@ -147,6 +147,7 @@ private:
     int pages = 1;
 
     // The plate: the heading, the tiles (title row, picture, thin frame) and the foot. kHeight holds the tallest one.
+    static constexpr UINT_PTR kRebuildTimer = 4;
     static constexpr float kSide = 16, kHead = 38, kFoot = 12, kTitle = 30, kFrame = 4, kGap = 8, kRadius = 8, kPlayer = 36, kHeight = 314 + kPlayer;
     D2D1_RECT_F plate{}, fromPlate{}, toPlate{};
     std::wstring drawnName, priorName;

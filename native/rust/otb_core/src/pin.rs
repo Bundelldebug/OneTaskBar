@@ -12,6 +12,7 @@ use crate::pick::{beyond, inside, mix, paper, scale_at, Canvas};
 use crate::layouts::program_of;
 use crate::window_ops::back_on_screen;
 use core::ffi::c_void;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::w;
@@ -236,123 +237,183 @@ impl Pin {
 }
 
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    let Some(pin) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Pin).as_mut() else { return DefWindowProcW(window, message, w, l) };
+    let Some(cell) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *const RefCell<Pin>).as_ref() else { return DefWindowProcW(window, message, w, l) };
+    // Never hold a RefMut across Win32 calls that can synchronously re-enter this procedure (SetCapture, ReleaseCapture, DoDragDrop, DefWindowProcW).
     match message {
         // Keep the normal caption drag and leave text notes alone.
-        WM_NCHITTEST if pin.note.is_none() && (pin.ink.armed() || pin.ink.drawing()
-            || GetKeyState(VK_SHIFT.0.into()) < 0 || GetKeyState(VK_CONTROL.0.into()) < 0) => {
-            return LRESULT(HTCLIENT as isize);
+        WM_NCHITTEST => {
+            let hit_client = cell.try_borrow().ok().is_some_and(|pin| {
+                pin.note.is_none() && (pin.ink.armed() || pin.ink.drawing()
+                    || GetKeyState(VK_SHIFT.0.into()) < 0 || GetKeyState(VK_CONTROL.0.into()) < 0)
+            });
+            return LRESULT((if hit_client { HTCLIENT } else { HTCAPTION }) as isize);
         }
-        WM_LBUTTONDOWN if pin.note.is_none() => {
-            if pin.ink.begin(w.0, pin.point(l)) {
+        WM_LBUTTONDOWN => {
+            let began = cell.try_borrow_mut().ok().is_some_and(|mut pin| {
+                if pin.note.is_some() { return false; }
+                let pt = pin.point(l);
+                pin.ink.begin(w.0, pt)
+            });
+            if began {
                 SetCapture(window);
-                pin.redraw(window);
+                if let Ok(mut pin) = cell.try_borrow_mut() { pin.redraw(window); }
             }
         }
-        WM_MOUSEMOVE | WM_LBUTTONUP if pin.ink.drawing() => {
-            pin.ink.extend(pin.point(l));
-            if message == WM_LBUTTONUP {
-                pin.ink.finish();
+        WM_MOUSEMOVE | WM_LBUTTONUP => {
+            let mut handled_ink = false;
+            let mut release_after = false;
+            let mut drag_dib: Option<Vec<u32>> = None;
+            if let Ok(mut pin) = cell.try_borrow_mut() {
+                if pin.ink.drawing() {
+                    let pt = pin.point(l);
+                    pin.ink.extend(pt);
+                    if message == WM_LBUTTONUP {
+                        pin.ink.finish();
+                        pin.drag_base = None;
+                        release_after = true;
+                    }
+                    pin.redraw(window);
+                    handled_ink = true;
+                } else if message == WM_MOUSEMOVE && pin.middle.is_some_and(|at| pulled(at, pin.scale)) {
+                    pin.middle = None;
+                    drag_dib = Some(crate::clip::marked_bitmap(&pin.piece, pin.width, pin.height, &pin.ink));
+                }
             }
-            pin.redraw(window);
-            if message == WM_LBUTTONUP {
-                pin.drag_base = None;
+            if release_after {
                 let _ = ReleaseCapture();
+            } else if let Some(dib) = drag_dib {
+                let _ = ReleaseCapture();
+                crate::outbound::image(&dib, true);
+            } else if !handled_ink {
+                return DefWindowProcW(window, message, w, l);
             }
         }
-        WM_NCMBUTTONDOWN | WM_MBUTTONDOWN if pin.note.is_none() && !pin.ink.drawing() => {
-            pin.middle = pointer();
-            SetCapture(window);
-        }
-        WM_MOUSEMOVE if pin.middle.is_some_and(|at| pulled(at, pin.scale)) => {
-            pin.middle = None;
-            let dib = crate::clip::marked_bitmap(&pin.piece, pin.width, pin.height, &pin.ink);
-            let _ = ReleaseCapture();
-            crate::outbound::image(&dib, true);
+        WM_NCMBUTTONDOWN | WM_MBUTTONDOWN => {
+            let capture = cell.try_borrow_mut().ok().is_some_and(|mut pin| {
+                if pin.note.is_some() || pin.ink.drawing() { return false; }
+                pin.middle = pointer();
+                true
+            });
+            if capture {
+                SetCapture(window);
+            }
         }
         WM_CAPTURECHANGED => {
-            pin.middle = None;
-            pin.ink.finish();
-            pin.drag_base = None;
+            if let Ok(mut pin) = cell.try_borrow_mut() {
+                pin.middle = None;
+                pin.ink.finish();
+                pin.drag_base = None;
+            }
         }
-        WM_RBUTTONUP if pin.note.is_none() && w.0 & 12 == 12 && !pin.ink.drawing() => {
-            if pin.ink.redo() {
-                pin.redraw(window);
+        WM_RBUTTONUP => {
+            enum Act { Default, None, ReleaseUndo, Leave }
+            let act = cell.try_borrow_mut().ok().map_or(Act::Default, |mut pin| {
+                if pin.note.is_none() && w.0 & 12 == 12 && !pin.ink.drawing() {
+                    if pin.ink.redo() { pin.redraw(window); }
+                    Act::None
+                } else if pin.note.is_none() && w.0 & 4 != 0 {
+                    let drawing = pin.ink.drawing();
+                    if pin.ink.undo() { pin.redraw(window); }
+                    if drawing {
+                        pin.drag_base = None;
+                        Act::ReleaseUndo
+                    } else {
+                        Act::None
+                    }
+                } else {
+                    Act::Leave
+                }
+            });
+            match act {
+                Act::ReleaseUndo => { let _ = ReleaseCapture(); }
+                Act::Leave => { if let Ok(mut pin) = cell.try_borrow_mut() { pin.leave(); } }
+                Act::Default => return DefWindowProcW(window, message, w, l),
+                Act::None => {}
             }
         }
         WM_KILLFOCUS => {
-            pin.ink.cancel_tool();
+            if let Ok(mut pin) = cell.try_borrow_mut() {
+                pin.ink.cancel_tool();
+            }
             return DefWindowProcW(window, message, w, l);
         }
-        WM_KEYDOWN if pin.note.is_none() && !pin.ink.drawing() && pin.middle.is_none() => {
-            if let Some(action) = crate::pin_keys::action(w.0, GetKeyState(VK_SHIFT.0.into()) < 0) {
-                pin.adjust(window, action);
-                return LRESULT(0);
-            }
-            if l.0 & (1 << 30) != 0 {
-                return LRESULT(0);
-            }
-            match w.0 {
-                key if pin.ink.arm(key) => {}
-                _ if w.0 as u16 == VK_ESCAPE.0 && pin.ink.cancel_tool() => {}
-                0x5a if pin.ink.undo() => pin.redraw(window),
-                0x59 if pin.ink.redo() => pin.redraw(window),
-                0x30 | 0x31 | 0x46 | 0x52 | 0x4c | 0x48 | 0x56 | 0x32 => pin.view_key(window, w.0),
-                _ if w.0 as u16 == VK_ESCAPE.0 => pin.leave(),
-                _ => return DefWindowProcW(window, message, w, l),
+        WM_KEYDOWN => {
+            enum KeyAct { Default, None, Leave }
+            let act = cell.try_borrow_mut().ok().map_or(KeyAct::Default, |mut pin| {
+                if pin.note.is_some() || pin.ink.drawing() || pin.middle.is_some() {
+                    return KeyAct::Default;
+                }
+                if let Some(action) = crate::pin_keys::action(w.0, GetKeyState(VK_SHIFT.0.into()) < 0) {
+                    pin.adjust(window, action);
+                    return KeyAct::None;
+                }
+                if l.0 & (1 << 30) != 0 {
+                    return KeyAct::None;
+                }
+                match w.0 {
+                    key if pin.ink.arm(key) => KeyAct::None,
+                    _ if w.0 as u16 == VK_ESCAPE.0 && pin.ink.cancel_tool() => KeyAct::None,
+                    0x5a if pin.ink.undo() => { pin.redraw(window); KeyAct::None }
+                    0x59 if pin.ink.redo() => { pin.redraw(window); KeyAct::None }
+                    0x30 | 0x31 | 0x46 | 0x52 | 0x4c | 0x48 | 0x56 | 0x32 => { pin.view_key(window, w.0); KeyAct::None }
+                    _ if w.0 as u16 == VK_ESCAPE.0 => KeyAct::Leave,
+                    _ => KeyAct::Default,
+                }
+            });
+            match act {
+                KeyAct::Leave => { if let Ok(mut pin) = cell.try_borrow_mut() { pin.leave(); } }
+                KeyAct::Default => return DefWindowProcW(window, message, w, l),
+                KeyAct::None => {}
             }
         }
-        WM_RBUTTONUP if pin.note.is_none() && w.0 & 4 != 0 => {
-            let drawing = pin.ink.drawing();
-            if pin.ink.undo() {
-                pin.redraw(window);
-            }
-            if drawing {
-                pin.drag_base = None;
+        WM_NCMBUTTONUP | WM_MBUTTONUP => {
+            let bytes = cell.try_borrow_mut().ok().and_then(|mut pin| {
+                pin.middle.take()?;
+                Some(crate::clip::marked_bitmap(&pin.piece, pin.width, pin.height, &pin.ink))
+            });
+            if let Some(bytes) = bytes {
                 let _ = ReleaseCapture();
+                crate::clip::copy_bitmap(window, &bytes);
+            } else {
+                return DefWindowProcW(window, message, w, l);
             }
         }
-        WM_RBUTTONUP => pin.leave(),
-        WM_NCMBUTTONUP | WM_MBUTTONUP if pin.middle.take().is_some() => {
-            let bytes = crate::clip::marked_bitmap(&pin.piece, pin.width, pin.height, &pin.ink);
-            let _ = ReleaseCapture();
-            crate::clip::copy_bitmap(window, &bytes);
-        }
-        WM_NCHITTEST => return LRESULT(HTCAPTION as isize),
         WM_MOUSEWHEEL => {
-            let steps = crate::window_ops::otb_wheel_notches(&mut pin.rest, i32::from((w.0 >> 16) as u16 as i16));
-            if steps == 0 {
-                return LRESULT(0);
-            }
             let mut at = RECT::default();
             let _ = GetWindowRect(window, &mut at);
-            if w.0 & 0x8 != 0 {
-                pin.alpha = (pin.alpha + steps as f32 * 0.1).clamp(0.2, 1.);
-            } else {
-                pin.resized(steps);
+            if let Ok(mut pin) = cell.try_borrow_mut() {
+                let steps = crate::window_ops::otb_wheel_notches(&mut pin.rest, i32::from((w.0 >> 16) as u16 as i16));
+                if steps == 0 {
+                    return LRESULT(0);
+                }
+                if w.0 & 0x8 != 0 {
+                    pin.alpha = (pin.alpha + steps as f32 * 0.1).clamp(0.2, 1.);
+                } else {
+                    pin.resized(steps);
+                }
+                let (width, height) = pin.shown();
+                pin.show(window, POINT { x: (at.left + at.right - width) / 2, y: (at.top + at.bottom - height) / 2 });
+                pin.remember(window);
             }
-            let (width, height) = pin.shown();
-            pin.show(window, POINT { x: (at.left + at.right - width) / 2, y: (at.top + at.bottom - height) / 2 });
-            pin.remember(window);
         }
-        WM_EXITSIZEMOVE => pin.remember(window),
+        WM_EXITSIZEMOVE => { if let Ok(mut pin) = cell.try_borrow_mut() { pin.remember(window); } }
         WM_DISPLAYCHANGE => back_on_screen(window),
-        WM_NCRBUTTONUP | WM_NCLBUTTONDBLCLK | WM_CLOSE => pin.leave(),
-        WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => pin.leave(),
+        WM_NCRBUTTONUP | WM_NCLBUTTONDBLCLK | WM_CLOSE => { if let Ok(mut pin) = cell.try_borrow_mut() { pin.leave(); } }
         _ => return DefWindowProcW(window, message, w, l),
     }
     LRESULT(0)
 }
 
-fn live(mut pin: Box<Pin>, at: POINT) {
+fn live(pin: Box<Pin>, at: POINT) {
     unsafe {
         let Ok(instance) = GetModuleHandleW(None) else { return };
         let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance.into(), hCursor: LoadCursorW(None, IDC_SIZEALL).unwrap_or_default(), lpszClassName: w!("OneTaskBar.Native.Pin"), ..Default::default() };
         RegisterClassW(&class);
         let style = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
         let Ok(window) = CreateWindowExW(style, class.lpszClassName, w!("One TaskBar"), WS_POPUP, at.x, at.y, pin.width, pin.height, None, None, Some(instance.into()), None) else { return };
-        SetWindowLongPtrW(window, GWLP_USERDATA, &mut *pin as *mut Pin as isize);
-        pin.show(window, at);
+        let cell = Box::new(RefCell::new(*pin));
+        SetWindowLongPtrW(window, GWLP_USERDATA, &*cell as *const RefCell<Pin> as isize);
+        cell.borrow_mut().show(window, at);
         let _ = ShowWindow(window, SW_SHOWNA);
         LAST.store(window.0 as isize, Ordering::Release);
         let mut message = MSG::default();
@@ -400,34 +461,48 @@ struct Shot {
 }
 
 unsafe extern "system" fn shot_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    let Some(shot) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Shot).as_mut() else { return DefWindowProcW(window, message, w, l) };
+    let Some(cell) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *const RefCell<Shot>).as_ref() else { return DefWindowProcW(window, message, w, l) };
     match message {
         WM_LBUTTONDOWN => {
-            shot.press = pointer();
+            if let Ok(mut shot) = cell.try_borrow_mut() {
+                shot.press = pointer();
+            }
             let _ = KillTimer(Some(window), 1);
             SetCapture(window);
         }
-        WM_CAPTURECHANGED if shot.press.take().is_some() => {
-            SetTimer(Some(window), 1, STAYS, None);
+        WM_CAPTURECHANGED => {
+            let had_press = cell.try_borrow_mut().ok().is_some_and(|mut shot| shot.press.take().is_some());
+            if had_press {
+                SetTimer(Some(window), 1, STAYS, None);
+            }
         }
-        WM_MOUSEMOVE if shot.press.is_some() => {
-            if shot.press.is_some_and(|at| pulled(at, shot.small.scale)) {
-                shot.press = None;
-                let Some((pixels, width, height)) = &shot.whole else { return LRESULT(0) };
-                let dib = crate::clip::marked_bitmap(pixels, *width, *height, &Ink::default());
+        WM_MOUSEMOVE => {
+            let dib = cell.try_borrow_mut().ok().and_then(|mut shot| {
+                if shot.press.is_some_and(|at| pulled(at, shot.small.scale)) {
+                    shot.press = None;
+                    let (pixels, width, height) = shot.whole.as_ref()?;
+                    Some(crate::clip::marked_bitmap(pixels, *width, *height, &Ink::default()))
+                } else {
+                    None
+                }
+            });
+            if let Some(dib) = dib {
                 let _ = ReleaseCapture();
                 if crate::outbound::image(&dib, false) {
                     PostQuitMessage(0);
                 } else {
                     SetTimer(Some(window), 1, STAYS, None);
                 }
+            } else {
+                // Looked at, it stays.
+                let _ = SetTimer(Some(window), 1, STAYS, None);
             }
         }
-        // Looked at, it stays.
-        WM_MOUSEMOVE => _ = SetTimer(Some(window), 1, STAYS, None),
         WM_LBUTTONUP => {
-            let whole = shot.whole.take();
-            if shot.press.take().is_some() {
+            let (whole, had_press) = cell.try_borrow_mut().ok().map_or((None, false), |mut shot| {
+                (shot.whole.take(), shot.press.take().is_some())
+            });
+            if had_press {
                 let _ = ReleaseCapture();
             }
             if let Some((piece, width, height)) = whole {
@@ -453,7 +528,7 @@ fn wait_in_corner(whole: (Vec<u32>, i32, i32), near: POINT) {
     let (piece, width, height) = &whole;
     // Small enough to be out of the way, and never larger than it is.
     let size = (240. * scale / *width as f32).min(160. * scale / *height as f32).min(1.);
-    let mut shot = Box::new(Shot { press: None, small: Pin { middle: None, drag_base: None, ink: Ink::default(), piece: shrunk(piece, *width, *height, size), width: (*width as f32 * size).round().max(1.) as i32, height: (*height as f32 * size).round().max(1.) as i32, scale, size: 1., alpha: 1., rest: 0, note: None }, whole: Some(whole) });
+    let shot = Shot { press: None, small: Pin { middle: None, drag_base: None, ink: Ink::default(), piece: shrunk(piece, *width, *height, size), width: (*width as f32 * size).round().max(1.) as i32, height: (*height as f32 * size).round().max(1.) as i32, scale, size: 1., alpha: 1., rest: 0, note: None }, whole: Some(whole) };
     let gap = (16. * scale) as i32;
     let at = POINT { x: work.right - gap - shot.small.width, y: work.bottom - gap - shot.small.height };
     unsafe {
@@ -462,8 +537,9 @@ fn wait_in_corner(whole: (Vec<u32>, i32, i32), near: POINT) {
         RegisterClassW(&class);
         let style = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let Ok(window) = CreateWindowExW(style, class.lpszClassName, w!("One TaskBar"), WS_POPUP, at.x, at.y, shot.small.width, shot.small.height, None, None, Some(instance.into()), None) else { return };
-        SetWindowLongPtrW(window, GWLP_USERDATA, &mut *shot as *mut Shot as isize);
-        shot.small.show(window, at);
+        let cell = Box::new(RefCell::new(shot));
+        SetWindowLongPtrW(window, GWLP_USERDATA, &*cell as *const RefCell<Shot> as isize);
+        cell.borrow_mut().small.show(window, at);
         let _ = ShowWindow(window, SW_SHOWNA);
         // The one before makes room.
         let before = SHOT.swap(window.0 as isize, Ordering::AcqRel);

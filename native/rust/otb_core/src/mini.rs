@@ -5,6 +5,7 @@ use crate::files::aside;
 use crate::pick::scale_at;
 use crate::window_ops::{back_on_screen, otb_wheel_notches, Window};
 use core::ffi::c_void;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
@@ -56,16 +57,6 @@ impl Mini {
         let _ = DwmUpdateThumbnailProperties(self.picture, &how);
     }
 
-    /// About its middle, as wide as wished.
-    unsafe fn resize(&mut self, window: HWND, width: i32) {
-        let (width, height) = fitted(self.shape, width, self.scale);
-        self.width = width;
-        let mut at = RECT::default();
-        let _ = GetWindowRect(window, &mut at);
-        let _ = SetWindowPos(window, None, (at.left + at.right - width) / 2, (at.top + at.bottom - height) / 2, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
-        self.lay(window);
-    }
-
     /// The inside of the source, whose shape may have changed. None when it is gone.
     unsafe fn look(&self) -> Option<SIZE> {
         if !IsWindow(Some(self.source)).as_bool() {
@@ -81,29 +72,59 @@ impl Mini {
     }
 }
 
+/// About its middle, as wide as wished. Computes layout under `cell`, drops the borrow before `SetWindowPos`, then updates the thumbnail.
+unsafe fn resize_mini(cell: &RefCell<Mini>, window: HWND, width: i32) {
+    let (next_w, next_h) = {
+        let Ok(mut mini) = cell.try_borrow_mut() else { return };
+        let (w, h) = fitted(mini.shape, width, mini.scale);
+        mini.width = w;
+        (w, h)
+    };
+    let mut at = RECT::default();
+    let _ = GetWindowRect(window, &mut at);
+    let _ = SetWindowPos(window, None, (at.left + at.right - next_w) / 2, (at.top + at.bottom - next_h) / 2, next_w, next_h, SWP_NOACTIVATE | SWP_NOZORDER);
+    if let Ok(mini) = cell.try_borrow() {
+        mini.lay(window);
+    }
+}
+
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    let Some(mini) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Mini).as_mut() else { return DefWindowProcW(window, message, w, l) };
+    let Some(cell) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *const RefCell<Mini>).as_ref() else { return DefWindowProcW(window, message, w, l) };
     match message {
         WM_NCHITTEST => return LRESULT(HTCAPTION as isize),
         WM_MOUSEWHEEL => {
-            let steps = otb_wheel_notches(&mut mini.rest, i32::from((w.0 >> 16) as u16 as i16));
-            if steps != 0 {
-                mini.resize(window, (mini.width as f32 * 1.12f32.powi(steps)) as i32);
+            let target = cell.try_borrow_mut().ok().and_then(|mut mini| {
+                let steps = otb_wheel_notches(&mut mini.rest, i32::from((w.0 >> 16) as u16 as i16));
+                (steps != 0).then(|| (mini.width as f32 * 1.12f32.powi(steps)) as i32)
+            });
+            if let Some(width) = target {
+                resize_mini(cell, window, width);
             }
         }
-        WM_TIMER if w.0 == LOOK => match mini.look() {
-            None => PostQuitMessage(0),
-            Some(shape) if shape != mini.shape => {
-                mini.shape = shape;
-                mini.resize(window, mini.width);
+        WM_TIMER if w.0 == LOOK => {
+            enum Step { None, Close, Resize(i32) }
+            let step = cell.try_borrow_mut().ok().map_or(Step::None, |mut mini| match mini.look() {
+                None => Step::Close,
+                Some(shape) if shape != mini.shape => {
+                    mini.shape = shape;
+                    Step::Resize(mini.width)
+                }
+                Some(_) => Step::None,
+            });
+            match step {
+                Step::Close => PostQuitMessage(0),
+                Step::Resize(width) => resize_mini(cell, window, width),
+                Step::None => {}
             }
-            Some(_) => {}
-        },
+        }
         WM_NCLBUTTONDBLCLK => {
-            if IsIconic(mini.source).as_bool() {
-                let _ = ShowWindowAsync(mini.source, SW_RESTORE);
+            let source = cell.try_borrow().ok().map(|mini| mini.source);
+            if let Some(source) = source {
+                if IsIconic(source).as_bool() {
+                    let _ = ShowWindowAsync(source, SW_RESTORE);
+                }
+                let _ = SetForegroundWindow(source);
             }
-            let _ = SetForegroundWindow(mini.source);
             PostQuitMessage(0);
         }
         WM_DISPLAYCHANGE => back_on_screen(window),
@@ -139,8 +160,9 @@ unsafe fn live(source: HWND) -> Option<()> {
     let before = OPEN.load(Ordering::Acquire) - 1;
     let top = (work.bottom - gap - height - before * (height + gap)).max(work.top + gap);
     let _ = SetWindowPos(window, Some(HWND_TOPMOST), work.right - gap - width, top, width, height, SWP_NOACTIVATE);
-    SetWindowLongPtrW(window, GWLP_USERDATA, &mut *mini as *mut Mini as isize);
-    mini.lay(window);
+    let cell = Box::new(RefCell::new(*mini));
+    SetWindowLongPtrW(window, GWLP_USERDATA, &*cell as *const RefCell<Mini> as isize);
+    cell.borrow().lay(window);
     let _ = ShowWindow(window, SW_SHOWNA);
     SetTimer(Some(window), LOOK, 700, None);
     LAST.store(window.0 as isize, Ordering::Release);

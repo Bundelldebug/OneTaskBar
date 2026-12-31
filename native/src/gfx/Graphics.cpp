@@ -4,6 +4,7 @@
 #include <dxgi1_3.h>
 
 #include "core/Log.h"
+#include "settings/SettingsArt.h"
 #include "shell/IconLoader.h"
 #include "shell/Icons.h"
 #include "gfx/WinComp.h"
@@ -63,12 +64,15 @@ void Graphics::Create(bool patient) {
           "DCompositionCreateDevice2");
 }
 
+namespace {
+UINT_PTR restTimer = 0;
+}
+
 void Graphics::RestSoon() {
-    static UINT_PTR timer = 0;
-    if (timer) KillTimer(nullptr, timer);
-    timer = SetTimer(nullptr, 0, 4000, [](HWND, UINT, UINT_PTR id, DWORD) {
+    if (restTimer) KillTimer(nullptr, restTimer);
+    restTimer = SetTimer(nullptr, 0, 4000, [](HWND, UINT, UINT_PTR id, DWORD) {
         KillTimer(nullptr, id);
-        timer = 0;
+        restTimer = 0;
         Graphics::Instance().Rest();
     });
 }
@@ -95,7 +99,12 @@ void Graphics::Rest() {
 }
 
 void Graphics::Release() {
+    if (restTimer) {
+        KillTimer(nullptr, restTimer);
+        restTimer = 0;
+    }
     icon_loader::Stop();
+    settings::ReleaseArt();
     ReleaseOutputBuds();
     output_icons::Release();
     blur_in::Release();

@@ -27,7 +27,7 @@ namespace otb {
 namespace {
 
 constexpr UINT kOutsidePress = WM_APP + 121;
-constexpr UINT_PTR kShowTimer = 1, kHideTimer = 2, kRefreshTimer = 3, kRebuildTimer = 4, kTitleTimer = 5;
+constexpr UINT_PTR kShowTimer = 1, kHideTimer = 2, kRefreshTimer = 3, kTitleTimer = 5;
 }  // namespace
 
 WindowPreviews::WindowPreviews() : surface(L"One TaskBar · 창 미리보기", false, true) {

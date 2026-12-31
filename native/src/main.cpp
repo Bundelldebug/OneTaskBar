@@ -390,6 +390,13 @@ int RunWithGraphics(const std::wstring& arguments, bool probe, bool glassDemo) {
     // Every COM object goes before COM itself: the visible parts first, then caches, then the shared devices.
     island.reset();
     control.reset();  // gives the taskbar back
+    // Stop live background workers before finishing shared jobs and releasing COM/WinRT.
+    clipboard_history::Stop();
+    window_table::Stop();
+    custom::StopLive();
+    custom::StopInputIndicator();
+    custom::StopPower();
+    dock_look::StopSampler();
     background::Finish(2000);
     Icons::Clear();
     ClearPhone();

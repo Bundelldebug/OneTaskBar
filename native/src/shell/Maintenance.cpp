@@ -130,9 +130,9 @@ bool BeginLinkNotifications(HWND target, UINT message) {
     static std::atomic<bool> running{false};
     if (running.exchange(true)) return false;
     background::Run("Maintenance.BeginLinkNotifications", [target, message] {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         outside::Result result = outside::Run(L"--link-notifications", 180);
-        CoUninitialize();
+        if (SUCCEEDED(com)) CoUninitialize();
         running = false;
         PostMessageW(target, message, WPARAM(result), 0);
     });

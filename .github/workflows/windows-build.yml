@@ -23,8 +23,8 @@ env:
   # llvm-mingw: cross-compiles the ARM64 (Windows on Arm) build, which the GCC above cannot.
   LLVM_URL: https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip
   LLVM_SHA256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797
-  VERSION: 10.0.1
-  BUILD_CODE: A1A5
+  VERSION: 10.0.2
+  BUILD_CODE: A1A1
 
 jobs:
   build:

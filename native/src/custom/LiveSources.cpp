@@ -34,6 +34,7 @@
 #include <string>
 #include <thread>
 
+#include "core/Background.h"
 #include "core/Com.h"
 #include "system/AutomationClient.h"
 #include "system/CaptureDevices.h"
@@ -60,7 +61,6 @@ using activity::Kind;
 std::mutex gate;
 std::condition_variable wake;
 std::thread worker;
-std::vector<std::thread> actions;
 bool stopping = false, started = false;
 std::vector<Item> current;                 // what LiveItems gives, in Kind order
 std::map<Kind, std::wstring> dismissed;    // kind → the key that was put away
@@ -1909,12 +1909,14 @@ static void DispatchLiveAction(auto& action) {
 }
 
 void RunLive(LiveAction action) {
-    std::lock_guard<std::mutex> lock(gate);
-    if (stopping) {
-        return;
+    {
+        std::lock_guard<std::mutex> lock(gate);
+        if (stopping) {
+            return;
+        }
     }
-    actions.emplace_back([action] {
-        HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    background::Run("LiveSources.Action", [action] {
+        const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         DispatchLiveAction(action);
         if (SUCCEEDED(init)) CoUninitialize();
         activity::LiveChanged();
@@ -1973,21 +1975,21 @@ bool FocusRunning() {
 }
 
 void StopLive() {
-    StopPrismOverride();
-    std::vector<std::thread> pending;
     {
         std::lock_guard<std::mutex> lock(gate);
-        if (!started && actions.empty()) return;
+        if (!started) {
+            StopPrismOverride();
+            return;
+        }
         stopping = true;
-        pending.swap(actions);
     }
     wake.notify_all();
     if (worker.joinable()) worker.join();
-    for (auto& action : pending) {
-        if (action.joinable()) action.join();
-    }
+    // Clear the Prism override cache only after the worker thread has stopped accessing it.
+    StopPrismOverride();
     std::lock_guard<std::mutex> lock(gate);
     started = false;
+    stopping = false;
     current.clear();
 }
 

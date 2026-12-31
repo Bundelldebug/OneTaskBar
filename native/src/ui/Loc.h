@@ -38,6 +38,8 @@ inline const wchar_t* Say(const wchar_t* korean, const wchar_t* english, const w
 }
 // The wording for the current language; valid until the next call.
 const std::wstring& T(const std::wstring& korean);
+// Thread-safe lookup returning by value (safe to call from worker threads).
+std::wstring Copy(const std::wstring& korean);
 // Wording from the table with its {} filled in order. Safe on any thread, unlike T.
 std::wstring Fill(const std::wstring& korean, std::initializer_list<std::wstring> values = {});
 // A date written the way the language writes it; `koreanFormat` is a Windows date picture as the Korean text has it.

@@ -117,7 +117,8 @@ impl Image {
 }
 
 #[no_mangle]
-pub extern "C" fn otb_clip_bytes(image: &Image) -> usize {
+pub unsafe extern "C" fn otb_clip_bytes(image: *const Image) -> usize {
+    let Some(image) = image.as_ref() else { return 0 };
     match &image.pixels {
         Stored::Indexed(palette, indices) => palette.len() * 4 + indices.len(),
         Stored::Runs(runs) => runs.len() * 4,
@@ -288,24 +289,28 @@ pub unsafe extern "C" fn otb_clip_release(image: *mut Image) {
 }
 
 #[no_mangle]
-pub extern "C" fn otb_clip_same(a: &Image, b: &Image) -> bool {
+pub unsafe extern "C" fn otb_clip_same(a: *const Image, b: *const Image) -> bool {
+    let (Some(a), Some(b)) = (a.as_ref(), b.as_ref()) else { return false };
     a.width == b.width && a.height == b.height && a.thumb == b.thumb && a.pixels == b.pixels
 }
 
 #[no_mangle]
-pub extern "C" fn otb_clip_restore(image: &Image, owner: HWND) -> bool {
+pub unsafe extern "C" fn otb_clip_restore(image: *const Image, owner: HWND) -> bool {
+    let Some(image) = image.as_ref() else { return false };
     let dib = image.bitmap();
     clip::copy_bitmap(owner, &dib)
 }
 
 #[no_mangle]
-pub extern "C" fn otb_drag_image(image: &Image) -> bool {
+pub unsafe extern "C" fn otb_drag_image(image: *const Image) -> bool {
+    let Some(image) = image.as_ref() else { return false };
     let dib = image.bitmap();
     crate::outbound::image(&dib, false)
 }
 
 #[no_mangle]
-pub extern "C" fn otb_clip_display(image: &Image, x: i32, y: i32) -> bool {
+pub unsafe extern "C" fn otb_clip_display(image: *const Image, x: i32, y: i32) -> bool {
+    let Some(image) = image.as_ref() else { return false };
     let (scale, work) = scale_at(POINT { x, y });
     let (width, height) = (image.width, image.height);
     let size = (0.8 * (work.right - work.left) as f32 / width as f32)
@@ -331,9 +336,9 @@ fn history_preserves_pixels_and_bounds_thumbnail() {
     let (a, view) = decode(&dib).unwrap();
     assert_eq!((view.thumb_width, view.thumb_height), (320, 120));
     assert_eq!(a.original(), source);
-    assert!(otb_clip_same(&a, &decode(&dib).unwrap().0));
+    assert!(unsafe { otb_clip_same(&*a, &*decode(&dib).unwrap().0) });
     source[0] = 0x123457;
-    assert!(!otb_clip_same(&a, &decode(&bytes(&source)).unwrap().0));
+    assert!(!unsafe { otb_clip_same(&*a, &*decode(&bytes(&source)).unwrap().0) });
     assert!(decode(&dib[..dib.len() - 1]).is_none());
     dib[4..8].copy_from_slice(&i32::MAX.to_le_bytes());
     assert!(decode(&dib).is_none());
@@ -345,7 +350,7 @@ fn history_large_flat_screenshot() {
     let dib = clip::marked_bitmap(&source, 3840, 2160, &Ink::default());
     let (image, preview) = decode(clip::bytes_of(&dib)).unwrap();
     assert_eq!((preview.thumb_width, preview.thumb_height), (256, 144));
-    assert_eq!(otb_clip_bytes(&image), 129600);
+    assert_eq!(unsafe { otb_clip_bytes(&*image) }, 129600);
     assert_eq!(image.bitmap(), dib);
 }
 
@@ -354,7 +359,7 @@ fn history_noisy_rgb_and_budget() {
     let source: Vec<u32> = (0..1024).collect();
     let dib = clip::marked_bitmap(&source, 32, 32, &Ink::default());
     let (image, _) = decode(clip::bytes_of(&dib)).unwrap();
-    assert_eq!(otb_clip_bytes(&image), 3072);
+    assert_eq!(unsafe { otb_clip_bytes(&*image) }, 3072);
     assert_eq!(image.original(), source);
     assert_eq!(image.bitmap(), dib);
     assert!(Stored::pack(&(0..6_000_000).collect::<Vec<_>>()).is_none());
@@ -394,7 +399,7 @@ fn palette_budget_and_restore() {
     let source: Vec<u32> = (0..65536).map(|i| i % 256).collect();
     let dib = clip::marked_bitmap(&source, 256, 256, &Ink::default());
     let (image, _) = decode(clip::bytes_of(&dib)).unwrap();
-    assert_eq!(otb_clip_bytes(&image), 65536 + 1024);
+    assert_eq!(unsafe { otb_clip_bytes(&*image) }, 65536 + 1024);
     assert_eq!(image.original(), source);
     assert_eq!(image.bitmap(), dib);
 }
@@ -419,4 +424,15 @@ fn history_16bit_masks_and_padding() {
     );
     dib[10] = 0xffff;
     assert!(decode(clip::bytes_of(&dib)).is_none());
+}
+
+#[test]
+fn ffi_null_pointers_are_safe() {
+    unsafe {
+        assert_eq!(otb_clip_bytes(core::ptr::null()), 0);
+        assert!(!otb_clip_same(core::ptr::null(), core::ptr::null()));
+        assert!(!otb_clip_restore(core::ptr::null(), HWND::default()));
+        assert!(!otb_drag_image(core::ptr::null()));
+        assert!(!otb_clip_display(core::ptr::null(), 0, 0));
+    }
 }

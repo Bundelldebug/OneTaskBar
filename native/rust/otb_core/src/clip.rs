@@ -76,18 +76,24 @@ pub fn picture() -> Option<(Vec<u32>, i32, i32)> {
 
 /// A device independent bitmap of 24 or 32 bits a pixel; others are not what a screenshot is.
 pub(crate) fn pixels_of(bytes: &[u8]) -> Option<(Vec<u32>, i32, i32)> {
+    // 32M pixels (~128 MiB as u32) accommodates multi-4K captures while blocking 16384x16384 1 GiB OOM allocations.
+    const MAX_DIB_PIXELS: u64 = 33_554_432;
     let word = |at: usize| bytes.get(at..at + 4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let (header, width, height, bits, packed) = (word(0)? as usize, word(4)?, word(8)?, i32::from(u16::from_le_bytes([*bytes.get(14)?, *bytes.get(15)?])), word(16)?);
     let tall = height.checked_abs()?;
-    if width <= 0 || tall == 0 || width > 16384 || tall > 16384 || !(bits == 24 || bits == 32) || !(packed == 0 || (packed == 3 && bits == 32)) {
+    if header < 40 || width <= 0 || tall == 0 || width > 16384 || tall > 16384 || !(bits == 24 || bits == 32) || !(packed == 0 || (packed == 3 && bits == 32)) {
+        return None;
+    }
+    let total_pixels = u64::from(width as u32).saturating_mul(u64::from(tall as u32));
+    if total_pixels > MAX_DIB_PIXELS {
         return None;
     }
     // Colour masks follow the short header only.
-    let start = header + if packed == 3 && header == 40 { 12 } else { 0 };
+    let start = header.checked_add(if packed == 3 && header == 40 { 12 } else { 0 })?;
     let step = bits as usize / 8;
-    let row = (width as usize * step).div_ceil(4) * 4;
-    let body = bytes.get(start..start.checked_add(row * tall as usize)?)?;
-    let mut pixels = Vec::with_capacity((width * tall) as usize);
+    let row = (width as usize).checked_mul(step)?.div_ceil(4).checked_mul(4)?;
+    let body = bytes.get(start..start.checked_add(row.checked_mul(tall as usize)?)?)?;
+    let mut pixels = Vec::with_capacity(total_pixels as usize);
     for y in 0..tall as usize {
         let line = &body[if height > 0 { tall as usize - 1 - y } else { y } * row..];
         pixels.extend((0..width as usize).map(|x| u32::from(line[x * step]) | u32::from(line[x * step + 1]) << 8 | u32::from(line[x * step + 2]) << 16));
@@ -408,5 +414,22 @@ mod tests {
             unsafe { otb_find_text(text.as_ptr(), text.len(), asked.as_ptr(), asked.len(), core::ptr::null_mut()) }
         };
         assert_eq!((find("분기 Report", "report"), find("abc", "d"), find("", "a"), find("a", "")), (3, -1, -1, -1));
+    }
+
+    #[test]
+    fn dib_rejects_short_header_and_huge_dimensions() {
+        let mut core = vec![0u8; 64];
+        core[0..4].copy_from_slice(&12i32.to_le_bytes());
+        core[4..8].copy_from_slice(&2i32.to_le_bytes());
+        core[8..12].copy_from_slice(&2i32.to_le_bytes());
+        core[14..16].copy_from_slice(&24u16.to_le_bytes());
+        assert!(pixels_of(&core).is_none());
+
+        let mut huge = vec![0u8; 40];
+        huge[0..4].copy_from_slice(&40i32.to_le_bytes());
+        huge[4..8].copy_from_slice(&16384i32.to_le_bytes());
+        huge[8..12].copy_from_slice(&16384i32.to_le_bytes());
+        huge[14..16].copy_from_slice(&32u16.to_le_bytes());
+        assert!(pixels_of(&huge).is_none());
     }
 }

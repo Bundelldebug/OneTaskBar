@@ -6,6 +6,7 @@ use crate::ffi::{say, wide, OtbText};
 use crate::files::aside;
 use crate::window_ops::otb_may_activate;
 use core::ffi::c_void;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -399,11 +400,13 @@ fn point(value: LPARAM) -> POINT {
 }
 
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    let Some(pick) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Pick).as_mut() else { return DefWindowProcW(window, message, w, l) };
-    let end = |pick: &mut Pick, done: Option<RECT>| {
+    let Some(cell) = (GetWindowLongPtrW(window, GWLP_USERDATA) as *const RefCell<Pick>).as_ref() else { return DefWindowProcW(window, message, w, l) };
+    let end = |done: Option<RECT>| {
         // Letting the pointer go and closing send messages of their own; the first end counts.
+        if let Ok(mut pick) = cell.try_borrow_mut() {
+            pick.done = done;
+        }
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
-        pick.done = done;
         let _ = ReleaseCapture();
         PostQuitMessage(0);
     };
@@ -412,59 +415,94 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(window, &mut paint);
             let r = paint.rcPaint;
-            let _ = BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, Some(pick.canvas.dc), r.left, r.top, SRCCOPY);
+            if let Ok(pick) = cell.try_borrow() {
+                let _ = BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, Some(pick.canvas.dc), r.left, r.top, SRCCOPY);
+            }
             let _ = EndPaint(window, &paint);
         }
         WM_ERASEBKGND => return LRESULT(1),
-        WM_MOUSEMOVE => pick.moved(window, point(l)),
+        WM_MOUSEMOVE => { if let Ok(mut pick) = cell.try_borrow_mut() { pick.moved(window, point(l)); } }
         WM_LBUTTONDOWN => {
-            pick.moved(window, point(l));
-            if pick.mode != COLOUR {
-                pick.from = Some(pick.cursor);
-                SetCapture(window);
+            let capture = cell.try_borrow_mut().ok().is_some_and(|mut pick| {
                 pick.moved(window, point(l));
+                if pick.mode != COLOUR {
+                    pick.from = Some(pick.cursor);
+                    true
+                } else {
+                    false
+                }
+            });
+            if capture {
+                SetCapture(window);
+                if let Ok(mut pick) = cell.try_borrow_mut() { pick.moved(window, point(l)); }
             }
         }
         WM_LBUTTONUP => {
-            pick.moved(window, point(l));
-            if pick.mode == COLOUR {
-                let at = pick.cursor;
-                end(pick, Some(RECT { left: at.x, top: at.y, right: at.x + 1, bottom: at.y + 1 }));
-            } else if let Some(from) = pick.from.take() {
-                let area = ordered(from, pick.cursor);
-                // A line can be measured; the others need some room.
-                let least = if pick.mode == RULER { 0 } else { 8 };
-                let (wide, high) = (area.right - area.left, area.bottom - area.top);
-                if wide >= least && high >= least && wide.max(high) >= 3 {
-                    end(pick, Some(area));
+            enum UpAct { Done(RECT), ReleaseRedraw, None }
+            let act = cell.try_borrow_mut().ok().map_or(UpAct::None, |mut pick| {
+                pick.moved(window, point(l));
+                if pick.mode == COLOUR {
+                    let at = pick.cursor;
+                    UpAct::Done(RECT { left: at.x, top: at.y, right: at.x + 1, bottom: at.y + 1 })
+                } else if let Some(from) = pick.from.take() {
+                    let area = ordered(from, pick.cursor);
+                    // A line can be measured; the others need some room.
+                    let least = if pick.mode == RULER { 0 } else { 8 };
+                    let (wide, high) = (area.right - area.left, area.bottom - area.top);
+                    if wide >= least && high >= least && wide.max(high) >= 3 {
+                        UpAct::Done(area)
+                    } else {
+                        UpAct::ReleaseRedraw
+                    }
                 } else {
+                    UpAct::None
+                }
+            });
+            match act {
+                UpAct::Done(area) => end(Some(area)),
+                UpAct::ReleaseRedraw => {
                     // A press without a drag picks nothing: the hint comes back.
                     let _ = ReleaseCapture();
-                    pick.moved(window, point(l));
+                    if let Ok(mut pick) = cell.try_borrow_mut() { pick.moved(window, point(l)); }
                 }
+                UpAct::None => {}
             }
         }
         WM_KEYDOWN => {
-            let code = w.0 as u16;
-            let step = |x: i32, y: i32| POINT { x: pick.cursor.x + x, y: pick.cursor.y + y };
-            if code == VK_ESCAPE.0 {
-                end(pick, None);
-            } else if code == VK_RETURN.0 && pick.mode == COLOUR {
-                let at = pick.cursor;
-                end(pick, Some(RECT { left: at.x, top: at.y, right: at.x + 1, bottom: at.y + 1 }));
-            } else if pick.mode == COLOUR {
-                let to = match code {
-                    c if c == VK_LEFT.0 => step(-1, 0),
-                    c if c == VK_RIGHT.0 => step(1, 0),
-                    c if c == VK_UP.0 => step(0, -1),
-                    c if c == VK_DOWN.0 => step(0, 1),
-                    _ => return LRESULT(0),
-                };
-                pick.moved(window, to);
+            enum KeyAct { None, End(Option<RECT>) }
+            let act = cell.try_borrow_mut().ok().map_or(KeyAct::None, |mut pick| {
+                let code = w.0 as u16;
+                let step = |x: i32, y: i32| POINT { x: pick.cursor.x + x, y: pick.cursor.y + y };
+                if code == VK_ESCAPE.0 {
+                    KeyAct::End(None)
+                } else if code == VK_RETURN.0 && pick.mode == COLOUR {
+                    let at = pick.cursor;
+                    KeyAct::End(Some(RECT { left: at.x, top: at.y, right: at.x + 1, bottom: at.y + 1 }))
+                } else if pick.mode == COLOUR {
+                    let to = match code {
+                        c if c == VK_LEFT.0 => step(-1, 0),
+                        c if c == VK_RIGHT.0 => step(1, 0),
+                        c if c == VK_UP.0 => step(0, -1),
+                        c if c == VK_DOWN.0 => step(0, 1),
+                        _ => return KeyAct::None,
+                    };
+                    pick.moved(window, to);
+                    KeyAct::None
+                } else {
+                    KeyAct::None
+                }
+            });
+            if let KeyAct::End(done) = act {
+                end(done);
             }
         }
-        WM_RBUTTONUP | WM_CLOSE => end(pick, None),
-        WM_ACTIVATE if w.0 as u32 & 0xFFFF == WA_INACTIVE && !pick.probe => end(pick, None),
+        WM_RBUTTONUP | WM_CLOSE => end(None),
+        WM_ACTIVATE if w.0 as u32 & 0xFFFF == WA_INACTIVE => {
+            let probe = cell.try_borrow().ok().is_some_and(|pick| pick.probe);
+            if !probe {
+                end(None);
+            }
+        }
         _ => return DefWindowProcW(window, message, w, l),
     }
     LRESULT(0)
@@ -497,14 +535,15 @@ fn choose(mode: i32, lang: i32, probe: bool) -> Option<(Pick, RECT)> {
     let scale = scale_at(cursor).0;
     let whole = RECT { left: 0, top: 0, right: canvas.width, bottom: canvas.height };
     cursor = POINT { x: cursor.x - origin.x, y: cursor.y - origin.y };
-    let mut pick = Box::new(Pick { mode, lang, probe, origin, shot, base, canvas, font: Font::new(scale), scale, cursor, from: None, dirty: whole, done: None });
+    let mut pick = Pick { mode, lang, probe, origin, shot, base, canvas, font: Font::new(scale), scale, cursor, from: None, dirty: whole, done: None };
     pick.draw();
+    let cell = Box::new(RefCell::new(pick));
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
         let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance.into(), hCursor: LoadCursorW(None, IDC_CROSS).ok()?, lpszClassName: w!("OneTaskBar.Native.Pick"), ..Default::default() };
         RegisterClassW(&class);
         let window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class.lpszClassName, w!("One TaskBar"), WS_POPUP, origin.x, origin.y, whole.right, whole.bottom, None, None, Some(instance.into()), None).ok()?;
-        SetWindowLongPtrW(window, GWLP_USERDATA, &mut *pick as *mut Pick as isize);
+        SetWindowLongPtrW(window, GWLP_USERDATA, &*cell as *const RefCell<Pick> as isize);
         let _ = ShowWindow(window, SW_SHOWNA);
         if !probe {
             otb_may_activate();
@@ -520,8 +559,9 @@ fn choose(mode: i32, lang: i32, probe: bool) -> Option<(Pick, RECT)> {
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
         let _ = DestroyWindow(window);
     }
+    let pick = cell.into_inner();
     let done = pick.done?;
-    Some((*pick, done))
+    Some((pick, done))
 }
 
 // ---- reading ----

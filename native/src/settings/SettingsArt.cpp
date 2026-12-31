@@ -150,9 +150,31 @@ void ChargePreview(ID2D1DeviceContext* context, float x, float middle) {
     DrawBatteryPill(context, D2D1::RectF(x, middle - 12, x + width, middle + 12), level, running, running ? &charge : nullptr);
 }
 
-void Picture(ID2D1DeviceContext* context, const std::wstring& path, const D2D1_RECT_F& box, float radius) {
+namespace {
+std::map<std::wstring, Com<ID2D1Bitmap>>& PictureCache() {
     static std::map<std::wstring, Com<ID2D1Bitmap>> cache;
+    return cache;
+}
+ID2D1Device*& PictureOwner() {
+    static ID2D1Device* owner = nullptr;
+    return owner;
+}
+}  // namespace
+
+void ReleaseArt() {
+    PictureCache().clear();
+    PictureOwner() = nullptr;
+}
+
+void Picture(ID2D1DeviceContext* context, const std::wstring& path, const D2D1_RECT_F& box, float radius) {
     if (!context) return;
+    auto& cache = PictureCache();
+    auto& owner = PictureOwner();
+    ID2D1Device* device = Graphics::Instance().D2D();
+    if (owner != device) {
+        cache.clear();
+        owner = device;
+    }
     auto found = cache.find(path);
     if (found == cache.end()) {
         if (cache.size() >= 4) cache.clear();
@@ -170,8 +192,11 @@ void Picture(ID2D1DeviceContext* context, const std::wstring& path, const D2D1_R
                                          WICBitmapInterpolationModeFant)) &&
             SUCCEEDED(wic->CreateFormatConverter(converter.Put())) &&
             SUCCEEDED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
-                                            WICBitmapPaletteTypeCustom)))
-            context->CreateBitmapFromWicBitmap(converter.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(found->second.Put()));
+                                            WICBitmapPaletteTypeCustom))) {
+            Com<ID2D1Bitmap1> bitmap;
+            if (SUCCEEDED(context->CreateBitmapFromWicBitmap(converter.Get(), nullptr, bitmap.Put())))
+                found->second = bitmap.As<ID2D1Bitmap>();
+        }
     }
     if (found->second) draw::Cover(context, found->second.Get(), box, radius);
 }

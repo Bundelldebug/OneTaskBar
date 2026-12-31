@@ -2,12 +2,12 @@
 
 use crate::ffi::{slice, terminated};
 use core::ffi::c_void;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL};
 use windows::Win32::Graphics::Gdi::{
-    CreateFontW, DeleteObject, GetMonitorInfoW, MonitorFromPoint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, FW_NORMAL, HFONT, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    CreateFontW, GetMonitorInfoW, MonitorFromPoint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, FW_NORMAL, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     OUT_DEFAULT_PRECIS,
 };
 use windows::Win32::UI::Controls::{
@@ -29,7 +29,8 @@ pub struct OtbTipLook {
 }
 
 thread_local! {
-    static FONT: Cell<(isize, u32)> = const { Cell::new((0, 0)) };
+    // Keep one HFONT per DPI on this thread so another tooltip window on a different-DPI monitor never loses its font.
+    static FONTS: RefCell<Vec<(u32, isize)>> = const { RefCell::new(Vec::new()) };
     static SHOWN: Cell<(isize, isize)> = const { Cell::new((0, 0)) }; // the tooltip and the window it belongs to
 }
 
@@ -37,21 +38,19 @@ unsafe fn send(tip: HWND, message: u32, w: usize, l: isize) {
     SendMessageW(tip, message, Some(WPARAM(w)), Some(LPARAM(l)));
 }
 
-/// The font for a monitor's scale, kept until the scale changes.
+/// The font for a monitor's scale, kept per DPI so tooltips across mixed-DPI monitors stay valid.
 unsafe fn font(dpi: u32) -> isize {
-    let (kept, kept_dpi) = FONT.get();
-    if kept != 0 && kept_dpi == dpi {
+    if let Some((_, kept)) = FONTS.with(|fonts| fonts.borrow().iter().copied().find(|(d, _)| *d == dpi)) {
         return kept;
     }
     let made = CreateFontW(
         -(12 * dpi as i32 / 96), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Malgun Gothic"),
     );
-    if kept != 0 {
-        // Another tooltip can still hold it: each one is given its font again before it shows.
-        let _ = DeleteObject(HFONT(kept as *mut c_void).into());
+    let handle = made.0 as isize;
+    if handle != 0 {
+        FONTS.with(|fonts| fonts.borrow_mut().push((dpi, handle)));
     }
-    FONT.set((made.0 as isize, dpi));
-    made.0 as isize
+    handle
 }
 
 unsafe fn style(tip: HWND, look: OtbTipLook) {

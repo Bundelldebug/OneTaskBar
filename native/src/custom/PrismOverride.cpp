@@ -201,9 +201,9 @@ bool OpenPrismOverride(const activity::Item& item) {
     const std::wstring arguments = item.label.empty() ? L"--override-open" : L"--override-pull \"" + item.label + L"\"";
     // Prism takes the device's playback over to this PC (an older Prism just comes to the front).
     background::Run("PrismOverride.OpenPrismOverride", [program, arguments] {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         ShellExecuteW(nullptr, L"open", program.c_str(), arguments.c_str(), nullptr, SW_SHOWNORMAL);
-        CoUninitialize();
+        if (SUCCEEDED(com)) CoUninitialize();
     });
     Log("prism", "asked Prism to take over a device's playback");
     return true;

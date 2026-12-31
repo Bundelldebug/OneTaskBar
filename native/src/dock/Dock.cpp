@@ -307,6 +307,7 @@ Dock::~Dock() {
     FrameClock::Instance().Stop(&loadingTimer);
     FrameClock::Instance().Stop(&slideAway);
     FrameClock::Instance().Stop(&rowKey);
+    FrameClock::Instance().Stop(&dockDragHold);
     if (edge) DestroyWindow(edge);
     DeregisterShellHookWindow(apps.Handle());
     Reserve(0);

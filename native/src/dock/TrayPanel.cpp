@@ -184,6 +184,10 @@ void TrayPanel::Dismiss() {
     }
     if (!surface.Visible() || leaving) return;
     KillTimer(surface.Handle(), kRefreshTimer);
+    if (hooked == this) {
+        hooked = nullptr;
+        hookedWindow = nullptr;
+    }
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
     Tip(-1);
@@ -205,6 +209,10 @@ void TrayPanel::End() {
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&presses);
     arrival.Stop();
+    if (hooked == this) {
+        hooked = nullptr;
+        hookedWindow = nullptr;
+    }
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
     Tip(-1);

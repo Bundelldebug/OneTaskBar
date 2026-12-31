@@ -1,6 +1,8 @@
 #pragma once
 #include <optional>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,8 @@ public:
     }
     // Runs `work` on the window's thread; safe to call from a worker.
     void Post(std::function<void()> work);
+    // Returns a posting closure that remains safe to call after this window is destroyed.
+    std::function<void(std::function<void()>)> Poster() const;
     // A setting was changed and saved (its name in settings.json).
     std::function<void(const std::string& key)> changed;
     // The app's side of the pages (see settings::Host).
@@ -120,6 +124,11 @@ private:
     static void CheckKeys(auto& fixture, auto& record);
 
     Surface surface;
+    struct PostGate {
+        std::mutex mutex;
+        HWND handle = nullptr;
+    };
+    std::shared_ptr<PostGate> postGate = std::make_shared<PostGate>();
     settings::Prefs prefs;
     settings::Host host;
     std::vector<settings::Section> sections;

@@ -46,6 +46,7 @@ void PushOpacity(ID2D1DeviceContext* context, float opacity) {
 }  // namespace
 
 SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false, true) {
+    postGate->handle = surface.Handle();
     // An ordinary window, unlike the panels: it takes the keyboard and others may cover it.
     LONG_PTR style = GetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE);
     SetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE, style & ~LONG_PTR(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW));
@@ -77,6 +78,10 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false, true) {
 }
 
 SettingsWindow::~SettingsWindow() {
+    {
+        std::lock_guard<std::mutex> lock(postGate->mutex);
+        postGate->handle = nullptr;
+    }
     FrameClock::Instance().Stop(this);
     KillTimer(surface.Handle(), kBlink);
     surface.OnMessage({});
@@ -166,9 +171,20 @@ void SettingsWindow::RefreshAppearance() {
     plateDirty = true;
 }
 
+std::function<void(std::function<void()>)> SettingsWindow::Poster() const {
+    return [gate = postGate](std::function<void()> work) {
+        std::lock_guard<std::mutex> lock(gate->mutex);
+        if (!gate->handle) return;
+        auto* held = new std::function<void()>(std::move(work));
+        if (!PostMessageW(gate->handle, kWorkMessage, 0, reinterpret_cast<LPARAM>(held))) delete held;
+    };
+}
+
 void SettingsWindow::Post(std::function<void()> work) {
+    std::lock_guard<std::mutex> lock(postGate->mutex);
+    if (!postGate->handle) return;
     auto* held = new std::function<void()>(std::move(work));
-    if (!PostMessageW(surface.Handle(), kWorkMessage, 0, reinterpret_cast<LPARAM>(held))) delete held;
+    if (!PostMessageW(postGate->handle, kWorkMessage, 0, reinterpret_cast<LPARAM>(held))) delete held;
 }
 
 void SettingsWindow::Hide() {

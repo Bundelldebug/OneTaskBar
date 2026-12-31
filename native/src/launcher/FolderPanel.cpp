@@ -78,10 +78,17 @@ void FolderPanel::Read() {
     if (found.wait_for(std::chrono::milliseconds(kQuickRead)) == std::future_status::ready) Taken(found.get());
 }
 
+FolderPanel::~FolderPanel() {
+    FrameClock::Instance().Stop(&offset);
+}
+
 void FolderPanel::Taken(const std::vector<std::wstring>& texts) {
     reading = false;
     gone = texts.empty() || texts.front() != L"ok";
-    for (size_t i = 1; i < texts.size(); ++i) entries.push_back({texts[i].substr(1), texts[i][0] == L'd'});
+    for (size_t i = 1; i < texts.size(); ++i) {
+        if (texts[i].empty()) continue;
+        entries.push_back({texts[i].substr(1), texts[i][0] == L'd'});
+    }
 }
 
 void FolderPanel::Go(const std::wstring& folder) {
@@ -92,7 +99,10 @@ void FolderPanel::Go(const std::wstring& folder) {
     Replace();
 }
 
-std::wstring FolderPanel::PathOf(size_t index) const { return (path.back() == L'\\' ? path : path + L"\\") + entries[index].name; }
+std::wstring FolderPanel::PathOf(size_t index) const {
+    if (path.empty()) return entries[index].name;
+    return (path.back() == L'\\' ? path : path + L"\\") + entries[index].name;
+}
 
 D2D1_SIZE_F FolderPanel::Preferred() {
     const int count = int(entries.size()), columns = std::clamp(count, 3, kColumns), rows = std::max(1, (count + columns - 1) / columns);
@@ -231,6 +241,7 @@ void FolderPanel::ScrollTo(float target) {
     scrollTarget = std::clamp(target, 0.f, scrollMax);
     offset.Start(scrollTarget, .135, 1);
     FrameClock::Instance().Run(&offset, [this](double seconds) {
+        if (!surface.Visible()) return false;
         offset.Step(seconds);
         Render();
         return offset.Moving();
@@ -280,6 +291,10 @@ void FolderPanel::Find(wchar_t letter) {
 }
 
 bool FolderPanel::Extra(UINT message, WPARAM w, LPARAM, LRESULT& result) {
+    if (message == WM_SHOWWINDOW && !w) {
+        FrameClock::Instance().Stop(&offset);
+        return false;
+    }
     if (message == kRead) {
         if (w == turn && reading && found.valid()) {
             Taken(found.get());

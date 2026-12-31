@@ -35,8 +35,10 @@ double ScreenLuminance(const RECT& area, int wide, int tall, LuminanceScratch& s
     PrepareScratch(scratch, screen, wide, tall, HALFTONE);
     double result = -1;
     if (scratch.memory && scratch.bitmap && scratch.bits &&
-        StretchBlt(scratch.memory, 0, 0, wide, tall, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY))
+        StretchBlt(scratch.memory, 0, 0, wide, tall, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY)) {
+        GdiFlush();
         result = otb_mean_luminance_bgra(static_cast<const uint8_t*>(scratch.bits), wide * tall);
+    }
     ReleaseDC(nullptr, screen);
     return result;
 }

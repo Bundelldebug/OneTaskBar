@@ -7,6 +7,7 @@ use windows::core::{PCWSTR, PWSTR};
 use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager as Sessions, GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::System::Shutdown::{AbortSystemShutdownW, InitiateSystemShutdownExW, SHTDN_REASON_FLAG_PLANNED};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -183,6 +184,15 @@ fn may_shut_down() -> windows::core::Result<()> {
 
 /// Everything that plays and lets itself be paused; what is already still stays as it is.
 fn quiet() -> windows::core::Result<()> {
+    struct ComGuard(bool);
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+    let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok());
     for session in Sessions::RequestAsync()?.join()?.GetSessions()? {
         if session.GetPlaybackInfo().and_then(|info| info.PlaybackStatus()) == Ok(Playback::Playing) {
             _ = session.TryPauseAsync().and_then(|asked| asked.join());

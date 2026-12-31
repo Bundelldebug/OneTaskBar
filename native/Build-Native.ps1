@@ -2,8 +2,8 @@
 param(
     [switch]$Clean,
     [ValidateSet('Release','Debug')][string]$Configuration = 'Release',
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '10.0.1',
-    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A5',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '10.0.2',
+    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A1',
     [switch]$Beta,
     [ValidateSet('x64','arm64')][string]$Architecture = 'x64',
     [string]$BuildDirectory = '',

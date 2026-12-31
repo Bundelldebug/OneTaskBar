@@ -3,6 +3,7 @@
 #include <atomic>
 
 #include <algorithm>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -19,6 +20,7 @@ namespace {
 
 enum class Language { Korean, English, Japanese, Chinese };
 
+std::mutex gate;
 Language language = Language::Korean;
 std::atomic<int> which{0};
 std::unordered_map<std::wstring, std::wstring> table, cache;
@@ -35,7 +37,7 @@ size_t Trimmed(const std::wstring& text) {
     return from == std::wstring::npos ? 0 : to - from + 1;
 }
 
-void Load(Language next) {
+void LoadLocked(Language next) {
     if (next == language) return;
     language = next;
     which = int(next);
@@ -53,6 +55,11 @@ void Load(Language next) {
     for (const auto& entry : table)
         if (Trimmed(entry.first) >= 3 && HasHangul(entry.first)) pieces.push_back(&entry.first);
     std::stable_sort(pieces.begin(), pieces.end(), [](const std::wstring* a, const std::wstring* b) { return a->size() > b->size(); });
+}
+
+void Load(Language next) {
+    std::lock_guard<std::mutex> lock(gate);
+    LoadLocked(next);
 }
 
 static void JoinTimeUnits(const std::wstring& korean, std::wstring& result, bool& any, size_t& at, bool& counter) {
@@ -131,18 +138,31 @@ void Reload(const Json& settings) {
     Load(choice == L"en" ? Language::English : choice == L"ja" ? Language::Japanese : choice == L"zh" ? Language::Chinese : Language::Korean);
 }
 
-bool Korean() { return language == Language::Korean; }
+bool Korean() { return which.load() == 0; }
 int Which() { return which.load(); }
 
 const std::wstring& T(const std::wstring& korean) {
+    std::lock_guard<std::mutex> lock(gate);
     if (language == Language::Korean || korean.empty()) return korean;
     auto whole = table.find(korean);
     if (whole != table.end()) return whole->second;
     auto known = cache.find(korean);
     if (known != cache.end()) return known->second;
     if (!HasHangul(korean)) return korean;
-    if (cache.size() > 4096) cache.clear();
+    // Evict one entry instead of clearing the whole map so references returned earlier in the same expression stay valid.
+    if (cache.size() >= 4096) cache.erase(cache.begin());
     return cache.emplace(korean, Join(korean)).first->second;
+}
+
+std::wstring Copy(const std::wstring& korean) {
+    std::lock_guard<std::mutex> lock(gate);
+    if (language == Language::Korean || korean.empty()) return korean;
+    auto whole = table.find(korean);
+    if (whole != table.end()) return whole->second;
+    auto known = cache.find(korean);
+    if (known != cache.end()) return known->second;
+    if (!HasHangul(korean)) return korean;
+    return Join(korean);
 }
 
 std::wstring Fill(const std::wstring& korean, std::initializer_list<std::wstring> values) {
@@ -164,6 +184,7 @@ std::wstring Fill(const std::wstring& korean, std::initializer_list<std::wstring
 }
 
 std::wstring Date(const SYSTEMTIME& day, const std::wstring& koreanFormat) {
+    std::lock_guard<std::mutex> lock(gate);
     std::wstring format = koreanFormat;
     if (language == Language::English) {
         if (format == L"M월 d일 dddd") format = L"dddd, MMMM d";
@@ -186,22 +207,55 @@ std::wstring Date(const SYSTEMTIME& day, const std::wstring& koreanFormat) {
     return text;
 }
 
-const wchar_t* Locale() { return language == Language::Korean ? LOCALE_NAME_USER_DEFAULT : Name(); }
+const wchar_t* Locale() {
+    std::lock_guard<std::mutex> lock(gate);
+    return language == Language::Korean ? LOCALE_NAME_USER_DEFAULT : Name();
+}
 
 std::wstring Samples(bool* passed) {
+    std::lock_guard<std::mutex> lock(gate);
     const Language before = language;
     SYSTEMTIME day{2026, 11, 1, 30, 9, 5};
     std::wstring result;
     bool ok = true;
+    auto lookup = [](const std::wstring& korean) -> std::wstring {
+        if (language == Language::Korean || korean.empty()) return korean;
+        auto whole = table.find(korean);
+        if (whole != table.end()) return whole->second;
+        auto known = cache.find(korean);
+        if (known != cache.end()) return known->second;
+        if (!HasHangul(korean)) return korean;
+        return cache.emplace(korean, Join(korean)).first->second;
+    };
     for (Language next : {Language::Korean, Language::English, Language::Japanese, Language::Chinese}) {
-        Load(next);
+        LoadLocked(next);
         result += std::wstring(L"[") + Name() + L"] ";
-        for (const wchar_t* text : {L"설정", L"빠른 설정", L"알림 지우기", L"일", L"최근 열람", L"Wi-Fi 끄기", L"삼성 브라우저", L"숨긴 앱 3개", L"+9시간"}) result += T(text) + L" | ";
-        for (const wchar_t* format : {L"M월 d일 dddd", L"M월 d일\ndddd", L"dddd,\nM월 d일", L"yyyy년 M월", L"M월", L"M월 d일"}) result += Date(day, format) + L" | ";
+        for (const wchar_t* text : {L"설정", L"빠른 설정", L"알림 지우기", L"일", L"최근 열람", L"Wi-Fi 끄기", L"삼성 브라우저", L"숨긴 앱 3개", L"+9시간"}) result += lookup(text) + L" | ";
+        for (const wchar_t* format : {L"M월 d일 dddd", L"M월 d일\ndddd", L"dddd,\nM월 d일", L"yyyy년 M월", L"M월", L"M월 d일"}) {
+            std::wstring f = format;
+            if (language == Language::English) {
+                if (f == L"M월 d일 dddd") f = L"dddd, MMMM d";
+                else if (f == L"yyyy년 M월 d일 dddd") f = L"dddd, MMMM d, yyyy";
+                else {
+                    Replace(f, L"yyyy년 M월 d일", L"MMMM d, yyyy");
+                    Replace(f, L"yyyy년 M월", L"MMMM yyyy");
+                    Replace(f, L"M월 d일", L"MMM d");
+                    if (f == L"M월") f = L"MMMM";
+                    if (f == L"yyyy년") f = L"yyyy";
+                }
+            } else if (language != Language::Korean) {
+                Replace(f, L"년", L"年");
+                Replace(f, L"월", L"月");
+                Replace(f, L"일", L"日");
+            }
+            wchar_t text[96] = {};
+            GetDateFormatEx(Name(), 0, &day, f.c_str(), text, ARRAYSIZE(text), nullptr);
+            result += std::wstring(text) + L" | ";
+        }
         if (next != Language::Korean) {
             const wchar_t* offset = next == Language::English ? L"+9h" : next == Language::Japanese ? L"+9時間" : L"+9小时";
-            ok = T(L"+9시간") == offset && !HasHangul(T(L"숨긴 앱 3개")) && ok;
-            ok = T(L"3개발") == L"3개발" && ok;
+            ok = lookup(L"+9시간") == offset && !HasHangul(lookup(L"숨긴 앱 3개")) && ok;
+            ok = lookup(L"3개발") == L"3개발" && ok;
             ok = !HasHangul(Fill(L"주간 · {}회 · {}", {L"3", L"9K"})) && Fill(L"{} 외 {}개", {L"A{}", L"2"}).find(L"A{}") != std::wstring::npos && ok;
             // Every entry is translated and keeps its places for values.
             for (size_t i = 0; i < kNativeCount; ++i) {
@@ -219,7 +273,7 @@ std::wstring Samples(bool* passed) {
         }
         result += L"\n";
     }
-    Load(before);
+    LoadLocked(before);
     if (passed)
         *passed = ok;
     return result;

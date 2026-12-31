@@ -63,7 +63,8 @@ fn silent(volume: &ISimpleAudioVolume) -> bool {
 }
 
 /// On a worker thread. `flip` names the program to mute, or to give its sound back.
-fn read(flip: Option<&str>) {
+/// Only the periodic tick clears `known.reading` so ad-hoc look/toggle calls never race with the tick guard.
+fn read(flip: Option<&str>, from_tick: bool) {
     unsafe {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let mut found = BTreeMap::new();
@@ -87,7 +88,9 @@ fn read(flip: Option<&str>) {
         let mut known = known();
         known.muted = found;
         known.read = GetTickCount64();
-        known.reading = false;
+        if from_tick {
+            known.reading = false;
+        }
     }
 }
 
@@ -101,7 +104,7 @@ pub unsafe extern "C" fn otb_mute_look(name: *const u16, len: usize, wait: u32) 
     let (done, ready) = mpsc::channel();
     let started = !name.is_empty()
         && aside("app sounds", move || {
-            read(None);
+            read(None, false);
             let _ = done.send(());
         });
     if !started || ready.recv_timeout(Duration::from_millis(wait.into())).is_err() {
@@ -118,7 +121,7 @@ pub unsafe extern "C" fn otb_mute_look(name: *const u16, len: usize, wait: u32) 
 pub unsafe extern "C" fn otb_mute_toggle(name: *const u16, len: usize) {
     let name = string(name, len);
     if !name.is_empty() {
-        aside("app sound", move || read(Some(&name)));
+        aside("app sound", move || read(Some(&name), false));
     }
 }
 
@@ -193,17 +196,17 @@ pub unsafe extern "C" fn otb_mute_is(name: *const u16, len: usize) -> bool {
 /// Reads again when due: every 10 s while an app is muted, else every minute (another program can mute one too).
 #[no_mangle]
 pub extern "C" fn otb_mute_tick() {
-    let now = unsafe { GetTickCount64() };
     {
         let mut known = known();
+        let now = unsafe { GetTickCount64() };
         let every = if known.muted.values().any(|muted| *muted) { 10_000 } else { 60_000 };
-        if known.reading || (known.read != 0 && now - known.read < every) {
+        if known.reading || (known.read != 0 && now.saturating_sub(known.read) < every) {
             return;
         }
         known.reading = true;
         known.read = now;
     }
-    if !aside("app sounds", || read(None)) {
+    if !aside("app sounds", || read(None, true)) {
         known().reading = false;
     }
 }

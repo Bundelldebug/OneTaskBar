@@ -16,6 +16,7 @@ namespace otb {
 class FolderPanel : public LauncherPanel {
 public:
     FolderPanel();
+    ~FolderPanel() override;
     // Opens over `button` (screen pixels), or closes when it shows this folder already.
     void Toggle(const std::wstring& folder, const RECT& button);
 

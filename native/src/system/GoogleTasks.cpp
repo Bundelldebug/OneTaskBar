@@ -228,13 +228,13 @@ void SendPendingSoon() {
 std::wstring PerformSync() {
     Tokens tok;
     if (!EnsureAccessToken(tok)) {
-        return loc::T(L"Google Tasks에 연결되어 있지 않습니다");
+        return loc::Copy(L"Google Tasks에 연결되어 있지 않습니다");
     }
     const SyncOutcome outcome = Synchronize(Signed(tok));
     if (outcome.done) return loc::Fill(L"Google Tasks 동기화 완료 ({}개)", {std::to_wstring(outcome.count)});
     if (outcome.code != 200) return loc::Fill(L"Google Tasks 동기화 실패 (HTTP {})", {std::to_wstring(outcome.code)});
-    return outcome.damaged ? loc::T(L"Google이 보낸 목록이 온전하지 않아 아무것도 바꾸지 않았습니다")
-                           : loc::T(L"할 일 파일을 읽거나 쓸 수 없어 아무것도 바꾸지 않았습니다");
+    return outcome.damaged ? loc::Copy(L"Google이 보낸 목록이 온전하지 않아 아무것도 바꾸지 않았습니다")
+                           : loc::Copy(L"할 일 파일을 읽거나 쓸 수 없어 아무것도 바꾸지 않았습니다");
 }
 
 // Simple native Win32 input dialog for adding a reminder title & optional YYYY-MM-DD due date.
@@ -439,7 +439,7 @@ static std::wstring FinishConnect(const std::string& authCode, const std::string
                                   const std::string& clientId, const std::string& clientSecret) {
     std::wstring result;
     if (authCode.empty()) {
-        result = loc::T(L"Google 로그인이 취소되었거나 시간 초과되었습니다");
+        result = loc::Copy(L"Google 로그인이 취소되었거나 시간 초과되었습니다");
     } else {
         std::string form = "code=" + UrlEncode(authCode) +
                            "&client_id=" + UrlEncode(clientId) +
@@ -459,7 +459,7 @@ static std::wstring FinishConnect(const std::string& authCode, const std::string
             if (!t.access.empty() && SaveTokens(t)) {
                 result = PerformSync();
             } else {
-                result = loc::T(L"Google Tasks 토큰을 저장하지 못했습니다");
+                result = loc::Copy(L"Google Tasks 토큰을 저장하지 못했습니다");
             }
         } else {
             result = loc::Fill(L"Google 토큰 교환 실패 (HTTP {})", {std::to_wstring(httpCode)});
@@ -492,7 +492,7 @@ static std::string AwaitAuthCode(SOCKET srv) {
 static void Connect(const std::string& clientId, const std::string& clientSecret, const std::function<void(std::wstring)>& cb) {
     WSADATA wsa{};
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
-        if (cb) cb(loc::T(L"로컬 OAuth 수신 소켓을 시작하지 못했습니다"));
+        if (cb) cb(loc::Copy(L"로컬 OAuth 수신 소켓을 시작하지 못했습니다"));
         return;
     }
     SOCKET srv = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -503,7 +503,7 @@ static void Connect(const std::string& clientId, const std::string& clientSecret
     if (srv == INVALID_SOCKET || bind(srv, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(srv, 1) != 0) {
         if (srv != INVALID_SOCKET) closesocket(srv);
         WSACleanup();
-        if (cb) cb(loc::T(L"OAuth 리다이렉트 포트를 열지 못했습니다"));
+        if (cb) cb(loc::Copy(L"OAuth 리다이렉트 포트를 열지 못했습니다"));
         return;
     }
     int addrLen = sizeof(addr);

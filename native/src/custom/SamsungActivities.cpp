@@ -141,7 +141,7 @@ static void UpdateSamsungSession(auto& automation, const Json& settings, auto& s
         const auto since = old == sessions.end() ? now : old->second.since;
         activity::Item item;
         item.kind = kind;
-        item.title = loc::T(activity::Title(kind));
+        item.title = loc::Copy(activity::Title(kind));
         item.detail = status.detail;
         item.progress = status.progress;
         item.running = false;

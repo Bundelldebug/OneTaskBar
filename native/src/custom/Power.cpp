@@ -355,6 +355,7 @@ void EnsurePowerWorkerLocked() {
 double BatteryFlow() {
     // The device is opened and read on a persistent worker every 3 s; the caller (the dock's thread) only takes the last value.
     bool wake = false;
+    double cached = 0;
     {
         std::lock_guard<std::mutex> lock(gate);
         ULONGLONG now = GetTickCount64();
@@ -364,9 +365,10 @@ double BatteryFlow() {
             EnsurePowerWorkerLocked();
             wake = true;
         }
+        cached = flowCached;
     }
     if (wake) powerWake.notify_one();
-    return flowAverage.Read(flowCached);
+    return flowAverage.Read(cached);
 }
 
 namespace {

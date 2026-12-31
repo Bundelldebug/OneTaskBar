@@ -125,6 +125,10 @@ void DockOverflowPanel::End() {
     KillTimer(surface.Handle(), kHideTimer);
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&presses);
+    if (hooked == this) {
+        hooked = nullptr;
+        hookedWindow = nullptr;
+    }
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
     if (surface.Visible()) surface.Hide();
