@@ -6,6 +6,7 @@ use windows::core::{w, Owned, BOOL, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, TerminateProcess, PROCESS_TERMINATE};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MOUSEEVENTF_MOVE, MOUSEINPUT, VIRTUAL_KEY, VK_CONTROL, VK_LEFT,
@@ -340,6 +341,21 @@ pub unsafe extern "C" fn otb_end_task(windows: *const Window, count: usize) -> i
     ended
 }
 
+/// Where Windows keeps its own "End task" switch (Settings, System, Advanced).
+const TASKBAR_DEVELOPER: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings");
+
+fn end_task_switch(key: PCWSTR) -> bool {
+    let (mut on, mut size) = (0u32, size_of::<u32>() as u32);
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("TaskbarEndTask"), RRF_RT_REG_DWORD, None, Some(&mut on as *mut u32 as *mut c_void), Some(&mut size)) };
+    read.is_ok() && on == 1
+}
+
+/// True when Windows is set to offer "End task" on its taskbar. Off, as in Windows, until it was ever switched.
+#[no_mangle]
+pub extern "C" fn otb_taskbar_end_task() -> bool {
+    end_task_switch(TASKBAR_DEVELOPER)
+}
+
 /// A small window whose screen was taken away comes back onto the nearest one.
 pub unsafe fn back_on_screen(window: HWND) {
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL};
@@ -385,6 +401,19 @@ mod tests {
         assert_eq!((a, b, c), (window(20), window(30), window(10)));
         assert_eq!(next_window(&[window(10), window(20), window(30)], window(10), -1), window(30));
         assert!(next_window(&[window(10)], window(99), 1).is_null() && next_window(&[], window(1), 1).is_null());
+    }
+
+    #[test]
+    fn the_end_task_switch_is_read() {
+        use windows::Win32::System::Registry::{RegDeleteTreeW, RegSetKeyValueW, REG_DWORD};
+        let name = crate::ffi::wide(&format!("Software\\OneTaskBar-test-{}", std::process::id()));
+        let key = PCWSTR(name.as_ptr());
+        let set = |value: u32| unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, w!("TaskbarEndTask"), REG_DWORD.0, Some(&value as *const u32 as *const c_void), 4) }.is_ok();
+        let missing = end_task_switch(key);
+        let on = set(1) && end_task_switch(key);
+        let off = set(0) && !end_task_switch(key);
+        let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key) };
+        assert_eq!((missing, on, off), (false, true, true));
     }
 
     #[test]

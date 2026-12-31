@@ -254,7 +254,7 @@ bool Dock::AddJumpList(const rust::JumpList& jump, std::vector<GlassMenuItem>& e
     return tasks;
 }
 
-void Dock::AddWindowActions(const Item& item, const std::wstring& program, std::vector<GlassMenuItem>& entries) {
+void Dock::AddWindowActions(const Item& item, const std::wstring& program, bool endTask, std::vector<GlassMenuItem>& entries) {
     if (RegularFile(program)) entries.push_back({kLocation, L"파일 위치 열기", "folder"});
     if (item.windows.empty()) return;
     // Only for an app that has a sound session.
@@ -270,12 +270,13 @@ void Dock::AddWindowActions(const Item& item, const std::wstring& program, std::
     entries.push_back(SizeMenu(item.windows.front(), kSizes));
     manage.children.push_back({kMinimizeAll, L"모두 최소화", "show-desktop"});
     // Ending Explorer would take the desktop with it.
-    if (!custom::IsExplorer(item.pin.appId, program)) manage.children.push_back({kEndTask, L"작업 끝내기 (저장 안 함)", "power"});
+    if (!endTask && !custom::IsExplorer(item.pin.appId, program)) manage.children.push_back({kEndTask, L"작업 끝내기 (저장 안 함)", "power"});
     entries.push_back(std::move(manage));
 }
 
-void Dock::AddCloseAction(const Item& item, std::vector<GlassMenuItem>& entries) {
+void Dock::AddCloseAction(const Item& item, const std::wstring& program, bool endTask, std::vector<GlassMenuItem>& entries) {
     if (item.windows.empty()) return;
+    if (endTask && !custom::IsExplorer(item.pin.appId, program)) entries.push_back({kEndTask, L"작업 끝내기", "power"});
     if (item.windows.size() == 1) {
         entries.push_back({kCloseWindows, L"창 닫기", "close"});
         return;

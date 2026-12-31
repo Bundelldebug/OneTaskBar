@@ -473,8 +473,9 @@ private:
     bool WheelOverStatus(WPARAM w);
     bool MiddleOverStatus(UINT message);
     static bool AddJumpList(const rust::JumpList& jump, std::vector<GlassMenuItem>& entries);  // true when the app names tasks
-    void AddWindowActions(const Item& item, const std::wstring& program, std::vector<GlassMenuItem>& entries);
-    static void AddCloseAction(const Item& item, std::vector<GlassMenuItem>& entries);
+    // `endTask`: "End task" stands above closing, as on the Windows taskbar, instead of among the window's actions.
+    void AddWindowActions(const Item& item, const std::wstring& program, bool endTask, std::vector<GlassMenuItem>& entries);
+    static void AddCloseAction(const Item& item, const std::wstring& program, bool endTask, std::vector<GlassMenuItem>& entries);
     bool RunWindowAction(int choice, const Item& item, const std::wstring& program, const rust::JumpList* jump);
     int dropOver = -1, middle = -1, middleClick = 0, appWheel = 0, statusWheel = 0;
     bool statusMiddle = false, wheelWindows = true, wheelVolume = true;

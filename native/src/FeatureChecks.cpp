@@ -908,6 +908,49 @@ void FeatureChecks::Bar(auto& check, auto& capture) {
     }
     capture(dock.AppsWindow(), L"dock-apps");
     dock.DropOver(-1);
+    EndTask(check, dock);
+}
+
+// "End task" in an app's menu, with Windows' own switch for it off and on.
+void FeatureChecks::EndTask(auto& check, auto& dock) {
+    Dock::Item item;
+    item.windows.assign(1, GetDesktopWindow());
+    const std::wstring program = L"C:\\Example\\probe-player.exe", explorer = L"C:\\Windows\\explorer.exe";
+    const auto menu = [&](const std::wstring& of, bool on) {
+        std::vector<GlassMenuItem> entries;
+        dock.AddWindowActions(item, of, on, entries);
+        dock.AddCloseAction(item, of, on, entries);
+        return entries;
+    };
+    const auto ends = [](const std::vector<GlassMenuItem>& entries) {
+        return std::count_if(entries.begin(), entries.end(), [](const auto& entry) { return entry.text.starts_with(L"작업 끝내기"); });
+    };
+    const auto within = [&](const std::vector<GlassMenuItem>& entries) {
+        ptrdiff_t count = 0;
+        for (const auto& entry : entries) count += ends(entry.children);
+        return count;
+    };
+    const auto off = menu(program, false), on = menu(program, true);
+    check(ends(off) == 0 && within(off) == 1, "with the Windows switch off, End task stays among the window's actions");
+    check(ends(on) == 1 && within(on) == 0 && on.size() > 1 && on[on.size() - 2].text == L"작업 끝내기" && on.back().text == L"창 닫기", "with it on, End task stands once, right above closing");
+    const auto files = menu(explorer, true), filesOff = menu(explorer, false);
+    check(ends(files) + within(files) + ends(filesOff) + within(filesOff) == 0, "File Explorer is never offered to be ended");
+    item.windows.clear();
+    check(ends(menu(program, true)) == 0, "an app without windows has nothing to end");
+    static bool pictured;
+    pictured = false;
+    const UINT_PTR timer = SetTimer(nullptr, 0, 900, [](HWND, UINT, UINT_PTR, DWORD) {
+        EnumThreadWindows(GetCurrentThreadId(), [](HWND window, LPARAM) -> BOOL {
+            wchar_t title[64] = L"";
+            GetWindowTextW(window, title, 64);
+            if (IsWindowVisible(window) && std::wstring(title) == L"One TaskBar · 메뉴") pictured = SaveProbeWindow(window, DataFolder() + L"\\menu-end-task.png");
+            return TRUE;
+        }, 0);
+        glass_menu::Cancel();
+    });
+    glass_menu::Run(on, POINT{200, 200});
+    KillTimer(nullptr, timer);
+    check(pictured, "the menu with End task is shown");
 }
 
 // The battery's three marks, and Samsung's settings on the power page, with readings of its own.

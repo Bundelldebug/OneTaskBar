@@ -317,6 +317,7 @@ int32_t otb_window_opacity(HWND window);
 bool otb_window_set_opacity(HWND window, int32_t hundredths);
 bool otb_window_set_topmost(HWND window, bool on, HWND below);
 int32_t otb_end_task(const HWND* windows, size_t count);
+bool otb_taskbar_end_task();  // Windows' own switch for "End task" on its taskbar
 
 // src/close_app.rs: asks the windows of this program to close
 void otb_close_app(const wchar_t* path, size_t len);

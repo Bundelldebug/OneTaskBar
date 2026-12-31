@@ -19,6 +19,7 @@ private:
     static void Stash(auto& check, auto& capture);
     static void Windows(auto& check, auto& capture);
     static void Bar(auto& check, auto& capture);
+    static void EndTask(auto& check, auto& dock);
     static void Power(auto& check, auto& capture);
     static void Backup(auto& check);
 };

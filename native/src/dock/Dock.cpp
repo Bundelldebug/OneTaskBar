@@ -1968,7 +1968,8 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
     std::wstring elevated = ResolveElevationTarget(item.pin.appId, item.pin.target, item.pin.executable, firstWindow);
     bool canElevate = !elevated.empty();
     if (canElevate) entries.push_back({kElevate, L"관리자 권한으로 실행", "shield"});
-    AddWindowActions(item, program, entries);
+    const bool endTask = otb_taskbar_end_task();
+    AddWindowActions(item, program, endTask, entries);
     constexpr int kNewFolder = 74000;
     std::vector<std::wstring> folderIds;
     if (data::Writable() && (!ref.appId.empty() || !ref.target.empty() || !ref.executable.empty())) {
@@ -1988,7 +1989,7 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
     entries.push_back({});
     entries.push_back({kOpenNew, L"새로 열기", "window"});
     entries.push_back({kPinDock, item.pinned ? L"독에서 고정 해제" : L"독에 고정", "pin", data::Writable()});
-    AddCloseAction(item, entries);
+    AddCloseAction(item, program, endTask, entries);
     POINT at;
     input::PointerPosition(&at);
     menuOpen = true;

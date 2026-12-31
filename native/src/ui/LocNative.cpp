@@ -977,6 +977,7 @@ extern const Word kNative[] = {
     {L"다음 모니터로 이동", L"Move to next monitor", L"次のモニターに移動", L"移至下一个显示器"},
     {L"나란히 배치", L"Arrange side by side", L"並べて配置", L"并排排列"},
     {L"모두 최소화", L"Minimize all", L"すべて最小化", L"全部最小化"},
+    {L"작업 끝내기", L"End task", L"タスクの終了", L"结束任务"},
     {L"작업 끝내기 (저장 안 함)", L"End task without saving", L"タスクの終了 (保存しない)", L"结束任务 (不保存)"},
     {L"오늘 날짜 복사", L"Copy today's date", L"今日の日付をコピー", L"复制今天的日期"},
     {L"날짜 및 시간 설정", L"Date and time settings", L"日付と時刻の設定", L"日期和时间设置"},
