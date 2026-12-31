@@ -16,6 +16,14 @@ internal sealed class Setup : Form
     readonly Label status=new Label();
     readonly ProgressBar progress=new ProgressBar();
     bool complete,busy;
+#if NATIVE_APP
+    static int Install(bool noStartup,bool noShortcut,bool noLaunch,string staging,bool connectNotifications=false,bool keepStartupChoice=false,bool removeClassic=false)
+    {
+        if(staging!=null)SetupInstall.Stage(staging);
+        else SetupInstall.Run(new Choices {Startup=!noStartup,Shortcut=!noShortcut,Launch=!noLaunch,Notifications=connectNotifications,KeepStartup=keepStartupChoice,RemoveClassic=removeClassic});
+        return 0;
+    }
+#else
     static string Quote(string value){return "\""+value.Replace("\"","")+"\"";}
     static string Extract(string destination)
     {
@@ -26,11 +34,7 @@ internal sealed class Setup : Form
         {
             foreach(var entry in zip.Entries){if(entry.FullName.EndsWith("/"))continue;string file=Path.GetFullPath(Path.Combine(root,entry.FullName.Replace('/',Path.DirectorySeparatorChar)));if(!file.StartsWith(root,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Invalid payload path");Directory.CreateDirectory(Path.GetDirectoryName(file));using(var source=entry.Open())using(var target=File.Create(file))source.CopyTo(target);}
         }
-#if NATIVE_APP
-        string[] required={"OneTaskBarNative.exe","Install.ps1","Uninstall.ps1","Remove-Classic.ps1","payload.json","LICENSE"};
-#else
         string[] required={"OneTaskBar.exe","OneTaskBar.Guard.exe","Install.ps1","Uninstall.ps1","LICENSE"};
-#endif
         foreach(string file in required)if(!File.Exists(Path.Combine(root,file)))throw new InvalidDataException("Incomplete installation payload");
         return root;
     }
@@ -45,12 +49,6 @@ internal sealed class Setup : Form
             if(noShortcut)arguments+=" -NoShortcut";if(noLaunch)arguments+=" -NoLaunch";
             if(connectNotifications)
                 arguments+=" -ConnectNotifications";
-#if NATIVE_APP
-            if(keepStartupChoice)
-                arguments+=" -KeepStartupChoice";
-            if(removeClassic)
-                arguments+=" -RemoveClassic";
-#endif
             var info=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell\\v1.0\\powershell.exe"),arguments){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
             // A PowerShell 7 parent hands down module paths that Windows PowerShell cannot load from.
             info.EnvironmentVariables.Remove("PSModulePath");
@@ -62,6 +60,7 @@ internal sealed class Setup : Form
             if(Path.GetFullPath(temporary).StartsWith(allowed,StringComparison.OrdinalIgnoreCase)&&Path.GetFileName(temporary).StartsWith("OneTaskBar-setup-",StringComparison.Ordinal))try{Directory.Delete(temporary,true);}catch{}
         }
     }
+#endif
 #if NATIVE_APP
     static bool NativeStartup()
     {

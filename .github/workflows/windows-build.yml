@@ -207,6 +207,21 @@ jobs:
             $process = Start-Process -FilePath $exe -ArgumentList "--$mode-test", '--unpackaged' -PassThru
             if ($process.WaitForExit(100000)) { "$mode $($process.ExitCode)" } else { $process.Kill(); "$mode timed out" }
           }
+      # Windows 10 keeps its hidden icons in another kind of window than Windows 11, and only here can that be tried.
+      - name: The hidden icons of the classic taskbar
+        if: ${{ matrix.runner == 'windows-2022' }}
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'windows/tray-overflow'
+          New-Item -ItemType Directory -Path $data | Out-Null
+          Set-Content -LiteralPath "$data/settings.json" -Value '{}'
+          $env:ONETASKBAR_DATA_FOLDER = $data
+          $env:ONETASKBAR_REPORT_FOLDER = $data
+          $check = Start-Process -FilePath (Resolve-Path "./checks/${{ matrix.program }}").Path -ArgumentList '--tray-overflow-test', '--unpackaged' -PassThru
+          $null = $check.Handle
+          if (-not $check.WaitForExit(120000)) { $check.Kill(); throw 'The check did not end' }
+          (Get-Content "$data/tray-overflow.json" -Raw | ConvertFrom-Json).checks | ForEach-Object { "$($_.passed) $($_.name)" }
+          if ($check.ExitCode) { throw "The check ended with $($check.ExitCode)" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-${{ matrix.architecture }}
@@ -214,7 +229,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # A real installation and its removal, on machines that are thrown away afterwards.
+  # A real installation, an update of the version released before and the removal, on machines that are thrown away afterwards.
   install:
     needs: build
     if: ${{ !cancelled() && needs.build.result != 'failure' }}
@@ -231,6 +246,47 @@ jobs:
           path: candidate
           run-id: ${{ inputs.from_run || github.run_id }}
           github-token: ${{ github.token }}
+      # The way the app updates itself: over a running copy, with the choices kept.
+      - name: Update from the version released before
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'OneTaskBar\App\Native'
+          $exe = Join-Path $app 'OneTaskBarNative.exe'
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern OneTaskBar-Setup.exe --dir before
+          if ($LASTEXITCODE) { throw 'No earlier setup' }
+          function Invoke-Setup([string]$file) {
+            $setup = Start-Process -FilePath $file -ArgumentList '--quiet', '--no-shortcut' -PassThru
+            $null = $setup.Handle
+            if (-not $setup.WaitForExit(180000)) { throw "$file did not end" }
+            $log = Join-Path $env:TEMP 'OneTaskBar-setup-error.log'
+            if (Test-Path $log) { Get-Content $log }
+            if ($setup.ExitCode) { throw "$file ended with $($setup.ExitCode)" }
+          }
+          Invoke-Setup (Resolve-Path before/OneTaskBar-Setup.exe).Path
+          Start-Sleep 15
+          'before: ' + (Get-Item $exe).VersionInfo.ProductVersion
+          $kept = Join-Path $env:LOCALAPPDATA 'OneTaskBar\Data\update-check.json'
+          Set-Content -LiteralPath $kept -Value '{"kept":true}'
+          # Signing in without the app was chosen: an update must not turn it on again.
+          Unregister-ScheduledTask -TaskName 'OneTaskBar.Native' -Confirm:$false
+          Invoke-Setup (Resolve-Path candidate/OneTaskBar-Setup.exe).Path
+          'after: ' + (Get-Item $exe).VersionInfo.ProductVersion
+          $listed = (Get-Content (Join-Path $app 'payload.json') -Raw | ConvertFrom-Json)
+          foreach ($file in $listed.files) { if ((Get-FileHash (Join-Path $app $file.path)).Hash -ne $file.sha256) { throw "Not updated: $($file.path)" } }
+          $extra = @(Get-ChildItem $app -Recurse -File | Where-Object { $_.FullName.Substring($app.Length + 1).Replace('\', '/') -notin (@($listed.files.path) + 'payload.json') })
+          if ($extra) { throw ('Left from before: ' + ($extra.Name -join ', ')) }
+          if (-not (Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) { throw 'Not running after the update' }
+          if (-not (Test-Path $kept)) { throw 'The data was not kept' }
+          if (Get-ScheduledTask -TaskName 'OneTaskBar.Native' -ErrorAction SilentlyContinue) { throw 'The update turned sign-in startup on' }
+          if (Get-ChildItem $env:TEMP -Filter 'OneTaskBar-setup-*' -Directory) { throw 'The setup left a temporary folder' }
+          & $exe --stop
+          Start-Sleep 10
+          # The next step installs anew, as on a PC that never had the app.
+          Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Stop-Process -Force
+          Remove-Item (Join-Path $env:LOCALAPPDATA 'OneTaskBar') -Recurse -Force
       - name: Install, start, remove
         shell: powershell
         run: |
@@ -247,6 +303,9 @@ jobs:
           if ($setup.ExitCode) { throw "The setup ended with $($setup.ExitCode)" }
           Start-Sleep 15
           'running after the setup: ' + (Get-App).Count
+          'startup task: ' + (Get-ScheduledTask -TaskName 'OneTaskBar.Native').Actions.Execute
+          if ((Get-ScheduledTask -TaskName 'OneTaskBar.Native').Actions.Execute -ne $exe) { throw 'The sign-in task does not start the app' }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'One TaskBar.lnk'))) { throw 'No shortcut' }
           if (-not (Get-App).Count) { throw 'The app is not running after the setup' }
           # The registration for notifications, which needs an administrator: the hosted account is one.
           [xml]$identity = Get-Content -LiteralPath (Join-Path $app 'Package.appxmanifest') -Raw
