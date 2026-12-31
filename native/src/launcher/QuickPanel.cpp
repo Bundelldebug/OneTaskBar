@@ -687,9 +687,19 @@ void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect)
     D2D1_RECT_F art = D2D1::RectF(left + 5, cy - 18, left + 41, cy + 18);
     Press(context, kMediaArt, art, [&] {
         // No cover: only the glyph (miniArt stays transparent).
-        Com<ID2D1Bitmap> picture;
-        if (media.active && media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(picture.Put()));
-        if (picture) draw::Cover(context, picture.Get(), art, 10);
+        if (media.active && media.cover) {
+            if (miniCoverSource.Get() != media.cover.Get() || miniCoverContext != context) {
+                miniCoverSource = media.cover;
+                miniCoverContext = context;
+                miniCoverBitmap.Reset();
+                context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(miniCoverBitmap.Put()));
+            }
+        } else {
+            miniCoverSource.Reset();
+            miniCoverContext = nullptr;
+            miniCoverBitmap.Reset();
+        }
+        if (miniCoverBitmap) draw::Cover(context, miniCoverBitmap.Get(), art, 10);
         else glyphs::Draw(context, "volume", material::Text(), D2D1::Point2F((art.left + art.right) / 2, cy), 22);
     });
     float outputLeft = rightEdge - 28, playLeft = media.active ? outputLeft - 35 : outputLeft;
@@ -1402,6 +1412,9 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         KillTimer(surface.Handle(), kScrollTimer);
         KillTimer(surface.Handle(), kClockTimer);
         player.Stop(surface.Handle());
+        miniCoverBitmap.Reset();
+        miniCoverSource.Reset();
+        miniCoverContext = nullptr;
         session.reset();
         if (!probeMedia) media = {};
     }

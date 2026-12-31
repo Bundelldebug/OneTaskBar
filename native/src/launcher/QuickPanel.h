@@ -215,6 +215,9 @@ private:
     Radios::State radio;
     DoNotDisturb::State quiet;
     MediaSession::State media;
+    Com<ID2D1Bitmap> miniCoverBitmap;
+    Com<IWICBitmapSource> miniCoverSource;
+    ID2D1DeviceContext* miniCoverContext = nullptr;
     WifiWatcher::State network;
     int volume = 0, light = -1;
     bool muted = false, expanded = false;

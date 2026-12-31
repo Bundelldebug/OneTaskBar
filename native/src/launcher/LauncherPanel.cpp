@@ -350,7 +350,15 @@ void LauncherPanel::DrawGlassShape(float& corner, D2D1_RECT_F& shape, const floa
             }else PaintBorrowedStatusInk(context,shape,(statusButton.right-statusButton.left)/surface.Scale(),alpha);
         }
     }
-    refraction::Draw(context, rimStill.Get(), shape);
+    if (rimStill) {
+        if (rimStillSource.Get() != rimStill.Get() || rimStillContext != context) {
+            rimStillSource = rimStill;
+            rimStillContext = context;
+            rimStillBitmap.Reset();
+            context->CreateBitmapFromWicBitmap(rimStill.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(rimStillBitmap.Put()));
+        }
+        if (rimStillBitmap) context->DrawBitmap(rimStillBitmap.Get(), shape, 1, D2D1_INTERPOLATION_MODE_LINEAR);
+    }
     Lights(context, shape, corner);
 }
 
@@ -1034,6 +1042,9 @@ void LauncherPanel::HidePanelSurface(const bool& wasStatus) {
     surface.SetScenePresentation(1, true);
     if (wasStatus) surface.SetPresentation(1, true);
     DeferDrawingRetirement();
+    rimStillBitmap.Reset();
+    rimStillSource.Reset();
+    rimStillContext = nullptr;
     Motion(1, 1, .5f, .5f, 0);
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);

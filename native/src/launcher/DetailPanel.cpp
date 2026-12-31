@@ -1219,19 +1219,51 @@ void DetailPanel::UpdateCover(ID2D1DeviceContext* context) {
 }
 
 void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
-    // The sound page's top: the cover blurred on96px, fading down the first260 units.
+    // The sound page's top: the cover blurred on 96px, fading down the first 260 units.
+    // Cache the blurred offscreen bitmap so repaints skip the Gaussian blur unless cover/size/context changes.
     UpdateCover(context);
-    if (!media.active || !coverBitmap) return;
-    static const CLSID kGaussianBlur = {0x1FEB6D69, 0x2FE6, 0x4AC9, {0x8C, 0x58, 0x1D, 0x7F, 0x93, 0xE7, 0xA6, 0xA5}};
-    Com<ID2D1Effect> blur;
-    if (FAILED(context->CreateEffect(kGaussianBlur, blur.Put()))) return;
-    D2D1_SIZE_F size = coverBitmap->GetSize();
-    float deviation = 16.f / 3 * std::max(size.width, size.height) / 96;
-    blur->SetValue(0, D2D1_PROPERTY_TYPE_FLOAT, reinterpret_cast<const BYTE*>(&deviation), sizeof(deviation));
-    UINT32 hard = 1;  // D2D1_BORDER_MODE_HARD: the edges stay opaque
-    blur->SetValue(2, D2D1_PROPERTY_TYPE_ENUM, reinterpret_cast<const BYTE*>(&hard), sizeof(hard));
-    blur->SetInput(0, coverBitmap.Get());
-    D2D1_RECT_F area = D2D1::RectF(0, 0, width, std::min(height, 260.f));
+    if (!media.active || !coverBitmap) {
+        washBitmap.Reset();
+        washSource.Reset();
+        washContext = nullptr;
+        return;
+    }
+    const float washH = std::min(height, 260.f);
+    D2D1_RECT_F area = D2D1::RectF(0, 0, width, washH);
+    if (!washBitmap || washSource.Get() != coverSource.Get() || washContext != context ||
+        washWidth != width || washHeight != washH) {
+        washBitmap.Reset();
+        washSource = coverSource;
+        washContext = context;
+        washWidth = width;
+        washHeight = washH;
+        Com<ID2D1BitmapRenderTarget> compatible;
+        if (SUCCEEDED(context->CreateCompatibleRenderTarget(D2D1::SizeF(width, washH), compatible.Put()))) {
+            Com<ID2D1DeviceContext> offscreen;
+            if (SUCCEEDED(compatible->QueryInterface(IID_PPV_ARGS(offscreen.Put())))) {
+                static const CLSID kGaussianBlur = {0x1FEB6D69, 0x2FE6, 0x4AC9, {0x8C, 0x58, 0x1D, 0x7F, 0x93, 0xE7, 0xA6, 0xA5}};
+                Com<ID2D1Effect> blur;
+                Com<ID2D1Bitmap> offCover;
+                if (SUCCEEDED(offscreen->CreateBitmapFromWicBitmap(coverSource.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(offCover.Put()))) &&
+                    SUCCEEDED(offscreen->CreateEffect(kGaussianBlur, blur.Put()))) {
+                    D2D1_SIZE_F size = offCover->GetSize();
+                    float deviation = 16.f / 3 * std::max(size.width, size.height) / 96;
+                    blur->SetValue(0, D2D1_PROPERTY_TYPE_FLOAT, reinterpret_cast<const BYTE*>(&deviation), sizeof(deviation));
+                    UINT32 hard = 1;  // D2D1_BORDER_MODE_HARD: the edges stay opaque
+                    blur->SetValue(2, D2D1_PROPERTY_TYPE_ENUM, reinterpret_cast<const BYTE*>(&hard), sizeof(hard));
+                    blur->SetInput(0, offCover.Get());
+                    offscreen->BeginDraw();
+                    offscreen->Clear(D2D1::ColorF(0, 0));
+                    float scale = std::max(area.right / size.width, area.bottom / size.height);
+                    offscreen->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) *
+                                            D2D1::Matrix3x2F::Translation((area.right - size.width * scale) / 2, (area.bottom - size.height * scale) / 2));
+                    offscreen->DrawImage(blur.Get(), D2D1_INTERPOLATION_MODE_LINEAR);
+                    if (SUCCEEDED(offscreen->EndDraw())) compatible->GetBitmap(washBitmap.Put());
+                }
+            }
+        }
+    }
+    if (!washBitmap) return;
     Com<ID2D1RoundedRectangleGeometry> corners;
     Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(D2D1::RectF(0, 0, width, height), kRadius, kRadius), corners.Put());
     D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(colour::kWhite, 170 / 255.f)}, {1.f, D2D1::ColorF(colour::kWhite, 0 / 255.f)}};
@@ -1240,13 +1272,7 @@ void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
     collection = gradient::Stops(context, stops, 2);
     if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(0, area.bottom)), collection.Get(), fade.Put());
     context->PushLayer(D2D1::LayerParameters1(area, corners.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .45f, fade.Get()), nullptr);
-    float scale = std::max(area.right / size.width, area.bottom / size.height);
-    D2D1_MATRIX_3X2_F before;
-    context->GetTransform(&before);
-    context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) *
-                          D2D1::Matrix3x2F::Translation((area.right - size.width * scale) / 2, (area.bottom - size.height * scale) / 2) * before);
-    context->DrawImage(blur.Get(), D2D1_INTERPOLATION_MODE_LINEAR);
-    context->SetTransform(before);
+    context->DrawBitmap(washBitmap.Get(), area, 1.f, D2D1_INTERPOLATION_MODE_LINEAR);
     context->PopLayer();
 }
 
@@ -1606,6 +1632,9 @@ std::optional<bool> DetailPanel::HandleDetailVisibility(UINT& message, WPARAM& w
             media = {};
             coverSource.Reset();
             coverBitmap.Reset();
+            washBitmap.Reset();
+            washSource.Reset();
+            washContext = nullptr;
             coverContext = nullptr;
             appVolumes.clear();
             outputs.clear();

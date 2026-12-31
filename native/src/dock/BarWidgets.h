@@ -174,6 +174,9 @@ private:
     int battery = -1, batteryMinutes = -1;
     ULONGLONG diskChecked = 0, diskFree = 0, diskTotal = 0;
     bool charging = false;
+    Com<ID2D1Bitmap> mediaCoverBitmap;
+    Com<IWICBitmapSource> mediaCoverSource;
+    ID2D1DeviceContext* mediaCoverContext = nullptr;
     std::wstring zone, zoneLabel;
     bool probe = false;
     bool upperParked = false, upperInteractive = true;

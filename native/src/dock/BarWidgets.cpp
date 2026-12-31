@@ -191,6 +191,9 @@ void BarWidgets::Reload() {
         pills.clear();
         FrameClock::Instance().Stop(this);
         if (card.Visible()) card.Hide();
+        mediaCoverBitmap.Reset();
+        mediaCoverSource.Reset();
+        mediaCoverContext = nullptr;
         opened = -1;
         folding = false;
         Hide();
@@ -1110,7 +1113,10 @@ void BarWidgets::Open(size_t index, const RECT* pressedSource) {
         const auto target=std::find_if(pills.begin(),pills.end(),[&](const auto& pill){return pill.kind==kind;});
         if (target==pills.end()) return;
         index=size_t(target-pills.begin());
-        if (card.Visible()) card.Hide(); // retire the old HWND pose, keep its reservation until B publishes
+        if (card.Visible()) card.Hide();
+        mediaCoverBitmap.Reset();
+        mediaCoverSource.Reset();
+        mediaCoverContext = nullptr; // retire the old HWND pose, keep its reservation until B publishes
         studioKind=kind;
         studioAnchor=pressed;
         studioRestAnchor=RestAnchor(*target);
@@ -1150,6 +1156,9 @@ void BarWidgets::Fold() {
         opened = -1;
         folding = false;
         if (card.Visible()) card.Hide();
+        mediaCoverBitmap.Reset();
+        mediaCoverSource.Reset();
+        mediaCoverContext = nullptr;
         ClearStudioFootprint();
         Render();
         return;
@@ -1253,10 +1262,20 @@ void BarWidgets::DrawCardMedia(ID2D1DeviceContext*& context, const D2D1_RECT_F& 
     auto& label) {
     const auto& media = Media();
     label(loc::T(L"미디어"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-    Com<ID2D1Bitmap> cover;
-    if (media.active && media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, cover.Put());
-    if (cover) draw::Cover(context, cover.Get(), D2D1::RectF(18, 38, 64, 84), 10);
-    const float left = cover ? 73.f : 18.f;
+    if (media.active && media.cover) {
+        if (mediaCoverSource.Get() != media.cover.Get() || mediaCoverContext != context) {
+            mediaCoverSource = media.cover;
+            mediaCoverContext = context;
+            mediaCoverBitmap.Reset();
+            context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, mediaCoverBitmap.Put());
+        }
+    } else {
+        mediaCoverBitmap.Reset();
+        mediaCoverSource.Reset();
+        mediaCoverContext = nullptr;
+    }
+    if (mediaCoverBitmap) draw::Cover(context, mediaCoverBitmap.Get(), D2D1::RectF(18, 38, 64, 84), 10);
+    const float left = mediaCoverBitmap ? 73.f : 18.f;
     label(!media.active ? loc::T(L"재생 중인 미디어 없음") : media.title.empty() ? loc::T(L"미디어") : media.title,
           17, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left, 36, kCardWidth - 18, 65), material::Text());
     if (media.active) {

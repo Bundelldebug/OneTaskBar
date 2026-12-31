@@ -195,6 +195,10 @@ private:
     Com<ID2D1Bitmap> coverBitmap;
     Com<IWICBitmapSource> coverSource;
     ID2D1DeviceContext* coverContext = nullptr;
+    Com<ID2D1Bitmap> washBitmap;
+    Com<IWICBitmapSource> washSource;
+    ID2D1DeviceContext* washContext = nullptr;
+    float washWidth = 0, washHeight = 0;
 
     static void CheckOutputSource(auto& check, auto& pump, auto& detail, auto& source, RECT& origin,
         RECT& panel);

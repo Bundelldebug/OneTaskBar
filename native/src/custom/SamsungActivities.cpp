@@ -160,14 +160,19 @@ std::vector<activity::Item> SamsungItems(IUIAutomation* automation, const Json& 
     WorkSpan span("samsung");
     static std::map<HWND, SamsungSession> sessions;
     static ULONGLONG checked = 0;
-    const bool enabled = settings["LiveGalaxyConnect"].Bool(true) || settings["LiveQuickShare"].Bool(true) || settings["LiveInternetHelper"].Bool(true);
+    const bool enabled = settings["LiveQuickShare"].Bool(true);
     if (!enabled) {
         sessions.clear();
         checked = 0;
         return {};
     }
     const auto now = GetTickCount64();
-    if (!checked || now - checked >= (sessions.empty() ? otb_idle_pause(3000) : 3000)) {
+    // Stagger the initial check by 1.5 s so Samsung UIA polling does not spike alongside other pollers.
+    if (!checked) {
+        checked = now - 1500;
+        return {};
+    }
+    if (now - checked >= (sessions.empty() ? otb_idle_pause(3000) : 3000)) {
         UpdateSamsungSession(automation, settings, sessions, checked, now);
     }
     std::vector<activity::Item> result;

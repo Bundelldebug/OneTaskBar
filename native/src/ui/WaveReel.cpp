@@ -61,15 +61,22 @@ bool WaveReel::Step(Surface& host, const D2D1_RECT_F& next, float round, const D
         shape = next;
         corner = round;
         tone = colour;
-        rate = wanted;
         filled = 0;
         cell = int(std::ceil(kCrest * scale)) + 1;
-        rows = 0;
-        for (int layer = 0; layer < kLayers; ++layer) rows = std::max(rows, WavePictures(layer, rate));
         const int width = int(std::ceil((shape.right - shape.left) * scale)) + 1, left = int(std::floor(shape.left * scale));
         const int foot = int(std::ceil(shape.bottom * scale));
         top = foot - cell;
-        if (rows * cell > kTallest || width * rows * cell * kLayers > kMostBytes / 4 || !strips.Make(host, width, rows * cell, kLayers)) return false;
+        // Dynamically cap the reel sample rate on high-refresh/HiDPI/wide capsules so the wave stays on the
+        // DirectComposition sprite strip within kMostBytes/kTallest instead of falling back to full-window repaints.
+        const int maxRows = std::min(kTallest / std::max(1, cell), (kMostBytes / 4) / std::max(1, width * cell * kLayers));
+        double maxPeriod = 0;
+        for (int layer = 0; layer < kLayers; ++layer) maxPeriod = std::max(maxPeriod, kRound / now_playing::WaveSpeed(layer));
+        const double maxSafeRate = maxPeriod > 0 ? std::floor(double(maxRows) / maxPeriod) : wanted;
+        rate = std::min(wanted, maxSafeRate);
+        if (rate < 24.0) return false;
+        rows = 0;
+        for (int layer = 0; layer < kLayers; ++layer) rows = std::max(rows, WavePictures(layer, rate));
+        if (rows <= 0 || rows * cell > kTallest || width * rows * cell * kLayers > kMostBytes / 4 || !strips.Make(host, width, rows * cell, kLayers)) return false;
         Com<ID2D1RoundedRectangleGeometry> body;
         const auto pixels = D2D1::RectF(shape.left * scale, shape.top * scale, shape.right * scale, shape.bottom * scale);
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(pixels, corner * scale, corner * scale), body.Put());

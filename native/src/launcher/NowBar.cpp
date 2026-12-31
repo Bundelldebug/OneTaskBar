@@ -1034,6 +1034,11 @@ void NowBar::ApplyShapeClip(const float& swapEase, const float& compactBlur, con
 void NowBar::DrawCurrentSurface() {
     PaintSurface(std::nullopt);
     bool scrolling = shown && !expanded && capsuleTitle.Moving() && !moving && !FrameClock::Instance().Running(&activity);
+    // Lift long scrolling titles onto their sprite in Headline/Classic modes too once settled.
+    if (scrolling && !referenceStyle && !sideCapsule && !inside && compactFade >= 1 && playerFade <= 0 && swap >= 1 && sweep >= 1 &&
+        media.title == swapped && toneAt < 0 && paletteOf == media.cover.Get() && !player.Rippling() && !(outputOrigin && outputOrigin->Active())) {
+        capsuleTitle.Step(*surface);
+    }
     if (scrolling != titleTimer) {
         titleTimer = scrolling;
         if (scrolling) frame_timer::Start(surface->Handle(), kTitleTimer);
@@ -1351,7 +1356,19 @@ std::optional<bool> NowBar::HandleMediaTimer(UINT& message, WPARAM& wParam) {
             return true;
         }
         if (wParam == kTitleTimer) {
-            if (shown && !moving) Paint();
+            if (shown && !moving) {
+                if (!referenceStyle && !sideCapsule && !inside && compactFade >= 1 && playerFade <= 0 && swap >= 1 && sweep >= 1 &&
+                    media.title == swapped && toneAt < 0 && paletteOf == media.cover.Get() && !player.Rippling() &&
+                    !(outputOrigin && outputOrigin->Active()) && capsuleTitle.Lifted()) {
+                    capsuleTitle.Step(*surface);
+                    if (!capsuleTitle.Moving()) {
+                        frame_timer::Stop(surface->Handle(), kTitleTimer);
+                        titleTimer = false;
+                    }
+                } else {
+                    Paint();
+                }
+            }
             return true;
         }
         if (wParam == kRestTimer) {

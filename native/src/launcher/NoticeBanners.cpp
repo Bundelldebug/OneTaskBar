@@ -145,6 +145,12 @@ struct NoticeBanners::Banner {
     D2D1_RECT_F closeKey{};
     std::unique_ptr<FluidUnfold> unfold;  // the Fluid UI's arrival
     Bud source{};
+    Com<ID2D1Bitmap> faceBitmap;
+    Com<IWICBitmapSource> faceSource;
+    ID2D1DeviceContext* faceContext = nullptr;
+    Com<ID2D1Bitmap> stillBitmap;
+    Com<IWICBitmap> stillSource;
+    ID2D1DeviceContext* stillContext = nullptr;
     int legibility = 0;
 
     const NotificationFeed::Item& Entry() const { return entries.front(); }
@@ -308,7 +314,15 @@ void NoticeBanners::PaintBannerFace(auto& banner, float& height, float& width, D
     bool& pill, ID2D1DeviceContext*& context) {
     // LiquidRefraction: the whole card is the still of what was behind it.
     if (banner->still) {
-        refraction::Draw(context, banner->still.Get(), shape);
+        if (banner->still) {
+            if (banner->stillSource.Get() != banner->still.Get() || banner->stillContext != context) {
+                banner->stillSource = banner->still;
+                banner->stillContext = context;
+                banner->stillBitmap.Reset();
+                context->CreateBitmapFromWicBitmap(banner->still.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(banner->stillBitmap.Put()));
+            }
+            if (banner->stillBitmap) context->DrawBitmap(banner->stillBitmap.Get(), shape, 1, D2D1_INTERPOLATION_MODE_LINEAR);
+        }
         return;
     }
     if (!pill) {
@@ -358,11 +372,16 @@ void NoticeBanners::PaintBannerContents(float& width, float& height, D2D1_RECT_F
 }
 
 // The sender's logo, else the installed app's icon.
-static ID2D1Bitmap* BannerPicture(ID2D1DeviceContext* context, const auto& entry, float scale, Com<ID2D1Bitmap>& made) {
+static ID2D1Bitmap* BannerPicture(ID2D1DeviceContext* context, const auto& entry, float scale, auto& banner) {
     ID2D1Bitmap* picture = nullptr;
     if (entry.Face()) {
-        context->CreateBitmapFromWicBitmap(entry.Face().Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
-        picture = made.Get();
+        if (banner->faceSource.Get() != entry.Face().Get() || banner->faceContext != context) {
+            banner->faceSource = entry.Face();
+            banner->faceContext = context;
+            banner->faceBitmap.Reset();
+            context->CreateBitmapFromWicBitmap(entry.Face().Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(banner->faceBitmap.Put()));
+        }
+        picture = banner->faceBitmap.Get();
     } else if (!entry.appId.empty()) {
         picture = Icons::Get(context, L"shell:AppsFolder\\" + entry.appId, int(32 * scale + .5f));
     }
@@ -395,8 +414,7 @@ void NoticeBanners::Paint(Banner* banner) {
     const auto& entry = banner->Entry();
     size_t count = banner->entries.size();
     surface.Draw([&](ID2D1DeviceContext* context) {
-        Com<ID2D1Bitmap> made;
-        ID2D1Bitmap* picture = BannerPicture(context, entry, scale, made);
+        ID2D1Bitmap* picture = BannerPicture(context, entry, scale, banner);
         if (banner->compact) {
             PaintCompact(banner, context, picture);
             return;

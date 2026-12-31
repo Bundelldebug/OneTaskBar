@@ -327,6 +327,9 @@ private:
     bool sheetOpened = false;  // this opening took another panel's outline over and has arrived
     double fade = -1;
     Com<IWICBitmap> rimStill;  // LiquidRefraction: the edge read from the screen before the panel appeared
+    Com<ID2D1Bitmap> rimStillBitmap;
+    Com<IWICBitmap> rimStillSource;
+    ID2D1DeviceContext* rimStillContext = nullptr;
     int legibility = 0;      // readability::Level while the Fluid UI is chosen
     double brightness = -1;  // what it was read from
     RECT panelScreen{};      // the panel in screen pixels
