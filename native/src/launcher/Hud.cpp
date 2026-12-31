@@ -167,8 +167,10 @@ void Hud::PlaceHudOnScreen(bool& brightness, int& value, bool& muted, bool& visi
     POINT pointer{};
     GetCursorPos(&pointer);
     MONITORINFO monitor{sizeof(monitor)};
-    GetMonitorInfoW(MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY), &monitor);
+    HMONITOR targetMonitor = MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
+    GetMonitorInfoW(targetMonitor, &monitor);
     const RECT& screen = monitor.rcMonitor;
+    surface.UseMonitorDpi(targetMonitor);
     // Onto that monitor first, so the scale is its own (WM_DPICHANGED).
     RECT now{};
     GetWindowRect(surface.Handle(), &now);

@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use windows::core::{implement, IUnknown, Interface, Ref, Result, BSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::Com::SAFEARRAY;
-use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
+use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayDestroy, SafeArrayPutElement};
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, GetWindowTextW, IsWindow, IsWindowVisible};
@@ -225,7 +225,10 @@ impl IRawElementProviderFragment_Impl for Piece_Impl {
                 return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_OUTOFMEMORY));
             }
             for (index, value) in [UiaAppendRuntimeId as i32, self.id].iter().enumerate() {
-                SafeArrayPutElement(ids, &(index as i32), value as *const i32 as *const _)?;
+                if let Err(err) = SafeArrayPutElement(ids, &(index as i32), value as *const i32 as *const _) {
+                    let _ = SafeArrayDestroy(ids);
+                    return Err(err);
+                }
             }
             Ok(ids)
         }

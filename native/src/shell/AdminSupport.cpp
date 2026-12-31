@@ -189,11 +189,11 @@ LRESULT CALLBACK HelperProcedure(HWND window, UINT message, WPARAM w, LPARAM l) 
     switch (message) {
     case kActivate:
         if (!IsWindow(target)) return 0;
-        if (IsIconic(target)) ShowWindow(target, SW_RESTORE);
+        if (IsIconic(target)) ShowWindowAsync(target, SW_RESTORE);
         return TakeFront(target) ? 1 : 0;
     case kMinimize:
         if (!IsWindow(target)) return 0;
-        ShowWindow(target, SW_MINIMIZE);
+        ShowWindowAsync(target, SW_MINIMIZE);
         return 1;
     case kCloseWindow:
         // As its own close button: it may still ask about unsaved work.

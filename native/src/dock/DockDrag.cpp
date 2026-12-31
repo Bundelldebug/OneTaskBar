@@ -29,10 +29,9 @@ bool SameKey(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c
 
 bool Dock::DragStart(int x, int y) {
     if (pressed < 0 || pressed >= int(items.size()) || !data::Writable()) return false;
-    // SystemParameters.MinimumHorizontalDragDistance (DIPs) times the dock size, here in pixels: a click that moves a little
-    // stays a click.
-    float reach = apps.Scale();
-    if (std::abs(x - dragOrigin.x) < GetSystemMetrics(SM_CXDRAG) * reach && std::abs(y - dragOrigin.y) < GetSystemMetrics(SM_CYDRAG) * reach) return false;
+    // SystemParameters.MinimumHorizontalDragDistance is already in device pixels on Windows.
+    const float dpiRatio = apps.Scale() / std::max(1.f, float(GetDpiForSystem()) / 96.f);
+    if (std::abs(x - dragOrigin.x) < GetSystemMetrics(SM_CXDRAG) * dpiRatio && std::abs(y - dragOrigin.y) < GetSystemMetrics(SM_CYDRAG) * dpiRatio) return false;
     dragKey = items[pressed].pin.key;
     presses.erase(PressKey(pressed));
     pressed = hover = -1;
@@ -47,10 +46,11 @@ bool Dock::DragStart(int x, int y) {
     dockDragHold = 0;
     FrameClock::Instance().Stop(&dockDragHold);
     if (!ghost) ghost.reset(new Surface(L"One TaskBar · drag", true));
-    float scale = ghost->Scale();
-    int size = int(kGhost * scale + .5f);
     POINT at;
     input::PointerPosition(&at);
+    ghost->UseMonitorDpi(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST));
+    float scale = ghost->Scale();
+    int size = int(kGhost * scale + .5f);
     ghost->Place(at.x - size / 2, at.y - size / 2, size, size);
     for (const auto& item : items)
         if (SameKey(item.pin.key, dragKey))
@@ -148,7 +148,7 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
     bool hasPins = false, appSource = false;
     for (const auto& item : items) {
         hasPins = hasPins || item.pinned;
-        if (item.pin.key == dragKey) appSource = PlaceOf(item.pin) == Place::None;
+        if (SameKey(item.pin.key, dragKey)) appSource = PlaceOf(item.pin) == Place::None;
     }
     size_t firstSlot = 0, lastSlot = 0;
     drop.inside = true;
@@ -178,7 +178,7 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
     if (appSource && !drop.target.empty() && !SameKey(dragKey, drop.target) && std::abs(y - 20) <= 13) {
         for (size_t i = firstSlot; i <= lastSlot; ++i) {
             const auto& pin = items[i].pin;
-            if (pin.key != drop.target || std::abs(x - ItemX(i) - pitch / 2) > 10) continue;
+            if (!SameKey(pin.key, drop.target) || std::abs(x - ItemX(i) - pitch / 2) > 10) continue;
             const auto kind = PlaceOf(pin);
             if (kind == Place::None || (kind == Place::Group && groups::IsFolder(pin.target) && groups::Of(pin.target).apps.size() < 24)) {
                 drop.folder = true;

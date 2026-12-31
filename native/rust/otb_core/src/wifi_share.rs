@@ -79,10 +79,17 @@ unsafe fn profile(client: HANDLE) -> Option<String> {
 pub fn read() -> Reply {
     static LAST: Mutex<Option<(Instant, Reply)>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|broken| broken.into_inner());
-    if let Some((at, reply)) = last.as_ref() {
+    if let Some((at, reply)) = last.as_mut() {
         if at.elapsed() < Duration::from_secs(5) {
             return reply.clone();
         }
+        if let Reply::Code { text, words } = reply {
+            unsafe {
+                text.as_bytes_mut().fill(0);
+                words.as_bytes_mut().fill(0);
+            }
+        }
+        *last = None;
     }
     let mut client = HANDLE::default();
     let mut version = 0;

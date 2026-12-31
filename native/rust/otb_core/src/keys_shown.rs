@@ -127,14 +127,18 @@ fn listen(turn: u32) {
         // Makes the thread's queue, so that the word to end reaches it.
         let mut message = MSG::default();
         let _ = PeekMessageW(&mut message, None, WM_USER, WM_USER, PM_NOREMOVE);
-        THREAD.store(GetCurrentThreadId(), Ordering::Release);
+        THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+        if TURN.load(Ordering::SeqCst) != turn {
+            let _ = THREAD.compare_exchange(GetCurrentThreadId(), 0, Ordering::SeqCst, Ordering::Relaxed);
+            return;
+        }
         HELD.store(0, Ordering::Release);
         let hook = GetModuleHandleW(None).ok().and_then(|module| SetWindowsHookExW(WH_KEYBOARD_LL, Some(pressed), Some(module.into()), 0).ok());
-        while TURN.load(Ordering::Acquire) == turn && GetMessageW(&mut message, None, 0, 0).0 > 0 {}
+        while TURN.load(Ordering::SeqCst) == turn && GetMessageW(&mut message, None, 0, 0).0 > 0 {}
         if let Some(hook) = hook {
             let _ = UnhookWindowsHookEx(hook);
         }
-        let _ = THREAD.compare_exchange(GetCurrentThreadId(), 0, Ordering::AcqRel, Ordering::Relaxed);
+        let _ = THREAD.compare_exchange(GetCurrentThreadId(), 0, Ordering::SeqCst, Ordering::Relaxed);
     }
 }
 
@@ -144,8 +148,8 @@ pub extern "C" fn otb_keys_shown_set(wanted: bool) {
     if ON.swap(wanted.into(), Ordering::AcqRel) == u32::from(wanted) {
         return;
     }
-    let turn = TURN.fetch_add(1, Ordering::AcqRel) + 1;
-    let thread = THREAD.load(Ordering::Acquire);
+    let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    let thread = THREAD.load(Ordering::SeqCst);
     if thread != 0 {
         let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }

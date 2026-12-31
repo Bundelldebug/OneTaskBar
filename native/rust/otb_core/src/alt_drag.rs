@@ -3,7 +3,7 @@
 
 use crate::files::aside;
 use crate::window_ops::{class_of, Window};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
@@ -25,7 +25,7 @@ struct Drag {
 
 static THREAD: AtomicU32 = AtomicU32::new(0);
 static TURN: AtomicU32 = AtomicU32::new(0);
-static MARK: AtomicU32 = AtomicU32::new(0);
+static MARK: AtomicUsize = AtomicUsize::new(0);
 static DRAG: Mutex<Option<Drag>> = Mutex::new(None);
 
 fn drag() -> std::sync::MutexGuard<'static, Option<Drag>> {
@@ -89,7 +89,7 @@ unsafe fn begin(window: HWND, at: POINT, size: bool, probing: bool) -> bool {
 unsafe fn blur_alt() {
     let key = |up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: MARK.load(Ordering::Acquire) as usize, ..Default::default() } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: MARK.load(Ordering::Acquire), ..Default::default() } },
     };
     SendInput(&[key(false), key(true)], size_of::<INPUT>() as i32);
 }
@@ -126,14 +126,18 @@ fn listen(turn: u32) {
     unsafe {
         let mut message = MSG::default();
         let _ = PeekMessageW(&mut message, None, WM_USER, WM_USER, PM_NOREMOVE);
-        THREAD.store(GetCurrentThreadId(), Ordering::Release);
+        THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+        if TURN.load(Ordering::SeqCst) != turn {
+            let _ = THREAD.compare_exchange(GetCurrentThreadId(), 0, Ordering::SeqCst, Ordering::Relaxed);
+            return;
+        }
         let hook = GetModuleHandleW(None).ok().and_then(|module| SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), Some(module.into()), 0).ok());
-        while TURN.load(Ordering::Acquire) == turn && GetMessageW(&mut message, None, 0, 0).0 > 0 {}
+        while TURN.load(Ordering::SeqCst) == turn && GetMessageW(&mut message, None, 0, 0).0 > 0 {}
         if let Some(hook) = hook {
             let _ = UnhookWindowsHookEx(hook);
         }
         *drag() = None;
-        let _ = THREAD.compare_exchange(GetCurrentThreadId(), 0, Ordering::AcqRel, Ordering::Relaxed);
+        let _ = THREAD.compare_exchange(GetCurrentThreadId(), 0, Ordering::SeqCst, Ordering::Relaxed);
     }
 }
 
@@ -141,12 +145,12 @@ fn listen(turn: u32) {
 #[no_mangle]
 pub extern "C" fn otb_alt_drag_set(wanted: bool, mark: usize) {
     static ON: AtomicU32 = AtomicU32::new(0);
-    MARK.store(mark as u32, Ordering::Release);
+    MARK.store(mark, Ordering::Release);
     if ON.swap(wanted.into(), Ordering::AcqRel) == u32::from(wanted) {
         return;
     }
-    let turn = TURN.fetch_add(1, Ordering::AcqRel) + 1;
-    let thread = THREAD.load(Ordering::Acquire);
+    let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    let thread = THREAD.load(Ordering::SeqCst);
     if thread != 0 {
         let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }

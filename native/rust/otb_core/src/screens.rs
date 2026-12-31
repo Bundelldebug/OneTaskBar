@@ -2,7 +2,7 @@
 //! remembered, in memory only, and put back once a set that was seen before has come to rest.
 
 use crate::files::aside;
-use crate::layouts::{open_windows, put, Place};
+use crate::layouts::{open_windows, program_of, put, Place};
 use core::ffi::c_void;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -122,7 +122,7 @@ pub extern "C" fn otb_screens_changed() {
         }
         for (window, place) in with(|kept| kept.arrived(set)).into_iter().rev() {
             let window = HWND(window as *mut c_void);
-            if unsafe { IsWindow(Some(window)) }.as_bool() {
+            if unsafe { IsWindow(Some(window)) }.as_bool() && program_of(window).as_deref() == Some(place.program.as_str()) {
                 put(window, &place);
             }
         }

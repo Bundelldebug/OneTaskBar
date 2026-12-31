@@ -67,10 +67,18 @@ impl Canvas {
             let header = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: -height, biPlanes: 1, biBitCount: 32, ..Default::default() };
             let mut bits: *mut c_void = core::ptr::null_mut();
             let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return None;
+            }
             let Ok(bitmap) = CreateDIBSection(Some(dc), &BITMAPINFO { bmiHeader: header, ..Default::default() }, DIB_RGB_COLORS, &mut bits, None, 0) else {
                 let _ = DeleteDC(dc);
                 return None;
             };
+            if bits.is_null() {
+                let _ = DeleteObject(bitmap.into());
+                let _ = DeleteDC(dc);
+                return None;
+            }
             let old = SelectObject(dc, bitmap.into());
             Some(Canvas { dc, bitmap, old, bits: bits as *mut u32, width, height })
         }
@@ -625,6 +633,7 @@ pub fn tell(words: &str, swatch: Option<u32>, near: POINT, milliseconds: u64) {
     let most = ((work.right - work.left) as f32 * 0.6) as i32;
     let screen = unsafe { GetDC(None) };
     let (width, height) = pill_size(screen, &font, words, swatch.is_some(), scale, most);
+    unsafe { ReleaseDC(None, screen) };
     if let Some(mut canvas) = Canvas::new(width, height) {
         let whole = RECT { left: 0, top: 0, right: width, bottom: height };
         canvas.pixels_mut().fill(PLATE);
@@ -653,7 +662,6 @@ pub fn tell(words: &str, swatch: Option<u32>, near: POINT, milliseconds: u64) {
             }
         }
     }
-    unsafe { ReleaseDC(None, screen) };
 }
 
 fn work(mode: i32, lang: i32, probe: bool) {

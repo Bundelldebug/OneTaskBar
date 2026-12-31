@@ -170,10 +170,10 @@ void SearchHistory::Save() const {
     data::Save(L"search-history.json", list);
 }
 
-static std::vector<FoundFile> AddMatchingFile(auto& cancelled, auto& result, std::wstring& query, std::wstring& home) {
+static std::vector<FoundFile> AddMatchingFile(auto& cancelled, auto& result, std::wstring& query, std::wstring&) {
     std::deque<std::pair<std::wstring, int>> queue;
     std::set<std::wstring> seen;
-    for (const auto& path : {KnownFolder(FOLDERID_Desktop), KnownFolder(FOLDERID_Documents), KnownFolder(FOLDERID_Pictures), home + L"\\Downloads"})
+    for (const auto& path : {KnownFolder(FOLDERID_Desktop), KnownFolder(FOLDERID_Documents), KnownFolder(FOLDERID_Pictures), KnownFolder(FOLDERID_Downloads)})
         if (!path.empty() && seen.insert(Lower(path)).second && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) queue.emplace_back(path, 0);
     std::set<std::wstring> visited, added;
     auto start = std::chrono::steady_clock::now();

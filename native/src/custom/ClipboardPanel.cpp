@@ -282,7 +282,15 @@ void ClearUnpinned() {
 // Puts the text back on the clipboard (not recorded again), brings back the app that was in front and presses Ctrl+V.
 void PasteTarget();
 void Paste(const std::wstring& text) {
-    if (!OpenClipboard(listener)) return;
+    bool opened = false;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (OpenClipboard(listener)) {
+            opened = true;
+            break;
+        }
+        Sleep(10);
+    }
+    if (!opened) return;
     if (!EmptyClipboard()) {
         CloseClipboard();
         return;

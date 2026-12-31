@@ -627,6 +627,7 @@ void StartMenu::Wheel(int delta) {
 }
 
 bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (message == WM_SHOWWINDOW && !w) phoneImage = {};
     if (PlaybackMessage(message, w)) return true;
     if (message == WM_CAPTURECHANGED) drag.Cancel();
     if (message == kRecentMessage) {

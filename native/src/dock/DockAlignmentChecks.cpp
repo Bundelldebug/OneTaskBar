@@ -72,9 +72,12 @@ void DockDisplays::CheckAlignedMedia(auto& check, auto& dock, auto& bar, auto& c
         check(L"Media alone reserves its actual compact width in both styles", std::abs(dock.mediaSpace - mediaOnly.w) < 1);
         const auto actualCapacity = filledCapacity(mediaOnly.x, true);
         const float actualSpace = dock.mediaSpace;
+        auto savedSpaceChanged = bar.spaceChanged;
+        bar.spaceChanged = nullptr;
         dock.SetMediaSpace(live_layout::CentreRoom(width));
         const auto conservativeCapacity = filledCapacity((width - dock.mediaSpace) / 2, false);
         dock.SetMediaSpace(actualSpace);
+        bar.spaceChanged = std::move(savedSpaceChanged);
         check(L"Real capsule width releases additional visible app slots", actualCapacity > conservativeCapacity);
     }
     bar.media.active = false;
@@ -289,6 +292,72 @@ bool DockDisplays::CheckAlignment() {
     Json original;
     PrepareAlignmentFixture(check, original);
     CheckStartAlignment(capacityScenes, check);
+    // Centered bottom dock (laptop width): all three NowBar styles must reserve their configured media width.
+    {
+        Json centered = original;
+        centered.Set("DockAlignLeft", Json::Of(false));
+        centered.Set("DockEdge", Json::Of(3.0));
+        centered.Set("DexDesktop", Json::Of(false));
+        centered.Set("ShowNowBar", Json::Of(true));
+        centered.Set("NowBarStack", Json::Of(0.0));
+        centered.Set("NowBarRound", Json::Of(0.0));
+        centered.Set("NowBarMediaWidth", Json::Of(260.0));
+        centered.Set("NowBarDummyMedia", Json::Of(false));
+        for (const auto* key : {"LiveCall", "LivePhone", "LiveSteam", "LiveClaude", "LiveAntigravity", "LiveChatGPT", "LiveGemini", "LiveTransfer", "LivePrivacy", "LiveQuiet", "LiveCharging", "LiveBuds"})
+            centered.Set(key, Json::Of(false));
+        check(L"Centered laptop fixture saved", data::Save(L"settings.json", centered));
+        style::Reload();
+        Dock dock(false);
+        DeregisterShellHookWindow(dock.apps.Handle());
+        NowBar bar([&] { return dock.StartX(); }, [&] { return dock.Top(); });
+        ActivityChips chips([&] {
+            const auto line = bar.DockLine();
+            return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap, line.origin, line.centre, line.middle, line.roomLeft, line.roomRight, line.mediaWidth};
+        }, [&] { return dock.Monitor(); });
+        bar.reserve = [&](float gap, bool media) { return chips.Reserved(gap, media); };
+        bar.spaceChanged = [&](float length) { dock.SetMediaSpace(length + chips.SideLength(length > 0)); };
+        bar.placed = [&] { chips.Refresh(); };
+        bar.statusWide = [&] { return dock.StatusWide(); };
+        const auto originalItems = dock.all;
+        const auto sample = dock.all.empty() ? Dock::Item{} : dock.all.front();
+        dock.all.resize(48, sample);
+        activity::Probe(false);
+        for (int choice : {0, 1, 2}) {
+            data::SetPreferenceNumber("NowBarStyle", choice);
+            style::Reload();
+            bar.ProbeShow(false);
+            dock.Layout();
+            bar.Reload();
+            PumpAlignment(600);
+            const auto folded = bar.Fit(false);
+            const float gap = dock.StartX() / style::DockZoom() - 24.f;
+            check(L"Centered bottom-left NowBar reserves configured width in all styles", dock.mediaSpace >= 259.f && gap >= 259.f);
+            check(L"Centered bottom-left NowBar is not crushed below configured width", folded.w >= 259.f);
+        }
+        // With active live chips on a centered dock, chips also get bounded reserved room alongside media.
+        data::SetPreferenceNumber("NowBarStyle", 1);
+        style::Reload();
+        activity::Probe(true);
+        bar.ProbeShow(false);
+        dock.Layout();
+        bar.Reload();
+        PumpAlignment(600);
+        const float withChipsSpace = dock.mediaSpace;
+        const auto withChipsFolded = bar.Fit(false);
+        check(L"Centered dock reserves extra room for live chips beside media", withChipsSpace > 260.f && withChipsFolded.w >= 259.f);
+        // Synthetic 1280 DIP laptop width check on MinimumApps math.
+        dock.SetMediaSpace(260.f);
+        const float laptopStatusAt = 1280.f - 220.f - dock.edgeGap;
+        const float laptopMin = dock.MinimumApps(laptopStatusAt);
+        const float laptopStartX = laptopMin - dock.startGap - 40.f;
+        check(L"Laptop 1280 DIP MinimumApps gives full 260 DIP NowBar room", laptopStartX - 24.f >= 259.f && laptopMin < laptopStatusAt - 180.f);
+        activity::Probe(false);
+        dock.all = originalItems;
+        bar.placed = nullptr;
+        bar.reserve = nullptr;
+        bar.spaceChanged = nullptr;
+        bar.statusWide = nullptr;
+    }
     return ApplyAlignmentSettings(passed, checks, capacityScenes, check, original);
 }
 }  // namespace otb

@@ -6,6 +6,7 @@ use crate::ffi::{say, wide};
 use core::ffi::c_void;
 use std::sync::OnceLock;
 use windows::core::{s, w, PCSTR};
+use windows::Win32::Foundation::FreeLibrary;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 
 type Open = unsafe extern "C" fn(*const u16, i32, *const u8, i32, *mut i32) -> *mut c_void;
@@ -27,12 +28,18 @@ fn icu() -> Option<&'static Icu> {
         .get_or_init(|| unsafe {
             let library = LoadLibraryExW(w!("icu.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
             let find = |name: PCSTR| GetProcAddress(library, name);
-            Some(Icu {
-                open: core::mem::transmute::<unsafe extern "system" fn() -> isize, Open>(find(s!("ucal_open"))?),
-                close: core::mem::transmute::<unsafe extern "system" fn() -> isize, Close>(find(s!("ucal_close"))?),
-                set: core::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(find(s!("ucal_setMillis"))?),
-                get: core::mem::transmute::<unsafe extern "system" fn() -> isize, Get>(find(s!("ucal_get"))?),
-            })
+            let loaded = (|| {
+                Some(Icu {
+                    open: core::mem::transmute::<unsafe extern "system" fn() -> isize, Open>(find(s!("ucal_open"))?),
+                    close: core::mem::transmute::<unsafe extern "system" fn() -> isize, Close>(find(s!("ucal_close"))?),
+                    set: core::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(find(s!("ucal_setMillis"))?),
+                    get: core::mem::transmute::<unsafe extern "system" fn() -> isize, Get>(find(s!("ucal_get"))?),
+                })
+            })();
+            if loaded.is_none() {
+                let _ = FreeLibrary(library);
+            }
+            loaded
         })
         .as_ref()
 }

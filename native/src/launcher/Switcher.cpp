@@ -166,7 +166,7 @@ void WindowSwitcher::Open(int step, HWND foreground, bool allMonitors) {
     if (perMonitor) {
         std::vector<AppWindow> local;
         for (const auto& window : all)
-            if (WindowMonitor(window.handle) == cursorMonitor) local.push_back(window);
+            if (WindowMonitor(window.handle) == targetMonitor) local.push_back(window);
         if (!local.empty()) all = std::move(local);
     }
     items = all;
@@ -192,9 +192,11 @@ void WindowSwitcher::Open(int step, HWND foreground, bool allMonitors) {
 }
 
 void WindowSwitcher::ShapeSwitcher(float& scale, int& y) {
-    if (!surface.Visible()) legibility = readability::At(surface.Handle(), surface.Scale());
+    const int left = int(workLeft - std::lround(drawnWidth * scale / 2));
+    const int w = int(std::lround(drawnWidth * scale)), h = int(std::lround(height * scale));
+    if (!surface.Visible()) legibility = readability::For(RECT{left, y, left + w, y + h}, scale);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, drawnWidth, height);
-    surface.Place(int(workLeft - std::lround(drawnWidth * scale / 2)), y, int(std::lround(drawnWidth * scale)), int(std::lround(height * scale)));
+    surface.Place(left, y, w, h);
     surface.SetInputArea(shape);
     if (!surface.Visible()) {
         arrival.Begin([this, shape] {

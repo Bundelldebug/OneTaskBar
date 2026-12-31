@@ -27,6 +27,7 @@ public:
     void Rebuild();
     void ApplySettings();
     void RefreshIcons();
+    void RefreshWindows();
     std::function<void()> beforeRebuild;
     size_t Count() const { return others.size(); }
     std::vector<ActivityChips*> Chips() const {
@@ -51,7 +52,6 @@ private:
         std::unique_ptr<ActivityChips> chips;
     };
     static void CALLBACK Moved(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
-    void RefreshWindows();
     void FoldMedia(NowBar* keep);
     void WatchPlacement(bool enabled);
     void WatchComponents();

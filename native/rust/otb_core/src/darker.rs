@@ -75,10 +75,10 @@ pub extern "C" fn otb_darker_set(hundredths: i32) {
     if window != 0 {
         let _ = unsafe { PostMessageW(Some(HWND(window as *mut c_void)), if wanted == 0 { WM_CLOSE } else { AGAIN }, WPARAM(0), LPARAM(0)) };
     }
-    if before != 0 || wanted == 0 {
+    if before != 0 && window != 0 || wanted == 0 {
         return;
     }
-    aside("darker", || {
+    if !aside("darker", || {
         // An earlier one may still be ending; one that found itself wanted again goes on instead.
         static GOING: AtomicBool = AtomicBool::new(false);
         alone(&GOING, || {
@@ -86,7 +86,12 @@ pub extern "C" fn otb_darker_set(hundredths: i32) {
                 live();
             }
         });
-    });
+        if SHOWN.load(Ordering::Acquire) == 0 {
+            WANTED.store(0, Ordering::Release);
+        }
+    }) {
+        WANTED.store(0, Ordering::Release);
+    }
 }
 
 /// For the checks.

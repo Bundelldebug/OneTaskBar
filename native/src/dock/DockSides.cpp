@@ -312,9 +312,20 @@ void Dock::DrawSideStatus() {
 }
 
 float Dock::MinimumApps(float statusAt) const {
-    if (style::DockBottomLeft()) return edgeGap + 2 + 40 + startGap;
-    float base = edgeGap + 2 + 40 + startGap;
-    return mediaSpace > 0 ? std::min(mediaSpace, std::max(1.f, statusAt - 204)) + base + 10 : base;
+    const float base = edgeGap + 2 + kStartKey + startGap;
+    if (style::DockBottomLeft() || mediaSpace <= 0) return base;
+    if (style::DockVertical()) {
+        const float minAppsRow = appFirst + kAppPitch * 3 + 22.f + kMargin;
+        return std::min(mediaSpace, std::max(1.f, statusAt - minAppsRow)) + base + 10;
+    }
+    // Horizontal bottom/top dock: NowBar computes gap = startX - 24 where startX = x - startGap - kStartKey.
+    // Keep at least three app slots plus overflow/padding visible on narrow displays.
+    constexpr float kNowBarLeftLead = 24.f;  // 12 DIP outer margin + 12 DIP gap before start button
+    constexpr float kTrailingPad = 22.f;
+    const float mediaOrigin = std::max(base, kNowBarLeftLead + kStartKey + startGap);
+    const float minAppsRow = appFirst + kAppPitch * 3 + kTrailingPad + 12.f;
+    const float maxMedia = std::max(0.f, statusAt - minAppsRow - mediaOrigin);
+    return std::max(base, mediaOrigin + std::min(mediaSpace, maxMedia));
 }
 void Dock::SetMediaSpace(float length) {
     if (mediaSpace == length)

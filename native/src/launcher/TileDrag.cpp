@@ -170,10 +170,11 @@ void TileDrag::Start(float x, float y) {
     host.resetPresses();
     if (GetCapture() != owner) SetCapture(owner);
     if (!ghost) ghost.reset(new Surface(L"One TaskBar · drag", true));
-    float scale = ghost->Scale();
-    int width = int(std::ceil(size.width * scale)), height = int(std::ceil(size.height * scale));
     POINT at;
     input::PointerPosition(&at);
+    ghost->UseMonitorDpi(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST));
+    float scale = ghost->Scale();
+    int width = int(std::ceil(size.width * scale)), height = int(std::ceil(size.height * scale));
     ghost->Place(at.x - width / 2, at.y - height / 2, width, height);
     std::wstring key = source;
     ghost->Draw([&](ID2D1DeviceContext* context) {

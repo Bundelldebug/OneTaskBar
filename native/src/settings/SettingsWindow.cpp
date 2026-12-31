@@ -47,9 +47,16 @@ void PushOpacity(ID2D1DeviceContext* context, float opacity) {
 
 SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false, true) {
     postGate->handle = surface.Handle();
-    // An ordinary window, unlike the panels: it takes the keyboard and others may cover it.
-    LONG_PTR style = GetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE);
-    SetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE, style & ~LONG_PTR(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW));
+    // A separate top-level app window: appears on the taskbar/Alt+Tab and can be minimized while staying borderless.
+    LONG_PTR exStyle = GetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE);
+    SetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE, (exStyle & ~LONG_PTR(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW)) | WS_EX_APPWINDOW);
+    LONG_PTR winStyle = GetWindowLongPtrW(surface.Handle(), GWL_STYLE);
+    SetWindowLongPtrW(surface.Handle(), GWL_STYLE, winStyle | WS_MINIMIZEBOX | WS_SYSMENU);
+    SetWindowPos(surface.Handle(), nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (HICON bigIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED)))
+        SendMessageW(surface.Handle(), WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+    if (HICON smallIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED)))
+        SendMessageW(surface.Handle(), WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
     surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
     OfferAccess();
     surface.TouchScroll([this] { return dragging ? input::TouchScroll::None : input::TouchScroll::Pixels; });
@@ -153,10 +160,13 @@ void SettingsWindow::Open() {
     status.clear();
     if (!surface.Visible()) {
         RestorePageScroll();
+    } else if (IsIconic(surface.Handle())) {
+        ShowWindow(surface.Handle(), SW_RESTORE);
     }
     closing = -1;
     SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     SetForegroundWindow(surface.Handle());
+    if (visibilityChanged) visibilityChanged();
     Animate();
 }
 
@@ -206,12 +216,24 @@ void SettingsWindow::Hide() {
     view.presses.clear();
     resizeEdge = 0;
     if (GetCapture() == surface.Handle()) ReleaseCapture();
+    if (IsIconic(surface.Handle())) ShowWindow(surface.Handle(), SW_HIDE);
     surface.Hide();
     FrameClock::Instance().Stop(this);
     running = false;
     closing = -1;
     plateDirty = true;
     paintCache.Clear();
+    if (visibilityChanged) visibilityChanged();
+}
+
+void SettingsWindow::Minimize() {
+    if (!surface.Visible() || IsIconic(surface.Handle())) return;
+    Focus(nullptr);
+    view.combo = nullptr;
+    resizeEdge = 0;
+    if (GetCapture() == surface.Handle()) ReleaseCapture();
+    ShowWindow(surface.Handle(), SW_MINIMIZE);
+    if (visibilityChanged) visibilityChanged();
 }
 
 bool SettingsWindow::ProbePage(int index, float scroll) {
@@ -730,7 +752,7 @@ bool SettingsWindow::AnimatePageMotion(double& seconds, bool& moving) {
 
 // Runs the frame clock while anything moves, drawing each frame.
 void SettingsWindow::Animate() {
-    if (!surface.Visible())
+    if (!surface.Visible() || IsIconic(surface.Handle()))
         return;
     Render();
     if (running) return;
@@ -775,6 +797,16 @@ void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
                 D2D1::RectF(35, 36, 300, 82), palette.text, false);
 
     BlockPainter painter(context, palette, view, spots, all);
+    D2D1_RECT_F minBox = MinimizeRect();
+    Key minKey{&kMinimizeKey, 1};
+    painter.Button(minBox, minKey, [&] {
+        if (hover == minKey) Fill(context, minBox, kChromeSize / 2, palette.accentLight);
+        const float cx = (minBox.left + minBox.right) * .5f, cy = (minBox.top + minBox.bottom) * .5f;
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(palette.text, brush.Put());
+        if (brush) context->DrawLine(D2D1::Point2F(cx - 5.5f, cy), D2D1::Point2F(cx + 5.5f, cy), brush.Get(), 1.5f);
+    }, [this] { Minimize(); });
+    if (!spots.empty() && spots.back().key == minKey) spots.back().name = loc::T(L"최소화");
     D2D1_RECT_F maxBox = MaximizeRect();
     Key maxKey{&kMaximizeKey, 1};
     painter.Button(maxBox, maxKey, [&] {
@@ -807,7 +839,7 @@ void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
             glyphs::Draw(context, "back", palette.text, D2D1::Point2F(back.left + 19, back.top + 19), 19);
         }, [this] { Back(); });
         Words(context, PathFor(page, false), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-              D2D1::RectF(back.right + 10, 42, maxBox.left - 14, 77), palette.muted);
+              D2D1::RectF(back.right + 10, 42, minBox.left - 14, 77), palette.muted);
     }
     if (!status.empty())
         Words(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kContentRight, 82, windowWidth - kContentRight, 101), palette.muted);
@@ -1087,7 +1119,7 @@ bool SettingsWindow::ActivateSettingsSpot(float& x, float& y) {
         auto click = spot->click;  // the click redraws, which rebuilds the spots
         click();
     }
-    if (surface.Visible()) Animate();
+    if (surface.Visible() && !IsIconic(surface.Handle())) Animate();
     return true;
 }
 
@@ -1299,6 +1331,31 @@ std::optional<bool> SettingsWindow::HandleTextAndDisplay(UINT& message, WPARAM& 
         paintCache.Clear();
         plateDirty = true;
         Render();
+        return false;
+    case WM_SIZE:
+        if (wParam == SIZE_MINIMIZED) {
+            FrameClock::Instance().Stop(this);
+            running = false;
+            KillTimer(surface.Handle(), kBlink);
+            if (visibilityChanged) visibilityChanged();
+            return true;
+        }
+        if ((wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED) && surface.Visible()) {
+            plateDirty = true;
+            Render();
+            if (visibilityChanged) visibilityChanged();
+            return true;
+        }
+        return false;
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0) == SC_CLOSE) {
+            Dismiss();
+            return true;
+        }
+        if ((wParam & 0xFFF0) == SC_MAXIMIZE) {
+            ToggleMaximize();
+            return true;
+        }
         return false;
     case WM_THEMECHANGED:
     case WM_SETTINGCHANGE:

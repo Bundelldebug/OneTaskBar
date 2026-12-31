@@ -313,8 +313,25 @@ void WidgetTile::DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme,
     // DualClockTile: here and the chosen zone, one above the other in a 2 x 2, else side by side; the second half on
     // the track colour. Place (11, 15 when 4 x 2), the time with its period hanging at the left, and a note (10).
     float w = Width(), h = Height();
-    std::wstring id = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DualClockZone"].String();
-    if (id.empty()) id = L"GMT Standard Time";
+    static std::wstring cachedId;
+    static FILETIME cachedWrite{};
+    static ULONGLONG cachedAt = 0;
+    const ULONGLONG tick = GetTickCount64();
+    if (tick - cachedAt >= 1000 || cachedId.empty()) {
+        cachedAt = tick;
+        const std::wstring path = LegacyDataFolder() + L"\\settings.json";
+        WIN32_FILE_ATTRIBUTE_DATA info{};
+        if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info) &&
+            (info.ftLastWriteTime.dwLowDateTime != cachedWrite.dwLowDateTime ||
+             info.ftLastWriteTime.dwHighDateTime != cachedWrite.dwHighDateTime || cachedId.empty())) {
+            cachedWrite = info.ftLastWriteTime;
+            cachedId = Json::ReadFile(path)["DualClockZone"].String();
+            if (cachedId.empty()) cachedId = L"GMT Standard Time";
+        } else if (cachedId.empty()) {
+            cachedId = L"GMT Standard Time";
+        }
+    }
+    std::wstring id = cachedId;
     DYNAMIC_TIME_ZONE_INFORMATION local{};
     GetDynamicTimeZoneInformation(&local);
     std::wstring here = ZoneName(local.TimeZoneKeyName);

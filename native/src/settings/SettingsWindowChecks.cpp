@@ -1,5 +1,6 @@
 #include "settings/SettingsWindow.h"
 #include "settings/SettingsPaint.h"
+#include "shell/AppWindows.h"
 #include "shell/DataStore.h"
 #include "shell/Pins.h"
 #include "gfx/FrameClock.h"
@@ -19,6 +20,8 @@ void PumpWindow(DWORD duration) {
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
             DispatchMessageW(&message);
+        if (FrameClock::Instance().Active() && !FrameClock::Instance().Early())
+            FrameClock::Instance().Tick();
         Sleep(4);
     }
 }
@@ -166,6 +169,46 @@ void SettingsWindow::CheckRetainedLayout(bool& passed, auto& scenes, bool& cache
     passed = hiddenReleased && passed;
 }
 
+bool SettingsWindow::CheckSeparateWindow(auto& check) {
+    SettingsWindow window;
+    window.action = [](const std::string&, int) { return std::wstring(); };
+    window.state = [](const std::string&) { return false; };
+    int notifications = 0;
+    window.visibilityChanged = [&notifications] { ++notifications; };
+    window.Open();
+    PumpWindow(220);
+    const HWND hwnd = window.Handle();
+    const LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const LONG_PTR winStyle = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool hasStyles = (exStyle & WS_EX_APPWINDOW) != 0 && (exStyle & WS_EX_TOOLWINDOW) == 0 &&
+                           (winStyle & WS_MINIMIZEBOX) != 0 && (winStyle & WS_SYSMENU) != 0 &&
+                           (winStyle & WS_CAPTION) == 0;
+    auto listed = [hwnd] {
+        for (const auto& entry : ListAppWindows(true))
+            if (entry.handle == hwnd) return true;
+        return false;
+    };
+    const bool shownInList = listed();
+    const auto minBox = window.MinimizeRect();
+    const float scale = window.surface.Scale();
+    const LPARAM minPoint = MAKELPARAM(int((minBox.left + minBox.right) * .5f * scale), int((minBox.top + minBox.bottom) * .5f * scale));
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, minPoint);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, minPoint);
+    PumpWindow(220);
+    const bool minimized = IsIconic(hwnd) != FALSE;
+    const bool clockStopped = !FrameClock::Instance().Running(&window);
+    window.Open();
+    PumpWindow(220);
+    const bool restored = !IsIconic(hwnd) && IsWindowVisible(hwnd) != FALSE;
+    window.Hide();
+    PumpWindow(120);
+    const bool hiddenFromList = !listed();
+    Log("settings-test", "separateWindow styles=" + std::to_string(hasStyles) + " ex=" + std::to_string(exStyle) + " win=" + std::to_string(winStyle) +
+        " listed=" + std::to_string(shownInList) + " min=" + std::to_string(minimized) + " clockStop=" + std::to_string(clockStopped) +
+        " restored=" + std::to_string(restored) + " hidden=" + std::to_string(hiddenFromList) + " notify=" + std::to_string(notifications));
+    return check(hasStyles && shownInList && minimized && clockStopped && restored && hiddenFromList && notifications >= 3);
+}
+
 bool SettingsWindow::CheckWindow() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
         return false;
@@ -186,6 +229,14 @@ bool SettingsWindow::CheckWindow() {
     passed = passed && restored;
     bool motionPassed = CheckMotion();
     passed = passed && motionPassed;
+    bool separateWindowPassed = false;
+    {
+        auto record = [&](bool ok) {
+            passed = passed && ok;
+            return ok;
+        };
+        separateWindowPassed = CheckSeparateWindow(record);
+    }
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));
     report.Set("restored", Json::Of(restored));
@@ -193,6 +244,7 @@ bool SettingsWindow::CheckWindow() {
     report.Set("hiddenResourcesReleased", Json::Of(hiddenReleased));
     report.Set("motionPassed", Json::Of(motionPassed));
     report.Set("lowerWidgetPreferencesPassed", Json::Of(lowerWidgetPreferencesPassed));
+    report.Set("separateWindowPassed", Json::Of(separateWindowPassed));
     report.Set("scenes", std::move(scenes));
     report.Set("scope", Json::Of(std::wstring(L"Warm settings-window render submission; own process/UI thread; no global input or forced collection; helper counters do not include other drawing modules")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"settings-performance.json", std::ios::binary) << report.Serialize();

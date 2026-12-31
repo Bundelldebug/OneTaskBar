@@ -258,7 +258,14 @@ float ActivityChips::Reserved(float gap, bool media) const {
 }
 
 float ActivityChips::SideLength(bool media) const {
-    return style::DockVertical() ? float(Arrange(1000, media, int(activity::List().size())).chips) * (kHigh + kSpace) : 0.f;
+    const int waiting = int(activity::List().size());
+    if (style::DockVertical()) return float(Arrange(1000, media, waiting).chips) * (kHigh + kSpace);
+    if (style::DockBottomLeft() || waiting <= 0) return 0.f;
+    if (stack) return media ? 0.f : kWide;
+    // Reserve bounded horizontal room beside the centered dock so live chips don't crush media on laptops.
+    if (media) return kWide + kSpace;
+    const int shownCount = std::min(waiting, 2);
+    return float(shownCount) * kWide + float(std::max(0, shownCount - 1)) * kSpace;
 }
 
 bool ActivityChips::MediaYields() {

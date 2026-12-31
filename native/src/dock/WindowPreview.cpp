@@ -133,7 +133,7 @@ void WindowPreviews::Rebuild() {
     float scale = surface.Scale();
     int pw = int(std::lround(targetWidth * scale)), ph = int(std::lround(kHeight * scale));
     RECT placed = DockBeside(anchor, pw, ph, info.rcWork, style::dockEdge, int(std::lround(12 * scale)));
-    legibility = readability::At(surface.Handle(), scale);
+    legibility = readability::For(placed, scale);
     StartMorph(std::move(previous), placed, targetWidth);
     outside.Arm(surface.Handle(), kOutsidePress);
 }

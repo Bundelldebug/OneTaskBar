@@ -84,7 +84,7 @@ void Dock::LastWindow(const Item& item) {
 }
 
 void Dock::OpenAnother(const Item& item) {
-    if (ai_select::IsApp(item.pin.appId) || item.windows.empty()) {
+    if (IsOwnProcessItem(item) || ai_select::IsApp(item.pin.appId) || item.windows.empty()) {
         ClickItem(item);
         return;
     }
@@ -269,14 +269,14 @@ void Dock::AddWindowActions(const Item& item, const std::wstring& program, bool 
     if (item.windows.size() > 1) manage.children.push_back({kSideBySide, L"나란히 배치", "desktops"});
     entries.push_back(SizeMenu(item.windows.front(), kSizes));
     manage.children.push_back({kMinimizeAll, L"모두 최소화", "show-desktop"});
-    // Ending Explorer would take the desktop with it.
-    if (!endTask && !custom::IsExplorer(item.pin.appId, program)) manage.children.push_back({kEndTask, L"작업 끝내기 (저장 안 함)", "power"});
+    // Ending Explorer or our own process would tear down the shell / dock itself.
+    if (!endTask && !IsOwnProcessItem(item) && !custom::IsExplorer(item.pin.appId, program)) manage.children.push_back({kEndTask, L"작업 끝내기 (저장 안 함)", "power"});
     entries.push_back(std::move(manage));
 }
 
 void Dock::AddCloseAction(const Item& item, const std::wstring& program, bool endTask, std::vector<GlassMenuItem>& entries) {
     if (item.windows.empty()) return;
-    if (endTask && !custom::IsExplorer(item.pin.appId, program)) entries.push_back({kEndTask, L"작업 끝내기", "power"});
+    if (endTask && !IsOwnProcessItem(item) && !custom::IsExplorer(item.pin.appId, program)) entries.push_back({kEndTask, L"작업 끝내기", "power"});
     if (item.windows.size() == 1) {
         entries.push_back({kCloseWindows, L"창 닫기", "close"});
         return;

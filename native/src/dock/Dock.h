@@ -484,6 +484,7 @@ private:
     // The readings among the status shortcuts ("cpu", "memory", "network"), and the tooltips and menu of the capsule.
     static constexpr UINT_PTR kMeterTimer = 9;
     static bool IsMeter(const std::wstring& key);
+    static bool IsOwnProcessItem(const Item& item);
     float ExtrasWidth(size_t count) const;
     void DrawMeter(ID2D1DeviceContext* context, const std::wstring& key, D2D1_POINT_2F at, D2D1_COLOR_F ink, bool tight) const;
     void WatchMeters(bool battery);

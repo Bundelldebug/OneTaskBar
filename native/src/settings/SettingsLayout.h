@@ -12,7 +12,7 @@ inline constexpr float kBottomMargin = 20, kContentRight = 33, kContentRightScro
 inline constexpr float kDragStrip = 92, kChromeTop = 41, kChromeSize = 36, kChromeRight = 29, kChromeGap = 8;
 inline constexpr UINT kProbeMessage = WM_APP + 40, kWorkMessage = WM_APP + 41;
 inline constexpr UINT_PTR kBlink = 1;
-inline constexpr char kCloseKey = 0, kMaximizeKey = 0, kExitKey = 0, kEntryKey = 0, kVersionKey = 0, kSearchKey = 0,
+inline constexpr char kCloseKey = 0, kMaximizeKey = 0, kMinimizeKey = 0, kExitKey = 0, kEntryKey = 0, kVersionKey = 0, kSearchKey = 0,
                       kDropKey = 0, kPreviewKey = 0, kBackKey = 0, kDestinationKey = 0;
 inline constexpr int kVersions[] = {85, 90, 95, 100};
 inline constexpr const wchar_t* kVersionNames[] = {L"8.5", L"9.0", L"9.5", L"10.0 플루이드"};

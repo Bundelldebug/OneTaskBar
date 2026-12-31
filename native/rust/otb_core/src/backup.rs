@@ -161,6 +161,10 @@ pub unsafe extern "C" fn otb_backup_restore(path: *const u16, len: usize, kept: 
         for back in 0..i {
             if let Some(value) = &before[back] {
                 store.write(PARTS[back].1, value);
+            } else if files[back].is_some() {
+                // Best effort when a rollback restores a part that did not exist before.
+                let empty = if PARTS[back].2 { json!([]) } else { Value::Null };
+                store.write(PARTS[back].1, &empty);
             }
         }
         return 2;

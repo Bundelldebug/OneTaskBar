@@ -210,12 +210,16 @@ void BudsPopup::PlaceBudsPopup() {
     // BudsConnectionPopup.Position: centred at the bottom of the foreground window's screen, clear of the dock.
     HWND front = GetForegroundWindow();
     MONITORINFO monitor{sizeof(monitor)};
+    HMONITOR targetMonitor = nullptr;
     if (!visible) {
-        GetMonitorInfoW(MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY), &monitor);
+        targetMonitor = MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY);
+        GetMonitorInfoW(targetMonitor, &monitor);
         screen = monitor.rcMonitor;
     } else {
-        GetMonitorInfoW(MonitorFromRect(&screen, MONITOR_DEFAULTTOPRIMARY), &monitor);
+        targetMonitor = MonitorFromRect(&screen, MONITOR_DEFAULTTOPRIMARY);
+        GetMonitorInfoW(targetMonitor, &monitor);
     }
+    surface->UseMonitorDpi(targetMonitor);
     float scale = surface->Scale();
     width = std::min(356.f, (monitor.rcWork.right - monitor.rcWork.left) / scale - 24);
     bool rich = current.native && current.source.artwork;

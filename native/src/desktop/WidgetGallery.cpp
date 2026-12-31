@@ -8,6 +8,7 @@
 #include <cwctype>
 
 #include "ui/Draw.h"
+#include "ui/Loc.h"
 #include "ui/Material.h"
 #include "ui/Readability.h"
 
@@ -174,23 +175,23 @@ void WidgetGallery::Tile(ID2D1DeviceContext* context, int index, const D2D1_RECT
 }
 
 void WidgetGallery::DrawGalleryCard(bool& monitors, ID2D1DeviceContext*& context) {
-    draw::Label(context, L"바탕화면 위젯", 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kMargin, 22, kDone.left - 8, 56),
+    draw::Label(context, loc::T(L"바탕화면 위젯"), 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kMargin, 22, kDone.left - 8, 56),
                 material::Text(), false);
     Round(context, kDone, 17, material::Wash(.14f));
-    draw::Label(context, L"완료", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, kDone, material::Text(), false);
+    draw::Label(context, loc::T(L"완료"), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, kDone, material::Text(), false);
     if (monitors) {
         Round(context, kScreenKey, 19, material::Wash(.10f));
-        std::wstring label = L"디스플레이 " + std::to_wstring(screen + 1) + (screen == 0 ? L" · 기본" : L"") + (anchor ? L"" : L"  ›");
+        std::wstring label = loc::T(L"디스플레이") + L" " + std::to_wstring(screen + 1) + (screen == 0 ? L" · " + loc::T(L"기본") : L"") + (anchor ? L"" : L"  ›");
         draw::Label(context, label, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kScreenKey.left + 16, kScreenKey.top, kScreenKey.right - 12, kScreenKey.bottom),
                     material::Text(), false);
     }
     D2D1_RECT_F box = SearchBox(monitors);
     Round(context, box, 20, material::Wash(.12f));
-    search.Draw(context, D2D1::RectF(box.left + 16, box.top + 10, box.right - 14, box.bottom - 10), 14, material::Text(), L"위젯 검색", material::Muted());
+    search.Draw(context, D2D1::RectF(box.left + 16, box.top + 10, box.right - 14, box.bottom - 10), 14, material::Text(), loc::T(L"위젯 검색"), material::Muted());
     for (const auto& [chip, which] : Chips()) {
         bool on = which == category;
         Round(context, chip, 15, on ? material::OnFace() : material::Wash(.10f));
-        draw::Label(context, which < 0 ? L"전체" : widgets::Categories()[size_t(which)], 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, chip,
+        draw::Label(context, which < 0 ? loc::T(L"전체") : loc::T(widgets::Categories()[size_t(which)]), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, chip,
                     on ? material::OnInk() : material::Text(), false);
     }
     D2D1_RECT_F list = List(monitors);

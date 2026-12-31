@@ -1238,7 +1238,8 @@ void BarWidgets::DrawCpuHistory(ID2D1DeviceContext*& context) {
     // The last 80 s of CPU use.
     if (cpuHistory.size() > 1) {
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(White(.8f), brush.Put());
+        const D2D1_COLOR_F ink = material::Text();
+        context->CreateSolidColorBrush(D2D1::ColorF(ink.r, ink.g, ink.b, .8f), brush.Put());
         const float left = 150, right = kCardWidth - 18, bottom = 70, span = 30;
         for (size_t i = 1; brush && i < cpuHistory.size(); ++i) {
             float x0 = left + (right - left) * float(i - 1) / 39, x1 = left + (right - left) * float(i) / 39;
@@ -1272,15 +1273,15 @@ void BarWidgets::DrawWeatherCard(ID2D1DeviceContext*& context, const D2D1_RECT_F
     label(place.empty() ? loc::T(L"날씨") : place, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
     if (known) {
         swprintf(text, 96, L"%d°", int(std::lround(report.temperature)));
-        label(text, 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
+        label(text, 32, DWRITE_FONT_WEIGHT_BOLD, big, material::Text());
         WeatherMark(context, report.code, report.day, D2D1::Point2F(kCardWidth - 50, 54), 46);
         swprintf(text, 96, L"%ls · %ls %d%%", report.summary.c_str(), loc::T(L"비").c_str(), report.rainPercent);
-        label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+        label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, material::Muted());
     } else {
         std::wstring problem = Weather::Instance().Problem();
-        label(problem.empty() ? loc::T(L"날씨를 읽는 중") : problem, 13, DWRITE_FONT_WEIGHT_NORMAL, big, White(.7f));
+        label(problem.empty() ? loc::T(L"날씨를 읽는 중") : problem, 13, DWRITE_FONT_WEIGHT_NORMAL, big, material::Muted());
     }
-    label(loc::T(L"날씨 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+    label(loc::T(L"날씨 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, material::Muted());
 }
 
 void BarWidgets::DrawFocusCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
@@ -1288,34 +1289,34 @@ void BarWidgets::DrawFocusCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& 
     activity::Item item;
     const bool running = Focus(item);
     label(running ? loc::T(item.title) : loc::T(L"집중"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-    label(running ? Minutes(item.seconds) : L"25:00", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
+    label(running ? Minutes(item.seconds) : L"25:00", 32, DWRITE_FONT_WEIGHT_BOLD, big, material::Text());
     if (running && item.total > 0) {
         const D2D1_RECT_F track = D2D1::RectF(18, 82, kCardWidth - 18, 88);
-        Round(context, track, 3, White(.14f));
+        Round(context, track, 3, material::Wash(.14f));
         Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * float(1 - item.seconds / item.total), track.bottom), 3,
-              White(.9f));
+              material::Text());
     } else {
-        label(loc::T(L"25분 동안 한 가지에만"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+        label(loc::T(L"25분 동안 한 가지에만"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, material::Muted());
     }
-    label(running ? loc::T(L"눌러서 끝내기") : loc::T(L"눌러서 시작"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+    label(running ? loc::T(L"눌러서 끝내기") : loc::T(L"눌러서 시작"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, material::Muted());
 }
 
 void BarWidgets::DrawBatteryCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
     const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& text, auto& label) {
     label(loc::T(L"배터리"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
     swprintf(text, 96, L"%d%%", std::max(battery, 0));
-    label(text, 30, DWRITE_FONT_WEIGHT_BOLD, big, White());
+    label(text, 30, DWRITE_FONT_WEIGHT_BOLD, big, material::Text());
     // The level as a bar.
     const D2D1_RECT_F track = D2D1::RectF(120, 48, kCardWidth - 18, 60);
-    Round(context, track, 6, White(.14f));
+    Round(context, track, 6, material::Wash(.14f));
     Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * std::max(battery, 0) / 100.f, track.bottom), 6,
-          battery >= 0 && battery < 20 && !charging ? Rgb(colour::kBarLowBatteryRed) : White(.9f));
-    if (charging) label(loc::T(L"충전 중"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+          battery >= 0 && battery < 20 && !charging ? Rgb(colour::kBarLowBatteryRed) : material::Text());
+    if (charging) label(loc::T(L"충전 중"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, material::Muted());
     else if (batteryMinutes > 0) {
         swprintf(text, 96, loc::T(L"%d시간 %d분 남음").c_str(), batteryMinutes / 60, batteryMinutes % 60);
-        label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+        label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, material::Muted());
     }
-    label(loc::T(L"전원 설정 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+    label(loc::T(L"전원 설정 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, material::Muted());
 }
 
 void BarWidgets::DrawWorldCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line,

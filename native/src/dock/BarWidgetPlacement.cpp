@@ -7,6 +7,7 @@
 
 #include "ui/Material.h"
 #include "ui/Style.h"
+#include "ui/TouchInput.h"
 #include <algorithm>
 #include <cmath>
 #include <windowsx.h>
@@ -543,7 +544,7 @@ bool BarWidgets::HandleStripDrag(UINT& msg, WPARAM& wParam, LPARAM& lParam) {
         if (msg == WM_MOUSEMOVE) p = ScreenPoint(strip.Handle(),lParam);
         else {
             if (!GetCursorPos(&p) || GetAsyncKeyState(VK_ESCAPE)<0) { CancelDrag(); return true; }
-            if (physicalPress && GetAsyncKeyState(VK_LBUTTON)>=0) {
+            if (physicalPress && !input::LeftPressed()) {
                 if (pressedId != L"more") TrackDrag(p);
                 EndDrag(p,true);
                 return true;
@@ -582,7 +583,7 @@ bool BarWidgets::DragMessage(UINT msg,WPARAM w,LPARAM l) {
         pressedCapsule = CompactInkArea(pills[hit]);
         pressScreen = p;
         KillTimer(strip.Handle(),kHover);  // hover preview must not open underneath the gesture
-        physicalPress = GetAsyncKeyState(VK_LBUTTON)<0;
+        physicalPress = input::LeftPressed();
         SetCapture(strip.Handle());
         // A nonactivating taskbar HWND may not receive mouse traffic over a foreground app.
         // Poll only for the duration of a real physical press, never while the bar is idle.

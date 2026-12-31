@@ -949,14 +949,20 @@ private:
 bool Wanted(const Json& settings, const char* key) { return settings[key].Bool(true); }
 
 static void AddQuietMode(ULONGLONG& now, auto& items) {
-    static std::unique_ptr<DoNotDisturb> quiet;
+    static std::mutex quietGate;
+    static std::shared_ptr<DoNotDisturb> quiet;
     static ULONGLONG quietRead = 0, quietSince = 0;
-    if (!quiet) quiet = std::make_unique<DoNotDisturb>(nullptr);
+    std::shared_ptr<DoNotDisturb> instance;
+    {
+        std::lock_guard<std::mutex> qlock(quietGate);
+        if (!quiet) quiet = std::make_shared<DoNotDisturb>(nullptr);
+        instance = quiet;
+    }
     if (now - quietRead >= 2000) {
         quietRead = now;
-        quiet->Refresh();
+        instance->Refresh();
     }
-    DoNotDisturb::State state = quiet->Read();
+    DoNotDisturb::State state = instance->Read();
     // not while only an automatic rule holds it (a video in full screen turned it on).
     if (state.available && state.enabled && !state.automatic) {
         if (!quietSince) quietSince = now;
@@ -974,8 +980,8 @@ static void AddQuietMode(ULONGLONG& now, auto& items) {
         quietSince = 0;
     }
     std::lock_guard<std::mutex> lock(gate);
-    quietSwitch = [] {
-        if (quiet) quiet->Toggle();
+    quietSwitch = [instance] {
+        instance->Toggle();
     };
 }
 

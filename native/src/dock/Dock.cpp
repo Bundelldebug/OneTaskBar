@@ -442,13 +442,23 @@ void Dock::ApplyRuntimeOrder(auto& next) {
     items = all;
 }
 
+bool Dock::IsOwnProcessItem(const Item& item) {
+    const DWORD self = GetCurrentProcessId();
+    for (HWND window : item.windows) {
+        DWORD owner = 0;
+        GetWindowThreadProcessId(window, &owner);
+        if (owner == self) return true;
+    }
+    return false;
+}
+
 void Dock::NoteClosed(const std::vector<Item>& next) {
     const auto explorer = [](const Item& item) { return custom::IsExplorer(item.pin.appId, item.pin.executable.empty() ? item.pin.target : item.pin.executable); };
     const auto running = [&](const std::wstring& key) {
         return std::any_of(next.begin(), next.end(), [&](const Item& item) { return !item.windows.empty() && _wcsicmp(item.pin.key.c_str(), key.c_str()) == 0; });
     };
     for (const auto& item : all) {
-        if (item.windows.empty() || PlaceOf(item.pin) != Place::None || explorer(item) || running(item.pin.key)) continue;
+        if (item.windows.empty() || PlaceOf(item.pin) != Place::None || IsOwnProcessItem(item) || explorer(item) || running(item.pin.key)) continue;
         // Only out of sight (the tray, another desktop) is not closed.
         if (std::any_of(item.windows.begin(), item.windows.end(), [](HWND window) { return IsWindow(window); })) continue;
         std::erase_if(closedApps, [&](const Item& one) { return _wcsicmp(one.pin.key.c_str(), item.pin.key.c_str()) == 0; });
@@ -1969,15 +1979,16 @@ std::wstring ProgramName(const std::wstring& path) {
 void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& entries, auto& places, std::wstring& program,
     const rust::JumpList* jump) {
     // run as administrator, resolving KnownFolder GUIDs, direct paths, AppsFolder links, MSIX aliases and live windows.
+    const bool ownProcess = IsOwnProcessItem(item);
     HWND firstWindow = item.windows.empty() ? nullptr : item.windows.front();
-    std::wstring elevated = ResolveElevationTarget(item.pin.appId, item.pin.target, item.pin.executable, firstWindow);
+    std::wstring elevated = ownProcess ? std::wstring{} : ResolveElevationTarget(item.pin.appId, item.pin.target, item.pin.executable, firstWindow);
     bool canElevate = !elevated.empty();
     if (canElevate) entries.push_back({kElevate, L"관리자 권한으로 실행", "shield"});
     const bool endTask = otb_taskbar_end_task();
     AddWindowActions(item, program, endTask, entries);
     constexpr int kNewFolder = 74000;
     std::vector<std::wstring> folderIds;
-    if (data::Writable() && (!ref.appId.empty() || !ref.target.empty() || !ref.executable.empty())) {
+    if (!ownProcess && data::Writable() && (!ref.appId.empty() || !ref.target.empty() || !ref.executable.empty())) {
         GlassMenuItem folders{kNewFolder - 1, loc::Say(L"앱 폴더에 추가", L"Add to app folder", L"アプリフォルダーに追加", L"添加到应用文件夹"), "folder"};
         folders.children.push_back({kNewFolder, loc::Say(L"새 앱 폴더", L"New app folder", L"新しいアプリフォルダー", L"新建应用文件夹"), "folder"});
         for (const auto& pin : pins) {
@@ -1989,11 +2000,13 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
         }
         entries.push_back(std::move(folders));
     }
-    if (item.pinned && data::Writable()) entries.push_back({kAddDivider, loc::Say(L"오른쪽에 구분선 넣기", L"Add a divider after it", L"右に区切り線を追加", L"在右侧添加分隔线"), "apps"});
+    if (!ownProcess && item.pinned && data::Writable()) entries.push_back({kAddDivider, loc::Say(L"오른쪽에 구분선 넣기", L"Add a divider after it", L"右に区切り線を追加", L"在右侧添加分隔线"), "apps"});
     // As on the Windows taskbar the app itself, its pin and closing come last, next to the pointer (issue 15).
     entries.push_back({});
-    entries.push_back({kOpenNew, L"새로 열기", "window"});
-    entries.push_back({kPinDock, item.pinned ? L"독에서 고정 해제" : L"독에 고정", "pin", data::Writable()});
+    if (!ownProcess) {
+        entries.push_back({kOpenNew, L"새로 열기", "window"});
+        entries.push_back({kPinDock, item.pinned ? L"독에서 고정 해제" : L"독에 고정", "pin", data::Writable()});
+    }
     AddCloseAction(item, program, endTask, entries);
     POINT at;
     input::PointerPosition(&at);
@@ -2102,7 +2115,8 @@ void Dock::AppMenu(Item item) {
         entries.push_back({});
     }
     entries.push_back({kTaskManager, L"작업 관리자 열기", "window"});
-    entries.push_back({kPinStart, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", writable});
+    if (!IsOwnProcessItem(item))
+        entries.push_back({kPinStart, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", writable});
     AddApplicationActions(item, ref, onStart, entries, places, program, jump.get());
 }
 

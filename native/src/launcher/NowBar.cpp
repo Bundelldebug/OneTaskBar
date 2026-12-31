@@ -125,10 +125,10 @@ void NowBar::Replace() {
     if (shown && !expanded && !reorderDrag && !leavingMedia) Retarget(Fit(false), true);
 }
 
-// As long as the status capsule at the other end, or the width chosen in the settings when that is less.
+// As long as the status capsule at the other end, or the width chosen in the settings.
 float NowBar::HeadlineWidth() const {
-    const float most = std::max(164.f, statusWide ? statusWide() : kStatusWidth);
-    return widthChosen ? std::min(mediaWidth, most) : most;
+    if (widthChosen) return mediaWidth;
+    return std::max(164.f, statusWide ? statusWide() : kStatusWidth);
 }
 
 NowBar::Box NowBar::FitPopupCover(bool& open, MONITORINFO& info, float& scale, float& screenWidth, float& zoom) const {
@@ -333,7 +333,11 @@ void NowBar::ResolveMediaBesideTray(auto& settings, bool& wanted) {
     if (insideChanged) insideChanged(wanted && inside ? insideWidth : 0.f);
     if (!inside && freeSpan) freeSpan(spanLeft, spanRight);
     if (spaceChanged) {
-        float length = wanted ? (referenceStyle ? mediaWidth : sideCapsule ? 88.f : 44.f) : 0.f;
+        float length = 0.f;
+        if (wanted && !inside) {
+            if (style::DockVertical()) length = sideCapsule ? 88.f : 44.f;
+            else length = headlineStyle ? HeadlineWidth() : mediaWidth;
+        }
         if (style::DockBottomLeft() && enabled && !concealed) {
             const auto screen = Screen();
             const float room = live_layout::CentreRoom((screen.rcMonitor.right - screen.rcMonitor.left) / surface->Scale());

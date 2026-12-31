@@ -1397,6 +1397,10 @@ std::optional<bool> QuickPanel::HandleQuickDeviceChange(UINT& message, WPARAM& w
 
 bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (message == WM_SHOWWINDOW && !w) {
+        FrameClock::Instance().Stop(&frames);
+        FrameClock::Instance().Stop(&expandFrom);
+        KillTimer(surface.Handle(), kScrollTimer);
+        KillTimer(surface.Handle(), kClockTimer);
         player.Stop(surface.Handle());
         session.reset();
         if (!probeMedia) media = {};

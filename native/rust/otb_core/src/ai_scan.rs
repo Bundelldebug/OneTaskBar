@@ -58,13 +58,13 @@ fn rfind_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 #[inline]
 fn find_json_int_after(data: &[u8], from: usize, key_quoted: &[u8], max_span: usize) -> i64 {
-    let end = (from + max_span + key_quoted.len()).min(data.len());
+    let end = from.saturating_add(max_span).saturating_add(key_quoted.len()).min(data.len());
     let slice = &data[..end];
     let pos = match find_bytes(slice, key_quoted, from) {
         Some(p) if p - from <= max_span => p + key_quoted.len(),
         _ => return -1,
     };
-    let colon_limit = (from + max_span + 16).min(data.len());
+    let colon_limit = from.saturating_add(max_span).saturating_add(key_quoted.len()).saturating_add(16).min(data.len());
     let mut p = pos;
     while p < colon_limit && unsafe { *data.get_unchecked(p) } != b':' {
         p += 1;
@@ -201,11 +201,24 @@ pub unsafe extern "C" fn otb_ai_scan_claude_chunk(
         let in_tok = find_json_int_after(bytes, found, b"\"input_tokens\"", 160);
         let out_tok = find_json_int_after(bytes, found, b"\"output_tokens\"", 200);
         if in_tok > 0 || out_tok > 0 {
-            tokens += in_tok.max(0) + out_tok.max(0);
-            turns += 1;
+            tokens = tokens.saturating_add(in_tok.max(0)).saturating_add(out_tok.max(0));
+            turns = turns.saturating_add(1);
         }
         pos = found + 8;
     }
     res.tokens = tokens;
     res.turns = turns;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_int_after_long_key_near_span_limit() {
+        let mut data = vec![b' '; 10];
+        data.extend_from_slice(br#""total_tokens" : 42"#);
+        assert_eq!(find_json_int_after(&data, 0, b"\"total_tokens\"", 10), 42);
+        assert_eq!(find_json_int_after(&data, 0, b"\"total_tokens\"", usize::MAX), 42);
+    }
 }

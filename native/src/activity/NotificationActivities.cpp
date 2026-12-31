@@ -176,10 +176,24 @@ void ObserveNotifications(const NotificationFeed::State& state) {
 
 std::vector<Item> NotificationItems() {
     if (notices.empty() && connections.empty()) return {};  // asked several times while the bar moves: no file is opened for it
-    const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    static Json cachedSettings;
+    static FILETIME cachedWrite{};
+    static ULONGLONG cachedAt = 0;
+    const auto now = GetTickCount64();
+    if (now - cachedAt >= 500 || cachedAt == 0) {
+        cachedAt = now;
+        const std::wstring path = LegacyDataFolder() + L"\\settings.json";
+        WIN32_FILE_ATTRIBUTE_DATA info{};
+        if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info) &&
+            (info.ftLastWriteTime.dwLowDateTime != cachedWrite.dwLowDateTime ||
+             info.ftLastWriteTime.dwHighDateTime != cachedWrite.dwHighDateTime)) {
+            cachedWrite = info.ftLastWriteTime;
+            cachedSettings = Json::ReadFile(path);
+        }
+    }
+    const auto& settings = cachedSettings;
     std::vector<Item> result;
     const bool enabled = Enabled(settings);
-    const auto now = GetTickCount64();
     for (const auto* list : {&notices, &connections}) {
         for (const auto& item : *list) {
             Kind kind;

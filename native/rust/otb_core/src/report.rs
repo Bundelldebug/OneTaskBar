@@ -33,16 +33,24 @@ fn without(line: &str, user: &str) -> String {
     if user.chars().count() < 2 {
         return line.to_string();
     }
-    let (lower, user) = (line.to_lowercase(), user.to_lowercase());
-    // Lowering that changes the length would cut in the wrong place.
-    if lower.len() != line.len() {
-        return if lower.contains(&user) { String::from("(left out)") } else { line.to_string() };
+    let user_lower = user.to_lowercase();
+    let lower = line.to_lowercase();
+    if !lower.contains(&user_lower) {
+        return line.to_string();
+    }
+    // Only splice byte ranges when every character keeps the same UTF-8 length under lowercasing.
+    let same_lengths = line.chars().all(|c| {
+        let mut l = c.to_lowercase();
+        l.clone().count() == 1 && l.next().is_some_and(|lc| lc.len_utf8() == c.len_utf8())
+    });
+    if !same_lengths || lower.len() != line.len() {
+        return String::from("(left out)");
     }
     let (mut clean, mut at) = (String::new(), 0);
-    while let Some(found) = lower[at..].find(&user) {
+    while let Some(found) = lower[at..].find(&user_lower) {
         clean += &line[at..at + found];
         clean += "<user>";
-        at += found + user.len();
+        at += found + user_lower.len();
     }
     clean + &line[at..]
 }
@@ -107,5 +115,12 @@ mod tests {
     fn the_name_goes_everywhere() {
         assert_eq!(without("C:\\Users\\KIM\\a kim", "Kim"), "C:\\Users\\<user>\\a <user>");
         assert_eq!(without("abc", ""), "abc");
+    }
+
+    #[test]
+    fn handles_unicode_case_fold_safely() {
+        // Turkish dotted I (İ, 2 bytes) lowers to i + combining dot (3 bytes).
+        assert_eq!(without("İ file alice", "alice"), "(left out)");
+        assert_eq!(without("İ file other", "alice"), "İ file other");
     }
 }

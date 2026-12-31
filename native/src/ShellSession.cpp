@@ -1361,6 +1361,10 @@ struct ShellSession {
         for (auto* bar : {dockWidgets.get(), topWidgets.get(), topWorldWidgets.get()})
             if (bar) bar->layoutEdited = [options] { options->Reload(); };
         options->changed = [this](const std::string& key) { ApplySettings(key); };
+        options->visibilityChanged = [this] {
+            if (dock) dock->Refresh();
+            if (displays) displays->RefreshWindows();
+        };
         auto showSettings = SettingsOpener();
         quick->openSettings = showSettings;
         // the first-run guide once per build.

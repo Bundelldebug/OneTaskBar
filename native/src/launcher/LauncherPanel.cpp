@@ -1035,7 +1035,6 @@ void LauncherPanel::HidePanelSurface(const bool& wasStatus) {
     if (wasStatus) surface.SetPresentation(1, true);
     DeferDrawingRetirement();
     Motion(1, 1, .5f, .5f, 0);
-    DrawGlass(D2D1::RectF(0, 0, width, height));
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
     if (outside) UnhookWindowsHookEx(outside);

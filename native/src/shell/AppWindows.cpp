@@ -35,7 +35,7 @@ bool Eligible(HWND window, bool allDesktops) {
     if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && (allDesktops ? cloaked & DWM_CLOAKED_APP : cloaked)) return false;
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
-    if (process == GetCurrentProcessId()) return false;
+    if (process == GetCurrentProcessId() && !appWindow) return false;
     return true;
 }
 

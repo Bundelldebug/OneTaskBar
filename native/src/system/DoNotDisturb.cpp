@@ -122,12 +122,12 @@ static void UpdateQuietState(auto& shared, bool& toggle, auto& next) {
 }
 
 void Work(const std::shared_ptr<DoNotDisturb::Shared>& shared, bool toggle) {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     DoNotDisturb::State next;
     {
         UpdateQuietState(shared, toggle, next);
     }
-    CoUninitialize();
+    if (SUCCEEDED(com)) CoUninitialize();
     std::lock_guard<std::mutex> lock(shared->gate);
     bool changed = shared->state.available != next.available || shared->state.enabled != next.enabled || shared->state.automatic != next.automatic;
     if (changed) Log("dnd", next.available ? (next.enabled ? (next.automatic ? "on (automatic rule)" : "on") : "off") : "unavailable");

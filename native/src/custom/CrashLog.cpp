@@ -23,7 +23,12 @@ std::string Where(DWORD64 address) {
         std::wstring file = path;
         size_t slash = file.find_last_of(L'\\');
         file = slash == std::wstring::npos ? file : file.substr(slash + 1);
-        std::string name(file.begin(), file.end());
+        std::string name;
+        const int needed = WideCharToMultiByte(CP_UTF8, 0, file.c_str(), int(file.size()), nullptr, 0, nullptr, nullptr);
+        if (needed > 0) {
+            name.resize(size_t(needed));
+            WideCharToMultiByte(CP_UTF8, 0, file.c_str(), int(file.size()), name.data(), needed, nullptr, nullptr);
+        }
         snprintf(text, sizeof(text), "%s+0x%llx", name.c_str(), static_cast<unsigned long long>(address - reinterpret_cast<DWORD64>(module)));
     } else {
         snprintf(text, sizeof(text), "0x%llx", static_cast<unsigned long long>(address));
@@ -44,7 +49,11 @@ bool LeaveLeaf(CONTEXT& context) {
 DWORD64& Instruction(CONTEXT& context) { return context.Rip; }
 bool LeaveLeaf(CONTEXT& context) {
     if (!context.Rsp) return false;
-    context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
+    DWORD64 nextRip = 0;
+    SIZE_T read = 0;
+    if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(context.Rsp), &nextRip, sizeof(nextRip), &read) || read != sizeof(nextRip) || !nextRip)
+        return false;
+    context.Rip = nextRip;
     context.Rsp += 8;
     return true;
 }

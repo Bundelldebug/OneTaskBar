@@ -49,8 +49,11 @@ public:
     Json ProbeControls();  // messages to this own fixture window only, isolated data required
     Json ProbeNavigation();
     static bool CheckWindow();
+    // The window's visibility, minimized state, or restored state changed (for dock refresh).
+    std::function<void()> visibilityChanged;
     HWND Handle() const { return surface.Handle(); }
     void Hide();
+    void Minimize();
 
 private:
     static bool CheckMotion();
@@ -73,6 +76,7 @@ private:
     }
     D2D1_RECT_F CloseRect() const { return ChromeRect(0); }
     D2D1_RECT_F MaximizeRect() const { return ChromeRect(1); }
+    D2D1_RECT_F MinimizeRect() const { return ChromeRect(2); }
     void Render();
     void Left(ID2D1DeviceContext* context);
     void Right(ID2D1DeviceContext* context);
@@ -221,6 +225,7 @@ private:
     void RestorePageScroll();
     static void CaptureSettingsScene(bool& passed, auto& scenes, auto& window, int& page);
     static void CheckRetainedLayout(bool& passed, auto& scenes, bool& cacheBounded, bool& hiddenReleased);
+    static bool CheckSeparateWindow(auto& check);
     static void CheckSettledTargets(auto& fixture, bool& passed, auto& frames, auto& record);
     std::optional<bool> HandleWindowPointer(UINT& message, LPARAM& lParam, LRESULT& result, float& scale, float& x, float& y);
     std::optional<bool> HandleWindowActions(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale, float& x,

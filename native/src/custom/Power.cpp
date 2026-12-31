@@ -141,13 +141,32 @@ double ReadMeter() {
 }
 
 static double ReadNvidiaProcess(HANDLE& readPipe, auto& process) {
+    // Drain the stdout pipe before waiting on the process so a full pipe buffer cannot deadlock.
     std::string output;
-    if (WaitForSingleObject(process.hProcess, 2500) == WAIT_OBJECT_0) {
-        char chunk[256];
-        DWORD got = 0;
-        while (ReadFile(readPipe, chunk, sizeof(chunk), &got, nullptr) && got) output.append(chunk, got);
-    } else {
-        TerminateProcess(process.hProcess, 1);
+    const ULONGLONG deadline = GetTickCount64() + 2500;
+    char chunk[256];
+    for (;;) {
+        DWORD available = 0;
+        if (!PeekNamedPipe(readPipe, nullptr, 0, nullptr, &available, nullptr)) break;
+        if (available > 0) {
+            DWORD got = 0;
+            if (!ReadFile(readPipe, chunk, std::min<DWORD>(sizeof(chunk), available), &got, nullptr) || !got) break;
+            output.append(chunk, got);
+            continue;
+        }
+        if (WaitForSingleObject(process.hProcess, 20) == WAIT_OBJECT_0) {
+            DWORD got = 0;
+            while (PeekNamedPipe(readPipe, nullptr, 0, nullptr, &available, nullptr) && available > 0 &&
+                   ReadFile(readPipe, chunk, std::min<DWORD>(sizeof(chunk), available), &got, nullptr) && got) {
+                output.append(chunk, got);
+            }
+            break;
+        }
+        if (GetTickCount64() >= deadline) {
+            TerminateProcess(process.hProcess, 1);
+            output.clear();
+            break;
+        }
     }
     CloseHandle(readPipe);
     CloseHandle(process.hThread);
