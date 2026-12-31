@@ -206,6 +206,15 @@ static void CheckMissingIcon(auto& record, auto& context, std::wstring& latePath
     record(L"Idle dock receives a retry signal after sign-in", Icons::RefreshStale());
     record(L"A missing icon is retried after becoming available without clearing all icons",
            initiallyMissing && boundedRetry && Icons::Get(context.Get(), latePath, 48));
+    // An icon nobody draws any more stays out of date; the dock must not be drawn for it again and again.
+    Icons::Get(context.Get(), executable, 48);
+    const bool said = Icons::MarkAppIconsStale() && Icons::RefreshStale();
+    int again = 0;
+    for (int look = 0; look < 5; ++look) again += Icons::RefreshStale();
+    Log("icons", "an icon that is not drawn again: told " + std::to_string(again) + " more times in 5 looks");
+    record(L"An icon out of date is told once, not at every look", said && again == 0);
+    Icons::Get(context.Get(), executable, 48);
+    record(L"The same icon is told again when it changes again", Icons::MarkAppIconsStale() && Icons::RefreshStale());
 }
 
 static void CheckUnthemed(Json& fixture, auto& record, auto& context, const wchar_t* executable, auto& red) {

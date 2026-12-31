@@ -43,6 +43,7 @@ struct CachedIcon {
     std::wstring resolvedPath;
     HICON windowIcon = nullptr;
     bool stale = false;
+    bool told = false;  // RefreshStale has said that it is stale; cleared when the icon is read again
     bool refreshing = false;
 };
 std::map<IconKey, CachedIcon>& Cache() {
@@ -642,7 +643,7 @@ ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey
     entry.linkMtime = {};
     entry.linkSize = 0;
     entry.windowIcon = nullptr;
-    entry.stale = false;
+    entry.stale = entry.told = false;
     entry.refreshing = false;
     entry.resolvedPath.clear();
     if (source.rfind(L"window:", 0) == 0) {
@@ -729,7 +730,7 @@ static bool AnswersFromCache(const std::wstring& source, std::map<IconKey, Cache
         if (becameStale) icon_loader::Invalidate(source);
         if (found->second.stale || found->second.refreshing || becameStale) {
             previous = found->second.bitmap;
-            found->second.stale = false;
+            found->second.stale = found->second.told = false;
             found->second.refreshing = true;
             found->second.checkedAt = now;
         } else if (found->second.bitmap || now < found->second.retry) {
@@ -986,7 +987,10 @@ bool Icons::RefreshStale() {
         }
         if (entry.stale || (std::get<0>(key).starts_with(L"window:") && EntryIsStale(std::get<0>(key), entry, now))) {
             entry.stale = true;
-            marked = true;
+            // Only a drawing reads it again, and the icon of a closed window or of a panel that is gone gets none:
+            // told at every look, the dock would be drawn every few seconds for as long as the app runs.
+            marked = marked || !entry.told;
+            entry.told = true;
         }
     }
     return marked;

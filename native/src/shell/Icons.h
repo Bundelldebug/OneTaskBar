@@ -43,7 +43,8 @@ public:
     // Resolves updated Electron/Squirrel `app-X.Y.Z\app.exe` paths to the newest sibling version when present.
     static std::wstring ResolveUpdatedPath(const std::wstring& path);
     // Lightweight periodic check: returns true if any cached file/package/window icon changed on disk or in-memory
-    // and evicted stale entries so callers can repaint in real time.
+    // and evicted stale entries so callers can repaint in real time. One change is told once, however long it takes until
+    // the icon is drawn again.
     static bool RefreshStale();
     // Marks cached app icons stale (keeping old bitmaps until reloaded) and resets miss backoff so new/updated apps refresh immediately.
     static bool MarkAppIconsStale();
