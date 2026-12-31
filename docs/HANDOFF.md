@@ -7,7 +7,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 브랜치 | `codex/release-9-5-0` |
-| 마지막 앱 코드 | 7d17b40, 10.0.2 A1A1 (진행 중, 미배포) |
+| 마지막 앱 코드 | 04fb4da, 10.0.2 A1A1 (진행 중, 미배포) |
 | 이 PC에 설치된 앱 | 10.0.1 A1A5 (배포한 파일과 같음), SHA256 `4ED2E3836D8FDC9E3E1E22DE66BAA091D813C973E315EA9FDBCFD1F2311A4258` |
 | 공개된 최신 버전 | [v10.0.1-A1A5](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.1-A1A5), 태그는 1933eb8. 올린 여섯 파일의 해시를 확인함 |
 | 원격 | `main`과 이 브랜치 모두 1933eb8까지 푸시됨. 그 뒤는 기록·10.0.2 작업 커밋(미푸시) |
@@ -15,14 +15,12 @@
 
 ## 진행 중인 일
 
-- **소유자 요청(2026-12-31):** 감사 보고서(`.qa-data/audit-1231/REPORT.md`) 수정 작업 시작, 버전 **`10.0.2 A1A1`**.
-- **기준 커밋:** `97e5256` (직전 배포 앱 코드 `bd65c4b`). **설치된 앱은 아직 건드리지 않음.**
-- **끝난 것 (묶음 1, 커밋 `7d17b40`, `native/out/OneTaskBarNative.exe` SHA256 `583A3E39C065BB48AB6FBE5170B4916FB440742A751E061E0599A7B10D5C3AD4`):**
-  - 버전 4곳 `10.0.2 A1A1`로 갱신(`Build-Native.ps1`, `CMakeLists.txt`, `Build-Package.ps1`, `windows-build.yml`).
-  - C++: `ClockCommand.h` `WM_APP+3` 분리(충돌 해소), `WindowPreview` `kRebuildTimer=4` 공유, `Loc` 뮤텍스·`loc::Copy`·단건 캐시 제거(백그라운드 `SamsungActivities`/`Weather`/`GoogleTasks` 적용), `SettingsWindow::Poster()` 수명 보호(`SettingsActions` UAF 방지), `NoticePanel`/`FolderPanel`/`Dock` `FrameClock::Stop` 보강, `FolderPanel` 빈 문자열·숨김 가드, `TileDrag` OOB 가드, `DockOverflow`/`TrayPanel` 전역 `hooked` 해제, `LiveSources` `background::Run` 전환(스레드 누수 해소)·`StopPrismOverride` 순서 교정, `Power.cpp` `flowCached` 락 안 읽기, `ScreenLuminance` `GdiFlush()`, `main.cpp` `Stop*()` COM 해제 전 실행, `SettingsArt` 캐시 해제·`restTimer` 정리, `CoInitializeEx` 결과 검사 보강.
-  - Rust: `pin.rs`/`mini.rs`/`pick.rs` `RefCell<T>`로 `WndProc` 재진입 `&mut` UB 해소, `clip_image.rs` 포인터 널 방어, `power_plan.rs` `quiet()` COM MTA 초기화, `tips.rs` DPI별 `HFONT` 캐시, `app_mute.rs`/`screens.rs` `saturating_sub` 및 `reading` 레이스 수정, `clip.rs` `biSize>=40` 및 총 픽셀 상한 검증.
-  - **검사 결과:** Rust `163 passed, 0 failed, 5 ignored`(신규 널/DIB 테스트 포함). x64 빌드 성공. 대상 프로브 `.qa-data/fix-10-0-2-b1`: `loc`, `activity`, `clock-controls`, `thread-lifetime`, `notice`, `options` 총 10건 **모두 통과(failed 0)**.
-- **남은 것 / 바로 실행할 다음 한 단계:** 묶음 2 수정 시작 — CPU 폭주·무한 애니메이션(`WaveReel`, `NowBar` 마퀴, `MediaCard`, `Island` 숨김/180fps, `Dock` `unplugAt`, `NowBarOutput`, `ActivityChips`, 페인트 중 디스크 I/O·블러, `LiveSources` `"stop"` 오탐/Discord 버튼명/`AntigravityWriting`/`MicrophoneMuted`). 그다음 묶음 3(검사 신뢰도·`AdminSupport`·`clicks.rs`·`SettingsPages`·`PanelProbe.tmp`).
+- **소유자 요청(2026-12-31):** 감사 보고서(`.qa-data/audit-1231/REPORT.md`) 수정 작업 진행, 버전 **`10.0.2 A1A1`**. **설치된 앱은 아직 건드리지 않음.**
+- **끝난 것:**
+  - **묶음 1 (`7d17b40`, SHA256 `583A3E39...`):** 버전 4곳 `10.0.2 A1A1` 갱신. `WM_APP+3` 분리, `WindowPreview` 타이머 4 공유, `Loc` 뮤텍스·`loc::Copy`·단건 제거(백그라운드 3곳), `SettingsWindow::Poster()`(`SettingsActions` UAF 방지), `NoticePanel`/`FolderPanel`/`Dock` `FrameClock::Stop`, `TileDrag` OOB, `DockOverflow`/`TrayPanel` `hooked` 해제, `LiveSources` `background::Run`·`StopPrismOverride` 순서, `Power.cpp` `flowCached` 락, `ScreenLuminance` `GdiFlush`, `main.cpp` `Stop*()` 순서, `SettingsArt` 해제·`restTimer`, `CoInitializeEx` 검사 보강. Rust `pin`/`mini`/`pick` `RefCell<T>`, `clip_image` 널 방어, `power_plan` MTA, `tips` DPI별 `HFONT`, `app_mute`/`screens` `saturating_sub`, `clip` `biSize>=40`·픽셀 상한. 검증: Rust `163 passed, 0 failed, 5 ignored`, `.qa-data/fix-10-0-2-b1` 10건 통과.
+  - **묶음 2 (`04fb4da`, `native/out/OneTaskBarNative.exe` SHA256 `C4B3C73BDA1AF7A51F7DCB454DE9D913064C8EC2E1E6B6FBC4E2210ACDF30500`):** `Dock` 충전 해제 중 재연결 시 `unplugAt`·`kBoltTimer` 중지, `NowBarOutput`/`NowBar` `&waveFrames`·`&mediaWidth`·`kRingTimer` 정리, `Island` `WM_SHOWWINDOW` 숨김 시 `kBars`/`kScroll`/`kClock`/`headlinePlayer` 정지 및 `IsWindowVisible` 가드, `SearchPanel` `kMoneyTimer`·`DetailPanel` `kBlinkTimer`/`kReloadTimer`/`kSpinTimer` 해제, `DetailPanel` `blurEnabled` 캐시, `Fluid` 배경화면 디코딩 5초 백오프, `LiveSources` `"stop"` 단어 경계·받아쓰기/녹음 제외·Discord 종료 버튼명 통합·`MicrophoneMuted` 오프스레드화, `AntigravityWriting` 파일 시각 간격 기반 판정, `AdminSupport` `SetResult` 반환·SID 토큰 경계 검사, `CompanionFullscreen` `allowOwnProcess`(기본 `false`), `SettingsNavigationChecks` 언어 저장·복원, `SettingsWindow` 포커스 화면 안 복귀, `SettingsPages` 중복 2줄 제거, CI `widgets` 타임아웃 240초.
+  - **묶음 2 검사 결과 (`.qa-data/fix-10-0-2-b2`):** `options`, `rows`, `activity`, `nowbar-order`, `nowbar-reference`, `island-reference`, `dock-power`, `live-cards`, `notice` **17건 모두 통과(failed 0)**. `--companion-test` **rc=0, FAIL 0건(203줄)**. 영어 `--options-test` **`passed=True` (controls 16, navigation 26, 실패 0)**.
+- **남은 것 / 바로 실행할 다음 한 단계:** 소유자 확인 후 (1) 눈에 보일 수 있는 움직임 최적화(규칙 4: `MediaCard` 180 FPS 물결, `WaveReel` 예산 폴백, `NowBar` 긴 제목 마퀴, `Island` 180 FPS, `ActivityChips` 열린 카드 폴백), (2) 묶음 3(`clicks.rs` 스레드·창 재사용, `AdminSupport` 비동기 `ShowWindow`, 남은 안전성/안티패턴·`auto&` 정리, CI `windows` 실패 판정), (3) 전체 검사·실사용 측정·ARM64 빌드·적용.
 
 **이전 상태 메모(A1A4~A1A5):**
 - Setup `Wacatac.B!ml` 감지는 A1A5에서 소유자가 정상 다운로드 확인(2026-12-31). 재발 시 [DEFENDER_REPORT.md](DEFENDER_REPORT.md)대로 제출.
@@ -33,13 +31,11 @@
 
 2026-12-29 및 2026-12-31 감사 결과. 상세 근거는 `.qa-data/audit-1231/REPORT.md`.
 
-- **묶음 2 예정 — 음악 재생 CPU 급등(실사용 8.6~21%, 37.7→180 fps):** `WaveReel.cpp:69` 180Hz+고DPI 예산 초과 폴백, 비-`referenceStyle` 긴 곡명 마퀴 180 FPS 폴백, `MediaCard.cpp` 180 FPS 베지어 재그리기, `Island.cpp` 180 FPS 전체 렌더·숨김 시 미정지, `ActivityChips.cpp` 열린 카드 180 FPS 폴백.
-- **묶음 2 예정 — 끝나지 않는 애니메이션:** `Dock.cpp:1686-1699` 충전 해제 중 재연결 시 `unplugAt` 미초기화(`kBoltTimer`), `NowBarOutput.cpp:16-24` 출력 선택기 열 때 `&waveFrames` 미정지.
-- **묶음 2 예정 — 페인트 중 디스크 I/O·동기 작업 및 `LiveSources`:** `DetailPanel`/`WidgetClockTiles`/`Fluid`/`NotificationActivities`, `LiveSources` `"stop"` 오탐·Discord 종료 버튼명 불일치·`AntigravityWriting`·`MicrophoneMuted` 중복, `EnumWindows` 중복·Electron 전체 UIA 순회(간헐 9~11% 급등).
-- **묶음 3 예정 — 검사·안티패턴:** 영어 설정 키보드 검사 2줄 실패(`SettingsNavigationChecks.cpp`, 포커스 스크롤 버그 동반), `companion` 1줄 실패(`CompanionFullscreen.cpp:9-11`) 및 5개 모드 목록 누락, CI `widgets` 100초 타임아웃 및 실패 시 초록색 종료(`windows-build.yml:196`), `AdminSupport.cpp` 한국어 판정·동기 `ShowWindow`·SID 경계, `clicks.rs` 클릭마다 스레드+창 생성, `SettingsPages` 중복/키 역전, `PanelProbe.tmp`.
-- **판정 없는 검사 모드 확인:** `band`, `drop`, `hud`, `island`, `launch`, `chips`(및 `nowbar-ink`, `compositor`, `start-data`)는 `void` 함수로 무조건 `return 0`.
+- **음악 재생 CPU 급등(실사용 8.6~21%, 37.7→180 fps):** `Island` 숨김 시 공회전은 `04fb4da`에서 해소. 보이는 상태의 `WaveReel.cpp:69` 예산 초과 폴백, 비-`referenceStyle` 긴 곡명 마퀴 180 FPS, `MediaCard.cpp` 180 FPS 베지어 재그리기, `Island.cpp` 180 FPS 전체 렌더, `ActivityChips.cpp` 열린 카드 폴백은 규칙 4 검토 후 진행 예정.
+- **페인트 중 디스크 I/O·동기 작업 및 `LiveSources`:** `WidgetClockTiles.cpp:316`, `NotificationActivities.cpp:177-180`, `Refraction`/`QuickPanel`/`BarWidgets`/`NoticeBanners` 매 페인트 업로드·캡처, `LiveSources` `EnumWindows` 중복·Electron 전체 UIA 순회(간헐 9~11% 급등).
+- **묶음 3 예정 — 검사·안티패턴:** `companion` 등 5개 모드 `Test-All.ps1` 누락, CI `windows` 실패 시 초록색 종료(`windows-build.yml:208`), `AdminSupport.cpp` 동기 `ShowWindow`, `clicks.rs` 클릭마다 스레드+창 생성, `SettingsPages` `FluidSpeedPercent`↔`FluidMotionSpeed` 이름 역전·3단계 재구성, `PanelProbe.tmp`, `band`/`drop`/`hud`/`island`/`launch`/`chips` 판정 부재.
 - **원인 미상 유지:** `native.log` 아이콘 준비 메시지(`0x80e1`) 2.4초 멈춤 1회(2026-12-30), `buds` 간헐 실패 1회, `dock-row-motion` 간헐 실패. (별도 `WM_LBUTTONUP` 1.36~7.78초 멈춤은 `AdminSupport.cpp` 동기 `ShowWindow` 후보.)
-- **남은 안전성·메모리 항목(묶음 1 외):** `LiveSources` `DoNotDisturb` 동시 접근, `CrashLog.cpp` 무검증 `RSP`·힙 할당, `dim.rs`/`darker.rs` 창 실패 시 고착, `screens.rs` 재활용 `HWND`, `backup.rs` 롤백, `ai_scan.rs` 오버플로우, `report.rs`, `pick.rs` `GetDC`, `access.rs`/`lunar.rs` 누수, `wifi_share.rs` 평문 잔존, `DoNotDisturb.cpp:125` `CoInitializeEx`, `Power.cpp` 파이프 대기 순서.
+- **남은 안전성·메모리 항목(묶음 1·2 외):** `LiveSources` `DoNotDisturb` 동시 접근, `CrashLog.cpp` 무검증 `RSP`·힙 할당, `dim.rs`/`darker.rs` 창 실패 시 고착, `screens.rs` 재활용 `HWND`, `backup.rs` 롤백, `ai_scan.rs` 오버플로우, `report.rs`, `pick.rs` `GetDC`, `access.rs`/`lunar.rs` 누수, `wifi_share.rs` 평문 잔존, `DoNotDisturb.cpp:125` `CoInitializeEx`, `Power.cpp` 파이프 대기 순서, `QuickPanel`/`StartMenu` 숨김 정리.
 - `TrayContextHideOverflow`(PR 42)는 기본 꺼짐, 이 PC에서만 켜서 동작 확인(2026-12-30).
 
 ## 새 지침에 어긋나는 기존 코드
@@ -50,7 +46,7 @@
 
 ## 확인하지 못한 것
 
-- `10.0.2 A1A1` 묶음 1은 ARM64 빌드, 전체 검사(`Test-All.ps1` 세션 포함), 실사용 측정, 설치 적용을 아직 하지 않음.
+- `10.0.2 A1A1` 묶음 1·2는 ARM64 빌드, 전체 검사(`Test-All.ps1` 세션 포함), 실사용 측정, 설치 적용을 아직 하지 않음.
 - 실제 마우스로 설정 창 가장자리, 시작 화면 타일, 독 앱 끌기. 세로 독, 다른 프로그램 트레이 메뉴.
 - 여러 모니터·서로 다른 배율, 배터리 사용, 실제 ARM PC, 실제 Windows 10 PC(이슈 11, Server 2022에서만 확인).
 - 이슈 46: Windows 설정을 실제로 켠 상태에서 독 우클릭. 녹음 중·실제 브라우저 다운로드 표시, 듀얼 시계·날씨 링크 언어, 터치 키보드 단추, 다른 모니터에서 설정 열기.
