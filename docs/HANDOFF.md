@@ -15,8 +15,10 @@
 
 ## 진행 중인 일
 
-- 없음. 소유자의 2026-12-31 요청 세 가지(헤드라인 제목 겹침, 긴 제목이 좁게 나옴, 전체 최적화)는 `d53f02d`, `aa3eb5a`, `8e0a435`로 커밋했습니다. 기록은 [VALIDATION.md](../VALIDATION.md) 맨 위에 있습니다.
-- **설치, 푸시, 배포는 하지 않았습니다.** 소유자가 말하지 않아서입니다. 설치하라고 하면 다음 한 단계: `./native/tools/Apply-VerifiedNative.ps1 -Report .qa-data/<새 폴더>`. `native/out`의 `99B8759EEC40340AE146A56FAE6DFFBC0BC49C5568A5780D89E8D9640D155F5F`가 검사한 파일입니다. 배포하려면 전체 검사와 ARM64 빌드가 먼저입니다.
+- 소유자의 말(2026-12-31): "새 버전 배포. 전체 검사와 ARM64 빌드 뒤 설치하고 GitHub에 올립니다". 새 버전은 `10.0.2 A1A2`, 소스 `64b8895`.
+- 끝난 것: x64 `C320CEB1C66FE372D9CDB29D5C841009D3E77EF4D99CAEB99C69E59C4A163E1A`(`.qa-data/ship-10-0-2-a1a2/a1a2`), ARM64 `0B2B9B34D4C62B5E99302516FAD896F95DA78C2958E578B67E5DCD742BFD111D`(`native/out/arm64`), Rust 검사 165개 통과, 안내문 `.qa-data/ship-10-0-2-a1a2/notes.md`.
+- 돌고 있는 작업: `.qa-data/ship-10-0-2-a1a2/measure.ps1`(배포본과 번갈아 세 상태 세 번). 앱을 잠시 바꿔 끼우므로 끊겼으면 설치된 앱이 실행 중인지 먼저 봅니다.
+- 다음 한 단계: 측정을 읽고 `Test-All.ps1`(세션 포함) → `Build-Package.ps1` 두 번 → `Apply-VerifiedNative.ps1` → 푸시, 태그 `v10.0.2-A1A2`, 릴리스, 올린 파일의 해시 확인.
 
 ## 알려진 문제 (고치지 않음)
 
