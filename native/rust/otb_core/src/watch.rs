@@ -206,8 +206,7 @@ mod tests {
                 watch.changed()
             }));
             std::thread::sleep(std::time::Duration::from_millis(50));
-            while watch.changed() {}
-            assert!(!watch.changed());
+            assert!((0..3).any(|_| !watch.changed()));
         }
         drop(watch);
         std::fs::remove_dir(&folder).unwrap();

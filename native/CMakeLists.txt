@@ -11,7 +11,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(OTB_VERSION "10.0.1" CACHE STRING "Native release version")
-set(OTB_BUILD_CODE "A1A4" CACHE STRING "Native release build code")
+set(OTB_BUILD_CODE "A1A5" CACHE STRING "Native release build code")
 option(OTB_BETA "Build as a beta prerelease" OFF)
 set(OTB_ARCHITECTURE "x64" CACHE STRING "x64 (GCC) or arm64 (llvm-mingw, cross-compiled)")
 if(OTB_ARCHITECTURE STREQUAL "arm64")
