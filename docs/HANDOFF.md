@@ -10,7 +10,7 @@
 | 마지막 앱 코드 | `64b8895` (`10.0.2 A1A2`). 그 뒤는 검사와 도구만 바뀜 |
 | 이 PC에 설치된 앱 | `10.0.2 A1A2` (배포한 파일과 같음), SHA256 `C320CEB1C66FE372D9CDB29D5C841009D3E77EF4D99CAEB99C69E59C4A163E1A`, PID `16220`·`53088` |
 | 공개된 최신 버전 | [v10.0.2-A1A2](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.2-A1A2) (올린 파일의 해시 확인) |
-| 원격 | `codex/release-9-5-0` `28c4f0a`까지 푸시. 그 뒤의 검사 속도 커밋은 이 PC에만 있음 |
+| 원격 | `codex/release-9-5-0` 푸시됨(검사 속도 커밋 포함) |
 | 열린 이슈와 PR | 없음 |
 
 ## 진행 중인 일
