@@ -456,6 +456,9 @@ void NowBar::CheckHeadlineTitle(auto& check, auto& bar, auto& capture) {
     Log("nowbar", "headline beside a status capsule of 165: short title " + std::to_string(little) + ", long title " + std::to_string(roomy));
     check(L"A short headline title keeps the status capsule's length", std::abs(little - 165) < 1);
     check(L"A long headline title is not held to a short status capsule", roomy > 300);
+    bar.Replace();
+    PumpReference(900);
+    check(L"The capsule on the screen has that length", std::abs(bar.current.w - roomy) < 1 && capture(L"headline-long-title"));
     bar.widthChosen = true;
     check(L"A width chosen in the settings holds for a long title too", std::abs(bar.Fit(false).w - bar.mediaWidth) < 1);
     bar.widthChosen = false;

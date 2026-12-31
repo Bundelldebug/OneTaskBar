@@ -15,6 +15,7 @@
 #include "core/Com.h"
 #include "core/Json.h"
 #include "core/Log.h"
+#include "shell/AppWindows.h"
 
 namespace otb::clock_controls {
 namespace {
@@ -135,7 +136,7 @@ std::vector<Control> Inspect(HWND window) { return Read(window).controls; }
 HWND Window() {
     HWND best = nullptr;
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
-        if (!GetWindowTextLengthW(window) || !Owns(window)) return TRUE;
+        if (WindowTitle(window).empty() || !Owns(window)) return TRUE;
         auto& best = *reinterpret_cast<HWND*>(data);
         if (!best || IsWindowVisible(window)) best = window;
         return !IsWindowVisible(window);

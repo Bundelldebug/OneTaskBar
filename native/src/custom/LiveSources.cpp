@@ -576,14 +576,23 @@ struct PollWindow {
     bool visible = false;
     bool unowned = false;
     wchar_t className[64] = L"";
-    wchar_t title[256] = L"";
+    std::wstring title;
     std::wstring leafExe;
 };
-thread_local std::vector<PollWindow> pollWindows;
-thread_local bool pollWindowsValid = false;
+// The list belongs to the worker's own loop; other threads see none and look for themselves. Only the pointer is
+// per-thread: this toolchain frees C++ thread storage before running its destructors, which crashed the app as it ended.
+thread_local const std::vector<PollWindow>* pollWindows = nullptr;
 
-void RefreshPollWindows() {
-    pollWindows.clear();
+struct PollWindowScope {
+    std::vector<PollWindow> windows;
+    PollWindowScope() { pollWindows = &windows; }
+    ~PollWindowScope() { pollWindows = nullptr; }
+    PollWindowScope(const PollWindowScope&) = delete;
+    PollWindowScope& operator=(const PollWindowScope&) = delete;
+};
+
+void RefreshPollWindows(std::vector<PollWindow>& windows) {
+    windows.clear();
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
         auto* list = reinterpret_cast<std::vector<PollWindow>*>(data);
         PollWindow entry;
@@ -591,12 +600,10 @@ void RefreshPollWindows() {
         entry.visible = IsWindowVisible(window) != FALSE;
         entry.unowned = GetWindow(window, GW_OWNER) == nullptr;
         GetClassNameW(window, entry.className, ARRAYSIZE(entry.className));
-        if (entry.visible && entry.unowned) {
-            GetWindowTextW(window, entry.title, ARRAYSIZE(entry.title));
-        } else if (entry.unowned && wcsncmp(entry.className, L"Chrome_WidgetWin", 16) == 0) {
-            GetWindowTextW(window, entry.title, ARRAYSIZE(entry.title));
+        if (entry.unowned && (entry.visible || wcsncmp(entry.className, L"Chrome_WidgetWin", 16) == 0)) {
+            entry.title = WindowTitle(window);
         }
-        if (entry.unowned && (entry.title[0] != 0 || wcscmp(entry.className, L"OperationStatusWindow") == 0)) {
+        if (entry.unowned && (!entry.title.empty() || wcscmp(entry.className, L"OperationStatusWindow") == 0)) {
             DWORD process = 0;
             GetWindowThreadProcessId(window, &process);
             if (process) {
@@ -606,8 +613,7 @@ void RefreshPollWindows() {
         }
         list->push_back(std::move(entry));
         return TRUE;
-    }, reinterpret_cast<LPARAM>(&pollWindows));
-    pollWindowsValid = true;
+    }, reinterpret_cast<LPARAM>(&windows));
 }
 
 // Explorer's copy / move dialog: "45% 완료" in its title.
@@ -631,19 +637,18 @@ int ExplorerCopy(HWND& single) {
         read.window = window;
         read.percent = std::max(read.percent, std::max(0, value));
     };
-    if (pollWindowsValid) {
-        for (const auto& entry : pollWindows) {
+    if (pollWindows) {
+        for (const auto& entry : *pollWindows) {
             if (!entry.visible) continue;
-            inspect(entry.handle, entry.className, entry.title);
+            inspect(entry.handle, entry.className, entry.title.c_str());
         }
     } else {
         EnumWindows([](HWND window, LPARAM data) {
             wchar_t kind[64];
             if (!IsWindowVisible(window) || !GetClassNameW(window, kind, 64) || wcscmp(kind, L"OperationStatusWindow") != 0) return TRUE;
-            wchar_t title[256] = L"";
-            GetWindowTextW(window, title, 256);
+            const std::wstring title = WindowTitle(window);
             int value = -1;
-            for (const wchar_t* at = title; *at; ++at)
+            for (const wchar_t* at = title.c_str(); *at; ++at)
                 if (iswdigit(*at)) {
                     int number = _wtoi(at);
                     const wchar_t* end = at;
@@ -884,9 +889,9 @@ void ReadDiscord(IUIAutomation* automation, HWND window, bool& muted, bool& deaf
 }
 
 HWND ClaudeWindow(std::wstring& title) {
-    if (pollWindowsValid) {
-        for (const auto& entry : pollWindows) {
-            if (!entry.visible || !entry.unowned || !entry.title[0]) continue;
+    if (pollWindows) {
+        for (const auto& entry : *pollWindows) {
+            if (!entry.visible || !entry.unowned || entry.title.empty()) continue;
             if (_wcsicmp(entry.leafExe.c_str(), L"claude.exe") != 0) continue;
             title = entry.title;
             return entry.handle;
@@ -905,12 +910,11 @@ HWND ClaudeWindow(std::wstring& title) {
         if (!process) return TRUE;
         const auto facts = window_table::Facts(window, process);
         if (_wcsicmp(Leaf(facts.executable).c_str(), L"claude.exe") != 0) return TRUE;
-        wchar_t text[512] = L"";
-        GetWindowTextW(window, text, 512);
-        if (!text[0]) return TRUE;
+        std::wstring text = WindowTitle(window);
+        if (text.empty()) return TRUE;
         auto* into = reinterpret_cast<Look*>(data);
         into->found = window;
-        into->title = text;
+        into->title = std::move(text);
         return FALSE;
     }, LPARAM(&look));
     title = look.title;
@@ -1627,6 +1631,7 @@ static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& 
     std::wstring signature;
     std::vector<Use> mic, cam;
     ULONGLONG lastCapture = 0;
+    PollWindowScope poll;
     auto captureDevices = std::make_unique<CaptureDevices>();
     for (;;) {
         SYSTEM_POWER_STATUS sps{};
@@ -1639,7 +1644,7 @@ static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& 
         }
         ULONGLONG now = GetTickCount64();
         Json settings = CachedLiveSettings();
-        RefreshPollWindows();
+        RefreshPollWindows(poll.windows);
         std::vector<Item> items;
 
         // Microphone / camera, and Discord's call from its microphone.
@@ -1770,7 +1775,7 @@ static bool FindLiveWindow(const wchar_t*& exe) {
     EnumWindows([](HWND window, LPARAM data) {
         auto* into = reinterpret_cast<Look*>(data);
         if (!IsWindowVisible(window) && !IsIconic(window)) return TRUE;
-        if (GetWindow(window, GW_OWNER) || GetWindowTextLengthW(window) == 0) return TRUE;
+        if (GetWindow(window, GW_OWNER) || WindowTitle(window).empty()) return TRUE;
         DWORD process = 0;
         GetWindowThreadProcessId(window, &process);
         HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
@@ -1815,9 +1820,9 @@ void OpenLive(Kind kind) {
 namespace {
 
 HWND DiscordWindow() {
-    if (pollWindowsValid) {
-        for (const auto& entry : pollWindows) {
-            if (!entry.unowned || !entry.title[0]) continue;
+    if (pollWindows) {
+        for (const auto& entry : *pollWindows) {
+            if (!entry.unowned || entry.title.empty()) continue;
             if (wcsncmp(entry.className, L"Chrome_WidgetWin", 16) != 0) continue;
             if (_wcsicmp(entry.leafExe.c_str(), L"Discord.exe") != 0) continue;
             return entry.handle;
@@ -1828,7 +1833,7 @@ HWND DiscordWindow() {
         HWND found = nullptr;
     } look;
     EnumWindows([](HWND window, LPARAM data) {
-        if (GetWindow(window, GW_OWNER) || GetWindowTextLengthW(window) == 0) return TRUE;
+        if (GetWindow(window, GW_OWNER) || WindowTitle(window).empty()) return TRUE;
         DWORD process = 0;
         GetWindowThreadProcessId(window, &process);
         HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);

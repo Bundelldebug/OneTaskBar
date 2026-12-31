@@ -17,6 +17,7 @@
 #include "activity/ClockCommand.h"
 #include "core/Json.h"
 #include "core/Log.h"
+#include "shell/AppWindows.h"
 #include "shell/Pins.h"
 #include "ui/BudsSymbol.h"
 #include "ui/Loc.h"
@@ -541,7 +542,7 @@ static void FindRecordingWindow(std::wstring& file) {
             auto* search = reinterpret_cast<Search*>(l);
             DWORD process = 0;
             GetWindowThreadProcessId(window, &process);
-            if (!IsWindowVisible(window) || GetWindowTextLengthW(window) == 0 ||
+            if (!IsWindowVisible(window) || WindowTitle(window).empty() ||
                 std::find(search->processes->begin(), search->processes->end(), process) == search->processes->end())
                 return TRUE;
             search->window = window;

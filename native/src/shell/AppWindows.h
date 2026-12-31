@@ -22,6 +22,10 @@ struct ProcessFacts {
 };
 ProcessFacts ReadProcessFacts(DWORD process);
 
+// The title Windows keeps for a window, read without a message. GetWindowText and GetWindowTextLength send one to a window
+// of this process: a worker that asked while the window's thread waited for that worker to end stopped both for good.
+std::wstring WindowTitle(HWND window);
+
 // Metadata for one top-level HWND (including a packaged app inside its frame), without enumerating peers.
 AppWindow WindowIdentity(HWND window);
 bool SameWindowInstance(HWND window, const std::wstring& executable, unsigned long long started);

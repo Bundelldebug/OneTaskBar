@@ -120,6 +120,20 @@ bool SameWindowInstance(HWND window, const std::wstring& executable, unsigned lo
     return window == actual.handle && started == actual.started && _wcsicmp(actual.executable.c_str(), executable.c_str()) == 0;
 }
 
+std::wstring WindowTitle(HWND window) {
+    std::wstring title(MAX_PATH, L'\0');
+    for (;;) {
+        const int copied = InternalGetWindowText(window, title.data(), int(title.size()));
+        if (copied <= 0) return {};
+        // A full buffer may have cut the title short.
+        if (size_t(copied) + 1 < title.size()) {
+            title.resize(copied);
+            return title;
+        }
+        title.resize(title.size() * 2);
+    }
+}
+
 std::vector<AppWindow> ListAppWindows(bool allDesktops) {
     struct State {
         std::vector<AppWindow> windows;
@@ -131,12 +145,8 @@ std::vector<AppWindow> ListAppWindows(bool allDesktops) {
             if (!Eligible(window, found->all)) return TRUE;
             AppWindow item;
             item.handle = window;
-            const int length = GetWindowTextLengthW(window);
-            if (length <= 0 || length == INT_MAX) return TRUE;
-            item.title.resize(length + 1);
-            const int copied = GetWindowTextW(window, item.title.data(), length + 1);
-            if (copied <= 0) return TRUE;
-            item.title.resize(copied);
+            item.title = WindowTitle(window);
+            if (item.title.empty()) return TRUE;
             ProcessFacts facts = window_table::Facts(window, AppProcessOf(window));
             item.appId = AppIdOf(window);
             if (item.appId.empty()) item.appId = std::move(facts.appId);

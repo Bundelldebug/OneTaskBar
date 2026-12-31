@@ -3,13 +3,17 @@
 #include "ui/DockLook.h"
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <string>
 #include <thread>
 #include <vector>
 #include "core/Json.h"
 #include "core/Log.h"
+#include "custom/LiveSources.h"
+#include "shell/AppWindows.h"
 
 namespace otb {
 namespace {
@@ -71,6 +75,33 @@ static void CheckUnusedStorage(auto& check, auto& failures) {
     storage.Get();
 }
 
+// The way the app ends: its window thread waits for the live worker, and answers no message meanwhile.
+static void CheckLiveWorkerEnd(auto& check) {
+    // Titled, visible and with a taskbar button, so that every list of windows reads its title; outside every screen.
+    const RECT screens{GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0};
+    HWND window = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOACTIVATE, L"Static", L"One TaskBar exit check", WS_POPUP,
+                                  screens.left - 1, screens.top - 1, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    check(L"The exit check has a titled window", IsWindowVisible(window) && WindowTitle(window) == L"One TaskBar exit check");
+    auto ends = [](auto&& work, std::chrono::seconds limit) {
+        auto done = std::async(std::launch::async, work);
+        const bool ended = done.wait_for(limit) == std::future_status::ready;
+        // Only a failed run gets its messages answered, so that it can report.
+        while (done.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) {
+            MSG message;
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        }
+        return ended;
+    };
+    check(L"Listing the windows waits for no window of this process", ends([] { ListAppWindows(true); }, std::chrono::seconds(5)));
+    for (int round = 0; round < 3; ++round) {
+        custom::LiveItems();
+        Sleep(2500);  // past the worker's longest pause, so that it has read the windows at least once
+        check(L"The live worker ends while the window thread waits", ends([] { custom::StopLive(); }, std::chrono::seconds(8)));
+    }
+    DestroyWindow(window);
+}
+
 static void WriteLifetimeReport(bool passed, Json& checks, DWORD before, DWORD after) {
     Json report = Json::Object();
     report.Set("gdiBefore", Json::Of(double(before)));
@@ -114,6 +145,7 @@ bool CheckThreadLifetime() {
     const auto after = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
     check(L"All ink workers read the desktop", sampled == 65);
     check(L"Retired ink workers release their bitmap and DC", after <= before + 2);
+    CheckLiveWorkerEnd(check);
     WriteLifetimeReport(passed, checks, before, after);
     return passed;
 }
