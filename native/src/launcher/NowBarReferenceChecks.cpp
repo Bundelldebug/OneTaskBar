@@ -6,6 +6,7 @@
 #include <dwmapi.h>
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameTimer.h"
 #include "PanelProbe.h"
 #include "settings/SettingsModel.h"
 #include "shell/DataStore.h"
@@ -415,7 +416,77 @@ void NowBar::CheckHeadline(auto& check, auto& bar, const auto& cover, auto& capt
     bar.Replace();
     PumpReference(900);
     capture(L"headline-long");
+    CheckHeadlineTitle(check, bar, capture);
     bar.statusWide = nullptr;
+}
+
+// Letters in the folded capsule's title place, as the screen shows them.
+int NowBar::TitlePixels(auto& bar, float top, float bottom) {
+    PumpReference(120);  // what was drawn is handed over from the message loop
+    DwmFlush();
+    const float scale = bar.surface->Scale(), left = bar.current.x - bar.host.x, y = bar.current.y - bar.host.y;
+    const int width = int(bar.current.w * .45f * scale), height = int((bottom - top) * scale);
+    POINT at{LONG((left + bar.current.w * .45f) * scale), LONG((y + top) * scale)};
+    ClientToScreen(bar.Handle(), &at);
+    HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
+    HGDIOBJ before = SelectObject(copy, bitmap);
+    BitBlt(copy, 0, 0, width, height, screen, at.x, at.y, SRCCOPY);
+    int letters = 0;
+    for (int row = 0; row < height; ++row)
+        for (int column = 0; column < width; ++column) {
+            const COLORREF pixel = GetPixel(copy, column, row);
+            letters += GetRValue(pixel) > 200 && GetGValue(pixel) > 200 && GetBValue(pixel) > 200;
+        }
+    SelectObject(copy, before);
+    DeleteObject(bitmap);
+    DeleteDC(copy);
+    ReleaseDC(nullptr, screen);
+    return letters;
+}
+
+// A long title: one title on the screen while it moves, and room for it where the status capsule is short.
+void NowBar::CheckHeadlineTitle(auto& check, auto& bar, auto& capture) {
+    const std::wstring brief = bar.media.title;
+    const std::wstring lengthy = L"긴 제목은 고정된 나우바 안에서 자동으로 흐릅니다 · A long media title remains inside a fixed width capsule";
+    bar.statusWide = [] { return 165.f; };
+    const float little = bar.Fit(false).w;
+    bar.media.title = lengthy;
+    const float roomy = bar.Fit(false).w;
+    Log("nowbar", "headline beside a status capsule of 165: short title " + std::to_string(little) + ", long title " + std::to_string(roomy));
+    check(L"A short headline title keeps the status capsule's length", std::abs(little - 165) < 1);
+    check(L"A long headline title is not held to a short status capsule", roomy > 300);
+    bar.widthChosen = true;
+    check(L"A width chosen in the settings holds for a long title too", std::abs(bar.Fit(false).w - bar.mediaWidth) < 1);
+    bar.widthChosen = false;
+    for (const int style : {2, 0}) {
+        data::SetPreferenceNumber("NowBarStyle", style);
+        style::Reload();
+        bar.Refresh();
+        PumpReference(2600);  // past its first rest, so a second title would stand elsewhere
+        const float top = style == 2 ? 8.f : 3.f, bottom = style == 2 ? 36.f : 19.f;
+        const bool lifted = bar.capsuleTitle.Lifted() && bar.titleTimer;
+        const int moving = TitlePixels(bar, top, bottom);
+        capture(style == 2 ? L"headline-title-moving" : L"classic-title-moving");
+        // Without the picture the window itself must hold no title.
+        frame_timer::Stop(bar.Handle(), kTitleTimer);
+        bar.titleTimer = false;
+        bar.capsuleTitle.Lower();
+        const int left = TitlePixels(bar, top, bottom);
+        capture(style == 2 ? L"headline-title-under" : L"classic-title-under");
+        Log("nowbar", "style " + std::to_string(style) + ": letters " + std::to_string(moving) + ", under the picture " + std::to_string(left));
+        check(style == 2 ? L"A long headline title moves as a picture" : L"A long classic title moves as a picture", lifted && moving > 40);
+        check(style == 2 ? L"No second headline title stands under it" : L"No second classic title stands under it", left == 0);
+        bar.Paint();
+        PumpReference(200);
+        check(L"The moving title comes back after a new drawing", bar.capsuleTitle.Lifted() && bar.titleTimer);
+    }
+    bar.media.title = brief;
+    data::SetPreferenceNumber("NowBarStyle", 2);
+    style::Reload();
+    bar.Refresh();
+    PumpReference(700);
+    check(L"A short title after a long one is drawn by the window", !bar.capsuleTitle.Lifted() && !bar.titleTimer && TitlePixels(bar, 8, 36) > 0);
 }
 
 bool NowBar::CheckReference() {

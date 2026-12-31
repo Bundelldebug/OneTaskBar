@@ -42,7 +42,7 @@ using draw::TextWidth;
 
 namespace {
 
-constexpr float kCompact = 44, kMargin = 12, kRadius = 22, kStatusWidth = 306;
+constexpr float kCompact = 44, kMargin = 12, kRadius = 22, kLeastWidth = 164, kStatusWidth = 306;
 constexpr double kOmega = 36;
 NowBar* hooked = nullptr;
 
@@ -125,10 +125,19 @@ void NowBar::Replace() {
     if (shown && !expanded && !reorderDrag && !leavingMedia) Retarget(Fit(false), true);
 }
 
-// As long as the status capsule at the other end, or the width chosen in the settings.
+// As long as the status capsule at the other end, or the width chosen in the settings. Where that capsule is short (no
+// battery, a small screen) a title that does not fit gets more, up to the length of a full status capsule.
 float NowBar::HeadlineWidth() const {
     if (widthChosen) return mediaWidth;
-    return std::max(164.f, statusWide ? statusWide() : kStatusWidth);
+    const float beside = std::max(kLeastWidth, statusWide ? statusWide() : kStatusWidth);
+    if (beside >= kStatusWidth) return beside;
+    if (!headlineMeasured || headlineTitle != media.title) {
+        headlineTitle = media.title;
+        headlineNeeds = headline::TileRight(kCompact, kStatusWidth) + 2 * headline::kTextGap +
+                        std::ceil(TextWidth(headlineTitle, headline::kTextSize, DWRITE_FONT_WEIGHT_SEMI_BOLD));
+        headlineMeasured = true;
+    }
+    return std::clamp(headlineNeeds, beside, kStatusWidth);
 }
 
 NowBar::Box NowBar::FitPopupCover(bool& open, MONITORINFO& info, float& scale, float& screenWidth, float& zoom) const {
@@ -376,6 +385,7 @@ void NowBar::Refresh() {
     hoverOpen = settings["NowBarHoverOpen"].Bool(true);
     mediaWidth = float(std::clamp(settings["NowBarMediaWidth"].Number(164), 160.0, 360.0));
     widthChosen = settings.Has("NowBarMediaWidth");
+    headlineMeasured = false;  // the font or the language may have changed too
     RefreshSampleMedia(settings);
     bool wanted = enabled && media.active && !concealed && !(yielded && yielded());
     ResolveMediaBesideTray(settings, wanted);
@@ -941,7 +951,7 @@ void NowBar::DrawSideShape(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& 
         Com<ID2D1SolidColorBrush> black;
         context->CreateSolidColorBrush(D2D1::ColorF(0u), black.Put());
         if (face && black) context->FillGeometry(face.Get(), black.Get());
-        const float right = shape.left + std::min(h * 1.43f, (shape.right - shape.left) * .44f);
+        const float right = shape.left + headline::TileRight(h, shape.right - shape.left);
         const auto box = D2D1::RectF(shape.left + 4, shape.top + 4, right, shape.top + h - 4);
         if (right > box.left && h > 8) {
             auto mask = headline::Inner(box, 4, h / 2);
@@ -950,8 +960,9 @@ void NowBar::DrawSideShape(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& 
             else glyphs::Draw(context, "music", light, D2D1::Point2F((box.left + right) / 2, shape.top + h / 2), 18);
             context->PopLayer();
         }
-        if (!expanded && shape.right > right + 24)
-            capsuleTitle.Draw(context, media.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(right + 12, shape.top, shape.right - 12, shape.bottom), light, true);
+        if (!expanded && shape.right > right + 2 * headline::kTextGap)
+            capsuleTitle.Draw(context, media.title, headline::kTextSize, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                              D2D1::RectF(right + headline::kTextGap, shape.top, shape.right - headline::kTextGap, shape.bottom), light, true);
         if (!expanded) spots.push_back({shape, kCapsule});
     } else if (referenceStyle && !inside) {
         DrawReference(context, ReferenceShape(shape), light);
@@ -1033,12 +1044,16 @@ void NowBar::ApplyShapeClip(const float& swapEase, const float& compactBlur, con
 
 void NowBar::DrawCurrentSurface() {
     PaintSurface(std::nullopt);
-    bool scrolling = shown && !expanded && capsuleTitle.Moving() && !moving && !FrameClock::Instance().Running(&activity);
-    // Lift long scrolling titles onto their sprite in Headline/Classic modes too once settled.
-    if (scrolling && !referenceStyle && !sideCapsule && !inside && compactFade >= 1 && playerFade <= 0 && swap >= 1 && sweep >= 1 &&
-        media.title == swapped && toneAt < 0 && paletteOf == media.cover.Get() && !player.Rippling() && !(outputOrigin && outputOrigin->Active())) {
+    if (capsuleTitle.Moving() && TitleRests()) {
+        const bool lifted = capsuleTitle.Lifted();
         capsuleTitle.Step(*surface);
+        // The title is in the window or in its picture, never in both: whichever took over, the window is drawn once more.
+        if (capsuleTitle.Lifted() != lifted) {
+            spots.clear();
+            PaintSurface(std::nullopt);
+        }
     }
+    const bool scrolling = shown && !expanded && capsuleTitle.Moving() && !moving && !FrameClock::Instance().Running(&activity);
     if (scrolling != titleTimer) {
         titleTimer = scrolling;
         if (scrolling) frame_timer::Start(surface->Handle(), kTitleTimer);
@@ -1071,11 +1086,15 @@ D2D1_RECT_F NowBar::ReferenceShape(const D2D1_RECT_F& shape) const {
     return D2D1::RectF(x, y, x + referenceWidth, y + 44);
 }
 
-bool NowBar::Settled() const {
-    return referenceStyle && !sideCapsule && !inside && shown && !moving && !expanded && media.playing && waveAmount >= 1 && compactFade >= 1 && playerFade <= 0 &&
+bool NowBar::Rests() const {
+    return !sideCapsule && !inside && shown && !moving && !expanded && !leavingMedia && !receiving && compactFade >= 1 && playerFade <= 0 &&
            swap >= 1 && sweep >= 1 && media.title == swapped && toneAt < 0 && paletteOf == media.cover.Get() && !player.Rippling() &&
            !(outputOrigin && outputOrigin->Active());
 }
+
+bool NowBar::Settled() const { return referenceStyle && media.playing && waveAmount >= 1 && Rests(); }
+
+bool NowBar::TitleRests() const { return (!referenceStyle || (!media.playing && waveAmount <= 0)) && Rests(); }
 
 void NowBar::HideSprites() {
     reelShows = false;
@@ -1098,7 +1117,7 @@ bool NowBar::StepSprites() {
 
 void NowBar::Paint() {
     if (outputOrigin && outputOrigin->Active()) return;
-    if ((reelShows || capsuleTitle.Lifted()) && !Settled()) HideSprites();
+    if (!Settled() && (reelShows || (capsuleTitle.Lifted() && !TitleRests()))) HideSprites();
     spots.clear();
     miniKeys.clear();
     // frames for a new cover's wave while it runs.
@@ -1357,17 +1376,9 @@ std::optional<bool> NowBar::HandleMediaTimer(UINT& message, WPARAM& wParam) {
         }
         if (wParam == kTitleTimer) {
             if (shown && !moving) {
-                if (!referenceStyle && !sideCapsule && !inside && compactFade >= 1 && playerFade <= 0 && swap >= 1 && sweep >= 1 &&
-                    media.title == swapped && toneAt < 0 && paletteOf == media.cover.Get() && !player.Rippling() &&
-                    !(outputOrigin && outputOrigin->Active()) && capsuleTitle.Lifted()) {
-                    capsuleTitle.Step(*surface);
-                    if (!capsuleTitle.Moving()) {
-                        frame_timer::Stop(surface->Handle(), kTitleTimer);
-                        titleTimer = false;
-                    }
-                } else {
-                    Paint();
-                }
+                // Only the picture moves; the window is drawn when the title is, or comes back, in it.
+                if (capsuleTitle.Lifted() && TitleRests()) capsuleTitle.Step(*surface);
+                if (!capsuleTitle.Lifted() || !TitleRests()) Paint();
             }
             return true;
         }

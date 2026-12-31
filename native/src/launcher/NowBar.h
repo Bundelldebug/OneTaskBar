@@ -162,6 +162,10 @@ private:
     // At rest while something plays: the wave and a long title are pictures that only move (StepSprites). False when the
     // capsule has to be drawn.
     bool Settled() const;
+    // Folded in its place with nothing coming, going or changing colour.
+    bool Rests() const;
+    // At rest without a wave: only a long title moves, as a picture (kTitleTimer).
+    bool TitleRests() const;
     D2D1_RECT_F ReferenceShape(const D2D1_RECT_F& shape) const;
     bool StepSprites();
     void HideSprites();
@@ -247,6 +251,10 @@ private:
     float mediaWidth = 164;      // NowBarMediaWidth
     bool widthChosen = false;    // it is in the settings
     float HeadlineWidth() const;
+    // The length the headline capsule needs to show this title whole.
+    mutable std::wstring headlineTitle;
+    mutable float headlineNeeds = 0;
+    mutable bool headlineMeasured = false;
     // the capsule leaving (it draws in and closes before the window goes).
     bool leavingMedia = false, leaveDone = false;
     double leaveTime = 0;
@@ -322,6 +330,8 @@ private:
     std::optional<bool> HandleMediaRelease(UINT& message, float& x, auto& hit);
     std::optional<bool> HandleMediaTimer(UINT& message, WPARAM& wParam);
     static void CheckHeadline(auto& check, auto& bar, const auto& cover, auto& capture);
+    static void CheckHeadlineTitle(auto& check, auto& bar, auto& capture);
+    static int TitlePixels(auto& bar, float top, float bottom);
     static void ExerciseRibbonFrames(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar,
         const float& width, auto& wavePixels, auto& capture);
 };

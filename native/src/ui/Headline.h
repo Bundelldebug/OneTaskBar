@@ -11,6 +11,10 @@
 // The Samsung Headline look: a black capsule with a lit rim, and a tile inside whose edge runs parallel to that rim.
 namespace otb::headline {
 inline constexpr double kCurve = 2.65;
+// The capsule's title: its size, and the room on either side of it.
+inline constexpr float kTextSize = 14, kTextGap = 12;
+// Where the cover's tile ends in a capsule this high and wide.
+inline float TileRight(float high, float wide) { return std::min(high * 1.43f, wide * .44f); }
 
 inline void Rim(ID2D1DeviceContext* c, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour, float alpha) {
     if (alpha <= 0 || box.right <= box.left || box.bottom <= box.top) return;
