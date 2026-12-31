@@ -194,7 +194,9 @@ bool ClassicPress(HWND toolbar, IUIAutomationElement* element, bool context, int
     POINT at{(box.left + box.right) / 2, (box.top + box.bottom) / 2};
     if (!ScreenToClient(toolbar, &at)) return false;
     const LPARAM place = MAKELPARAM(at.x, at.y);
-    if (context) return PostMessageW(toolbar, WM_RBUTTONDOWN, MK_RBUTTON, place) && PostMessageW(toolbar, WM_RBUTTONUP, 0, place);
+    // The release of the right button only counts on the button the toolbar last saw the pointer come to.
+    if (context)
+        return PostMessageW(toolbar, WM_MOUSEMOVE, 0, place) && PostMessageW(toolbar, WM_RBUTTONDOWN, MK_RBUTTON, place) && PostMessageW(toolbar, WM_RBUTTONUP, 0, place);
     bool sent = true;
     for (int i = 0; i < times; ++i)
         sent = PostMessageW(toolbar, i % 2 ? WM_LBUTTONDBLCLK : WM_LBUTTONDOWN, MK_LBUTTON, place) && PostMessageW(toolbar, WM_LBUTTONUP, 0, place) && sent;
