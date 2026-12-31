@@ -93,13 +93,13 @@ fn alpha(hundredths: i32) -> u8 {
     (hundredths.clamp(0, 90) * 255 / 100) as u8
 }
 
-fn live() {
+fn live() -> bool {
     unsafe {
-        let Ok(instance) = GetModuleHandleW(None) else { return };
+        let Ok(instance) = GetModuleHandleW(None) else { return false };
         let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance.into(), hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), lpszClassName: w!("OneTaskBar.Native.Shade"), ..Default::default() };
         RegisterClassW(&class);
         let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let Ok(window) = CreateWindowExW(style, class.lpszClassName, w!("One TaskBar"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance.into()), None) else { return };
+        let Ok(window) = CreateWindowExW(style, class.lpszClassName, w!("One TaskBar"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance.into()), None) else { return false };
         SHOWN.store(window.0 as isize, Ordering::Release);
         let _ = SetLayeredWindowAttributes(window, COLORREF(0), alpha(WANTED.load(Ordering::Acquire)), LWA_ALPHA);
         let hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(came), 0, 0, WINEVENT_OUTOFCONTEXT);
@@ -116,6 +116,7 @@ fn live() {
         }
         SHOWN.store(0, Ordering::Release);
         let _ = DestroyWindow(window);
+        true
     }
 }
 
@@ -133,21 +134,23 @@ pub extern "C" fn otb_dim_set(hundredths: i32) {
     if before == hundredths && window != 0 {
         return;
     }
-    if before > 0 && window != 0 {
-        let _ = unsafe { PostMessageW(Some(HWND(window as *mut c_void)), AGAIN, WPARAM(0), LPARAM(0)) };
+    if before > 0 {
+        if window != 0 {
+            let _ = unsafe { PostMessageW(Some(HWND(window as *mut c_void)), AGAIN, WPARAM(0), LPARAM(0)) };
+        }
         return;
     }
     if !aside("shade", || {
         // An earlier one may still be ending; one that found itself wanted again goes on instead.
         static GOING: AtomicBool = AtomicBool::new(false);
         alone(&GOING, || {
-            if WANTED.load(Ordering::Acquire) != 0 {
-                live();
+            while WANTED.load(Ordering::Acquire) != 0 {
+                if !live() {
+                    WANTED.store(0, Ordering::Release);
+                    break;
+                }
             }
         });
-        if SHOWN.load(Ordering::Acquire) == 0 {
-            WANTED.store(0, Ordering::Release);
-        }
     }) {
         WANTED.store(0, Ordering::Release);
     }

@@ -40,13 +40,13 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
     LRESULT(0)
 }
 
-fn live() {
+fn live() -> bool {
     unsafe {
-        let Ok(instance) = GetModuleHandleW(None) else { return };
+        let Ok(instance) = GetModuleHandleW(None) else { return false };
         let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance.into(), hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), lpszClassName: w!("OneTaskBar.Native.Darker"), ..Default::default() };
         RegisterClassW(&class);
         let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let Ok(window) = CreateWindowExW(style, class.lpszClassName, w!("One TaskBar"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance.into()), None) else { return };
+        let Ok(window) = CreateWindowExW(style, class.lpszClassName, w!("One TaskBar"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance.into()), None) else { return false };
         let _ = SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE);
         lay(window);
         SetTimer(Some(window), ABOVE, 1000, None);
@@ -60,6 +60,7 @@ fn live() {
         }
         SHOWN.store(0, Ordering::Release);
         let _ = DestroyWindow(window);
+        true
     }
 }
 
@@ -75,20 +76,20 @@ pub extern "C" fn otb_darker_set(hundredths: i32) {
     if window != 0 {
         let _ = unsafe { PostMessageW(Some(HWND(window as *mut c_void)), if wanted == 0 { WM_CLOSE } else { AGAIN }, WPARAM(0), LPARAM(0)) };
     }
-    if before != 0 && window != 0 || wanted == 0 {
+    if before != 0 || wanted == 0 {
         return;
     }
     if !aside("darker", || {
         // An earlier one may still be ending; one that found itself wanted again goes on instead.
         static GOING: AtomicBool = AtomicBool::new(false);
         alone(&GOING, || {
-            if WANTED.load(Ordering::Acquire) != 0 {
-                live();
+            while WANTED.load(Ordering::Acquire) != 0 {
+                if !live() {
+                    WANTED.store(0, Ordering::Release);
+                    break;
+                }
             }
         });
-        if SHOWN.load(Ordering::Acquire) == 0 {
-            WANTED.store(0, Ordering::Release);
-        }
     }) {
         WANTED.store(0, Ordering::Release);
     }
