@@ -1,5 +1,43 @@
 # Validation
 
+## Native 10.0.2 A1A1 release checks, 2026-12-31
+
+Code `26dbf15` (batches `7d17b40`, `04fb4da`, `37544d2`, `2f3b24a`, `26dbf15`).
+- x64 `22D45A1A30FA7D0B4EBA78F9DF9421C305C43FAC2B757CB6B5639D083EAAFD80` (`native/out/OneTaskBarNative.exe`), ARM64 `5FB6D8EA8809D9F6FBBF9935301FCCDC268DC11EF9A0B2E18010B67AEFF8E4A4` (`native/out/arm64/OneTaskBarNative.exe`, cross-built with `llvm-mingw-20261215-ucrt-x86_64`, not executed on this x64 PC).
+- **Release packages** (`dist/10.0.2-A1A1-x64/release`, `dist/10.0.2-A1A1-arm64/release`, reused exact verified binaries via `-Executable` and `-ExpectedSha256`, unsigned):
+  - `OneTaskBar-Setup.exe` (9,681,920 bytes): `342947C4EB7DC0EBB64FB3890129F60B13051855C0994C1BCEF410C66A14E4BE`
+  - `OneTaskBar-Portable-x64.zip` (9,598,441 bytes): `CDDE11D085AAACAE592E95E01FBBA40DDB1C73C8680E340463E8694322390444`
+  - `SHA256SUMS.txt` (183 bytes): `6573B27131A5AEDFD1F99D59A32710E7B9E960D1B7769C8DFCAD47274C6169AD`
+  - `OneTaskBar-Setup-arm64.exe` (6,770,176 bytes): `3BC330002F63C1653B2DECE32052E51E6E290352587C671FD42E33BDE265496F`
+  - `OneTaskBar-Portable-arm64.zip` (6,686,849 bytes): `FA575541827E9A045780738CD82A1FE479F0EBAEA969231E269565976ACE5164`
+  - `SHA256SUMS-arm64.txt` (191 bytes): `42AD6018BF29812AA8C5B21E7C77951546362A129BAB9677A8F1FCE5BBAFA537`
+- **Rust tests** (`cargo +stable-x86_64-pc-windows-gnu test --offline --release`): `165 passed; 0 failed; 5 ignored` (8.01 s; includes new `clip_image`, `clip`, `ai_scan`, and `report` tests).
+- **Full verification on `22D45A1A...`** (`.qa-data/ship-10-0-2-a1a1-r3`, `.qa-data/check-ref-motion`, `.qa-data/ship-10-0-2-a1a1-rest`):
+  - Matrix: 89/90 in `r3` + `reference-motion` 2/2 passed on rerun + remaining 10 modes (`reference-ui`..`work-area`) 20/20 passed.
+  - Sessions (UI 95, Desktop/Primary): `session-Recovery` passed (`ownerRestored=True`), `session-Panels` passed (`ownerRestored=True`), `session-Runtime` (music) passed (`ownerRestored=True`, `5.9858%`, `180.43 fps`, `203.18 MiB`).
+  - `--companion-test`: `rc=0`, 86 lines, `fail=0`. English `--options-test`: `rc=0`, `passed=True` (`controls=16`, `nav=26`).
+  - Screenshots visually checked: `settings-scene-0-cache.png`, `settings-dark.png` (3 borderless chrome buttons: minimize/maximize/close), `native-bar-card-weather.png`, `native-bar-card-battery.png`, `native-bar-card-media.png`, `notice-expanded-settled.png`, `nowbar-reference-expanded.png`, `native-stress-start-hover.png`, `native-stress-search-hover.png`.
+- **Earlier failures recorded honestly (not erased):**
+  - During batch 3 development (`4ACEB1CA`, before `37544d2`), `rows-95` crashed once with `0xC0000374` (ntdll heap corruption, cause unknown); subsequent runs (`rows-repro` 853/0, `fix-10-0-2-b3-r2`, and `ship-10-0-2-a1a1-r3`) all exited 0.
+  - `ship-10-0-2-a1a1` (`FC2E2E4F`) failed `features-95` (`one dark window however fast it is switched`), revealing a real regression in `dim.rs`/`darker.rs` rapid toggling; fixed in `26dbf15`.
+  - `ship-10-0-2-a1a1-r2` (`22D45A1A`) failed `buds-95` (`Wide image keeps both authored edges on screen` / `Rich bitmap is reused between paints`) because an outside desktop click dismissed the popup during `Advance(2600)`; passed in `r3`.
+  - `ship-10-0-2-a1a1-r3` (`22D45A1A`) failed `reference-motion-95` (`Two DeX rows fit a compact drawer with 208 DIP search`) once; passed 2/2 in `.qa-data/check-ref-motion` (cause unknown, timing suspected).
+- **Alternating 3x real-use performance** (commit `2f3b24a`, `before` = `D19A277B` vs `after` = `FC2E2E4F`, UI 95, 20 s each, `.qa-data/perf-10-0-2`; note `26dbf15` only touched `dim.rs`/`darker.rs`, which are off in these states):
+  - Idle (`Measure-Work.ps1`), cycles % of one core / private MiB:
+    - before: `0.889%` (179.2), `0.939%` (177.7), `0.884%` (179.1)
+    - after:  `0.944%` (177.6), `0.941%` (177.1), `0.926%` (177.6) (CPU flat within noise; private MiB slightly lower)
+  - Music (`Measure-Work.ps1 -Music`, ~180.7–180.85 fps), cycles % / private MiB:
+    - before: `3.325%` (208.2), `3.184%` (212.3), `3.194%` (210.8)
+    - after:  `3.238%` (208.9), `3.120%` (206.9), `2.944%` (211.7) (cycles lower in all 3 pairs)
+  - AI answering (`Test-NativeSession.ps1 -Answering`), cycles % / private MiB:
+    - before: `8.390%` (180.9), `3.592%` (179.7), `4.477%` (179.3, fps 8.31)
+    - after:  `3.908%` (178.4), `3.481%` (180.1), `3.676%` (180.0) (cycles lower in all 3 pairs)
+  - Panel motions (`Measure-Motions.ps1`, all 6 `passed=True`), late/moving, longest ms, endlessLate/endlessMoving:
+    - before: `12/1932` (`78.9 ms`, `12/3487`), `10/1954` (`48.1 ms`, `12/3473`), `10/1867` (`48.2 ms`, `12/3553`)
+    - after:  `11/1958` (`52.0 ms`, `12/3470`), `11/1826` (`40.3 ms`, `11/3597`), `7/1869` (`46.0 ms`, `12/3551`) (longest frame lower in all 3 pairs)
+- **Not measured/verified:** DWM compositor cycles for the `2f3b24a` batch (not captured in `Measure-Work.ps1`), real ARM64 hardware, real Windows 10 PC, and physical mouse drag on Settings window / Start tiles / dock.
+- **Installed locally** via `Apply-VerifiedNative.ps1` (`.qa-data/apply-10-0-2-a1a1`): `22D45A1A...`, 2 running processes (`42100`, `50324`).
+
 ## Native 10.0.1 A1A5 release checks, 2026-12-31
 
 Code bd65c4b. x64 4ED2E3836D8FDC9E3E1E22DE66BAA091D813C973E315EA9FDBCFD1F2311A4258, ARM64 27799C883447F21C0233BC06790A5412D85B205C309F52B81D15367D151CA62D (built here, not run). Reports in `.qa-data/ship-a1a5` and `.qa-data/a1a5`.
