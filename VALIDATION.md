@@ -1,5 +1,17 @@
 # Validation
 
+## Native 10.0.1 A1A5 release checks, 2026-12-31
+
+Code bd65c4b. x64 4ED2E3836D8FDC9E3E1E22DE66BAA091D813C973E315EA9FDBCFD1F2311A4258, ARM64 27799C883447F21C0233BC06790A5412D85B205C309F52B81D15367D151CA62D (built here, not run). Reports in `.qa-data/ship-a1a5` and `.qa-data/a1a5`.
+- The x64 file shipped: 111 of 111 checks and the three sessions; with music 2.33 % of one core, 181 pictures a second, 194 MiB private. Rust: the four tests of `watch.rs` passed, one of them new; the whole Rust suite was run by GitHub on ARM64.
+- **Hidden icons on the Windows 10 taskbar (issue 11)**, `--tray-overflow-test` on Windows Server 2022 with icons of its own. Before (437b617, run 52886896817): the icons were added and nothing else passed, "overflow did not open". First fix (run 52889283843): opened, read, pressed and pressed twice; the context menu not. Now (52891785720 and 52893538217): all pass, alone and with the app running. Not seen on a real Windows 10 PC.
+- **Setup**: installs by itself instead of unpacking scripts to a temporary folder and running them in a hidden PowerShell. GitHub runs 52889283661 and 52893538217, Windows Server 2025 and 2022: update over the published A1A4 (hashes, nothing left over, data and the sign-in choice kept), a new installation, removal. Not run on this PC.
+- **The detection the owner met (`Wacatac.B!ml` on the setup) was not reproduced**, with the A1A4 files either: Defender 1.469.46.0 finds nothing in the old or the new files, on a scan or as a download. So the cause is a guess and the cure not proven. The files stay unsigned.
+- **Less work**: recording devices and the names in Downloads are read when Windows says they changed. The two together per 30 s at rest, before 101, 103, 97, after 30, 33, 30 million cycles. The whole app, UI 95, 35 s, in turn, before / after, % of one core by cycles: rest 0.90, 0.77, 0.60 / 0.77, 0.77, 0.54; music 3.00, 2.53, 2.47 / 2.70, 2.46, 2.73. **Over the whole app the difference is within the spread**, with music not to be seen. Private memory the same (166 to 169 and 195 to 205 MiB).
+- The new checks fail on code broken on purpose: a folder watch not armed again, a device notice not heeded. A real recording and a real browser download were not tried.
+- Tried or looked at and left: remembering which taskbar element was renamed (Windows gives it a new number each time), looking for messages less often while something moves (would delay input), the question to an AI app's window (nearly all of its cost is the other program's answer).
+- GitHub's checks with windows, not fatal there: `options`, `features`, `dock-row-motion`, `widgets` (timed out) fail on all three, `bar-widgets`, `live-cards`, `island-reference` on both x64, `render-quality` on Server 2022. The same names as with A1A4; the lines within were not compared. All pass on this PC.
+
 ## Native 10.0.1 A1A4 development, End task above closing (issue 46), 2026-12-31
 
 Code bedb978, installed 19B1A88A, before 9C1AEB73. Not released. Reports in `.qa-data/issue46-1231`.
