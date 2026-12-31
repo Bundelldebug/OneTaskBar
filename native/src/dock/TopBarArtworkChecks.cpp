@@ -7,6 +7,7 @@
 #include "shell/Pins.h"
 #include "ui/Style.h"
 #include "PanelProbe.h"
+#include "gfx/ProbeScreen.h"
 #include <filesystem>
 #include <fstream>
 
@@ -32,7 +33,7 @@ Com<IWICBitmapSource> Picture(UINT width, UINT height, uint32_t color) {
 COLORREF Pixel(HWND window, float x, float y, float scale) {
     POINT point{LONG(x * scale), LONG(y * scale)};
     ClientToScreen(window, &point);
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Read();
     COLORREF color = GetPixel(screen, point.x, point.y);
     ReleaseDC(nullptr, screen);
     return color;

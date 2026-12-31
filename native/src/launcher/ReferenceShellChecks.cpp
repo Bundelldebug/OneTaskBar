@@ -8,6 +8,7 @@
 #include "launcher/Overview.h"
 #include "shell/DataStore.h"
 #include "ui/Style.h"
+#include "gfx/ProbeScreen.h"
 
 namespace otb {
 namespace {
@@ -157,7 +158,7 @@ private:
         Check(L"Settled live overview thumbnail captured", SaveProbeWindow(view.Handle(), DataFolder() + L"\\reference95-overview-settled.png"));
         RECT bounds{};
         GetWindowRect(view.Handle(), &bounds);
-        HDC screen = GetDC(nullptr);
+        HDC screen = probe_screen::Read();
         const auto pixel = GetPixel(screen, bounds.left + LONG(450 * view.surface.Scale()), bounds.top + LONG(295 * view.surface.Scale()));
         ReleaseDC(nullptr, screen);
         Check(L"The live thumbnail actually presents the owned green source", pixel != CLR_INVALID && GetGValue(pixel) > 150 &&

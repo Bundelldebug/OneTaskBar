@@ -10,6 +10,7 @@
 #include "gfx/RunningLight.h"
 #include "gfx/Sprite.h"
 #include "gfx/Surface.h"
+#include "gfx/ProbeScreen.h"
 
 namespace otb {
 constexpr int kLeast = 200;  // pixels that have to show the picture at all
@@ -22,7 +23,7 @@ static D2D1_MATRIX_3X2_F Transform(ID2D1DeviceContext* context) {
 std::vector<UINT32> ReadScreen(const RECT& area) {
     const int width = area.right - area.left, height = area.bottom - area.top;
     std::vector<UINT32> pixels(size_t(width) * height);
-    HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+    HDC screen = probe_screen::Read(), copy = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
     HGDIOBJ old = SelectObject(copy, bitmap);
     BitBlt(copy, 0, 0, width, height, screen, area.left, area.top, SRCCOPY);

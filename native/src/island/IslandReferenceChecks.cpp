@@ -13,6 +13,7 @@
 #include "ui/MediaCard.h"
 #include "ui/Style.h"
 #include "ui/Loc.h"
+#include "gfx/ProbeScreen.h"
 
 namespace otb {
 namespace {
@@ -60,7 +61,7 @@ void Island::CheckBookSymbol(auto& check, auto& view) {
         POINT origin{};
         ClientToScreen(view.Handle(), &origin);
         const float x = view.current.left + 23, y = (view.current.top + view.current.bottom) / 2;
-        HDC screen = GetDC(nullptr);
+        HDC screen = probe_screen::Read();
         HDC memory = CreateCompatibleDC(screen);
         const int size = int(24 * view.Scale());
         HBITMAP bitmap = CreateCompatibleBitmap(screen, size, size);
@@ -142,7 +143,7 @@ bool Island::CheckCardOrigin(auto& view) {
     POINT origin{};
     ClientToScreen(view.Handle(), &origin);
     const auto box = view.current;
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Read();
     bool black = true;
     for (int x : {-15, 0, 15}) for (int y : {-6, 0, 6}) {
         const auto pixel = GetPixel(screen, origin.x + LONG(((box.left + box.right) / 2 + x) * view.Scale()),

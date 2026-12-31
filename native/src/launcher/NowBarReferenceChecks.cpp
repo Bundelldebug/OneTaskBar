@@ -12,6 +12,7 @@
 #include "shell/DataStore.h"
 #include "ui/Style.h"
 #include "core/RustFeatures.h"
+#include "gfx/ProbeScreen.h"
 
 namespace otb {
 namespace {
@@ -138,7 +139,7 @@ std::vector<COLORREF> NowBar::CaptureReferenceOrigin(auto& bar) {
     const auto scale = bar.surface->Scale();
     POINT origin{0, 0};
     ClientToScreen(bar.Handle(), &origin);
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Read();
     for (int i = 1; i <= 20; ++i) {
         const int x = origin.x + int((bar.current.x - bar.host.x + bar.current.w * (.15f + i * .035f)) * scale);
         const int y = origin.y + int((bar.current.y - bar.host.y + bar.current.h - 2.5f) * scale);
@@ -291,7 +292,7 @@ void NowBar::CheckReel(auto& check, auto& bar, auto& capture) {
         GetWindowRect(bar.Handle(), &at);
         const int width = at.right - at.left, height = at.bottom - at.top;
         std::vector<UINT32> values(size_t(width) * size_t(height));
-        HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+        HDC screen = probe_screen::Read(), copy = CreateCompatibleDC(screen);
         HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
         HGDIOBJ before = SelectObject(copy, bitmap);
         BitBlt(copy, 0, 0, width, height, screen, at.left, at.top, SRCCOPY);
@@ -393,7 +394,7 @@ void NowBar::CheckHeadline(auto& check, auto& bar, const auto& cover, auto& capt
     const float scale = bar.surface->Scale();
     POINT at{LONG((bar.current.x - bar.host.x + bar.current.w * .5f) * scale), LONG((bar.current.y - bar.host.y + 7) * scale)};
     ClientToScreen(bar.Handle(), &at);
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Read();
     const COLORREF face = GetPixel(screen, at.x, at.y);
     ReleaseDC(nullptr, screen);
     check(L"Headline face is black", face != CLR_INVALID && GetRValue(face) < 24 && GetGValue(face) < 24 && GetBValue(face) < 24);
@@ -428,7 +429,7 @@ int NowBar::TitlePixels(auto& bar, float top, float bottom) {
     const int width = int(bar.current.w * .45f * scale), height = int((bottom - top) * scale);
     POINT at{LONG((left + bar.current.w * .45f) * scale), LONG((y + top) * scale)};
     ClientToScreen(bar.Handle(), &at);
-    HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+    HDC screen = probe_screen::Read(), copy = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
     HGDIOBJ before = SelectObject(copy, bitmap);
     BitBlt(copy, 0, 0, width, height, screen, at.x, at.y, SRCCOPY);

@@ -8,6 +8,7 @@
 #include "gfx/FrameClock.h"
 #include "ui/Style.h"
 #include "PanelProbe.h"
+#include "gfx/ProbeScreen.h"
 #include <cmath>
 #include <dwmapi.h>
 #include <filesystem>
@@ -34,7 +35,7 @@ bool CaptureOwned(HWND window,const std::wstring& file) {
         }
         DwmFlush();Sleep(7);
     }while(GetTickCount64()<deadline);
-    HDC dc=GetDC(nullptr);
+    HDC dc=probe_screen::Read();
     bool own=dc!=nullptr;
     if(dc){
         for(int i:{1,2,3}) for(int j:{-5,int(h)+5})

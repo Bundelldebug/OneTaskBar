@@ -2,6 +2,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "PanelProbe.h"
+#include "gfx/ProbeScreen.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -71,7 +72,7 @@ void Surface::CheckCardColor(auto& record, bool& stoleFocus, auto& card) {
     auto colour = [&](float x, float y) {
         RECT box{};
         GetWindowRect(card.window, &box);
-        HDC screen = GetDC(nullptr);
+        HDC screen = probe_screen::Read();
         const auto pixel = GetPixel(screen, box.left + int(x * scale), box.top + int(y * scale));
         ReleaseDC(nullptr, screen);
         return pixel;

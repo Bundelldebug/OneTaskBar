@@ -38,6 +38,7 @@
 #include <dwmapi.h>
 #include "dock/FullscreenBand.h"
 #include "dock/DockDisplays.h"
+#include "gfx/ProbeScreen.h"
 
 namespace otb {
 
@@ -157,7 +158,7 @@ bool SaveScreen(const std::wstring& path, const RECT* area = nullptr, bool fixtu
         return false;
     // Present the last committed composition before copying it; no message/frame pumping changes an intentional motion sample.
     DwmFlush();
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Open();
     HDC memory = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
     HGDIOBJ old = SelectObject(memory, bitmap);
@@ -165,7 +166,7 @@ bool SaveScreen(const std::wstring& path, const RECT* area = nullptr, bool fixtu
     SelectObject(memory, old);
     const bool prepared = !fixtureBands || KeepFixtureBands(memory, bitmap, width, height);
     DeleteDC(memory);
-    ReleaseDC(nullptr, screen);
+    probe_screen::Close(screen);
     if (!prepared) {
         DeleteObject(bitmap);
         return false;

@@ -15,6 +15,8 @@
 #include "ui/AccessChecks.h"
 #include "shell/DataStore.h"
 #include "ui/Style.h"
+#include "core/CheckPart.h"
+#include "gfx/ProbeScreen.h"
 
 namespace otb {
 // What the screen shows where a window is.
@@ -23,7 +25,7 @@ static std::vector<UINT32> ScreenOf(HWND window, SIZE& size) {
     GetWindowRect(window, &at);
     size = {at.right - at.left, at.bottom - at.top};
     std::vector<UINT32> pixels(size_t(size.cx) * size_t(size.cy));
-    HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+    HDC screen = probe_screen::Read(), copy = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, size.cx, size.cy);
     HGDIOBJ before = SelectObject(copy, bitmap);
     BitBlt(copy, 0, 0, size.cx, size.cy, screen, at.left, at.top, SRCCOPY);
@@ -769,7 +771,8 @@ void Dock::CheckSettledRow(auto& check, auto& pump, auto& rect) {
     check(L"Different edge plane settles without cross-screen motion", EqualRect(&newPlane, &plane) && !FrameClock::Instance().Running(&dock.rowKey));
     CheckLeftAlignedResize(check, pump, rect, dock, longer, newPlane, planeButton);
     CheckPendingLaunch(check, dock);
-    CheckLoadingParts(check, pump, dock);
+    if (check_part::Screen()) CheckLoadingParts(check, pump, dock);
+    if (!check_part::Rest()) return;
     CheckAttention(check, pump, dock);
     CheckLabels(check, pump, dock);
     CheckPlaces(check, pump, dock);

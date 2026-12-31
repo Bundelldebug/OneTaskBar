@@ -15,6 +15,7 @@
 #include "gfx/FrameClock.h"
 #include "shell/DataStore.h"
 #include "ui/GlassMenu.h"
+#include "core/CheckPart.h"
 
 namespace otb {
 
@@ -266,18 +267,21 @@ std::string DesktopWidgets::Check(const std::wstring& folder, const std::functio
     again();
     Pump(2500);  // the load and the network rates need a second reading
     step("default shown apart", widgets.size() >= 6 && apart());
-    pictures(L"default");
-    if (!widgets.empty()) {
-        CheckLostTarget(step);
+    if (check_part::Rest()) {
+        pictures(L"default");
+        if (!widgets.empty()) {
+            CheckLostTarget(step);
+        }
+
+        if (!widgets.empty() && !CheckDesktopChild(step)) return report;
+        VerifySelection(step, pictures, again, apart);
+
+        CheckWidgetKinds(step, pictures, again);
+        step("arrival settles", std::all_of(widgets.begin(), widgets.end(), [](const auto& widget) { return widget->appear >= 1 && !FrameClock::Instance().Running(widget.get()); }));
     }
 
-    if (!widgets.empty() && !CheckDesktopChild(step)) return report;
-    VerifySelection(step, pictures, again, apart);
-
-    CheckWidgetKinds(step, pictures, again);
-    step("arrival settles", std::all_of(widgets.begin(), widgets.end(), [](const auto& widget) { return widget->appear >= 1 && !FrameClock::Instance().Running(widget.get()); }));
-
-    return CaptureWidgetPicker(folder, shootScreen, report);
+    // Its windows come up over everything; the widgets above stay under every other window.
+    return check_part::Screen() ? CaptureWidgetPicker(folder, shootScreen, report) : report;
 }
 
 }  // namespace otb

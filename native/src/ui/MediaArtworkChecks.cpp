@@ -8,6 +8,7 @@
 #include "ui/FluidLook.h"
 #include "ui/Material.h"
 #include "ui/TileOptics.h"
+#include "gfx/ProbeScreen.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -88,7 +89,7 @@ static std::vector<UINT32> Shown(HWND window) {
     GetWindowRect(window, &at);
     const int width = at.right - at.left, height = at.bottom - at.top;
     std::vector<UINT32> pixels(size_t(width) * size_t(height));
-    HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+    HDC screen = probe_screen::Read(), copy = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
     HGDIOBJ before = SelectObject(copy, bitmap);
     BitBlt(copy, 0, 0, width, height, screen, at.left, at.top, SRCCOPY);

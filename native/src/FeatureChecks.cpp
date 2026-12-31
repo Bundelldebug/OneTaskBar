@@ -36,6 +36,8 @@
 #include <algorithm>
 #include "search/WindowsIndex.h"
 #include "ui/Tip.h"
+#include "core/CheckPart.h"
+#include "gfx/ProbeScreen.h"
 
 namespace otb {
 
@@ -616,7 +618,7 @@ static D2D1_COLOR_F FaceOf(HWND window) {
     RECT at{};
     GetWindowRect(window, &at);
     const int width = at.right - at.left, height = at.bottom - at.top;
-    HDC screen = GetDC(nullptr), copy = CreateCompatibleDC(screen);
+    HDC screen = probe_screen::Read(), copy = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
     HGDIOBJ before = SelectObject(copy, bitmap);
     BitBlt(copy, 0, 0, width, height, screen, at.left, at.top, SRCCOPY);
@@ -1045,18 +1047,24 @@ bool FeatureChecks::Run(std::string& report) {
     LauncherPanel::KeepOnDeactivate(true);
     {
         const auto ground = Ground();
-        Answers(check, capture);
-        Plans(check, capture);
-        Picks(check, capture);
-        Clipboard(check, capture);
-        Calendar(check, capture);
-        Readable(check, capture, *ground);
-        Stash(check, capture);
-        Windows(check, capture);
-        passed = Dock::CheckInput(report) && passed;
-        Bar(check, capture);
-        Power(check, capture);
-        Backup(check);
+        if (check_part::Rest()) {
+            Answers(check, capture);
+            Plans(check, capture);
+        }
+        if (check_part::Screen()) Picks(check, capture);
+        if (check_part::Rest()) {
+            Clipboard(check, capture);
+            Calendar(check, capture);
+        }
+        if (check_part::Screen()) Readable(check, capture, *ground);
+        if (check_part::Rest()) {
+            Stash(check, capture);
+            Windows(check, capture);
+            passed = Dock::CheckInput(report) && passed;
+            Bar(check, capture);
+            Power(check, capture);
+            Backup(check);
+        }
     }
     LauncherPanel::KeepOnDeactivate(false);
     return passed;

@@ -90,6 +90,7 @@
 #include "ui/Shapes.h"
 #include "ui/Style.h"
 #include "ui/Text.h"
+#include "core/CheckPart.h"
 
 namespace otb { bool CheckLiveTray(); bool CheckTrayOverflow(); }
 
@@ -188,7 +189,7 @@ int ProbeClockControls() {
     RoInitialize(RO_INIT_SINGLETHREADED);
     Graphics::Instance().Create();
     wc::Compositor::Instance().Create();
-    const bool commands = clock_controls::Check();
+    const bool commands = !check_part::Rest() || clock_controls::Check();
     const bool views = ActivityChips::CheckClock();
     activity::Shutdown();
     Icons::Clear();

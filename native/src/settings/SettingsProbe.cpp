@@ -10,6 +10,8 @@
 #include "gfx/FrameClock.h"
 #include "gfx/BackdropEffect.h"
 #include "core/Log.h"
+#include "core/CheckPart.h"
+#include "gfx/ProbeScreen.h"
 
 #include <cmath>
 #include <filesystem>
@@ -29,7 +31,7 @@ void Pump(DWORD duration) {
     }
 }
 double Contrast(const RECT& region) {
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Read();
     HDC memory = CreateCompatibleDC(screen);
     int width = region.right - region.left, height = region.bottom - region.top;
     BITMAPINFO info{};
@@ -182,10 +184,10 @@ bool ProbeWindow() {
         return false;
     bool passed = true;
     Json pictures = Json::Array(), materials = Json::Array(), controls = Json::Array(), navigation = Json::Array();
-    {
+    if (check_part::Rest()) {
         CheckPageScroll(original, passed, controls, navigation, pictures);
     }
-    {
+    if (check_part::Screen()) {
         CheckFieldRadius(original, passed, materials);
     }
     passed = data::Save(L"settings.json", original) && passed;

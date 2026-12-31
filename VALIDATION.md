@@ -1,6 +1,29 @@
 # Validation
 
-## Headline title, icon refresh and ending the app, 2026-12-31 (not released, not installed)
+## A faster check suite, 2027-01-01 (tools and checks only, not released, not installed)
+
+`native/tools/Test-All.ps1`. Program `9F44129698666F9349ACF92DBF3E3F900E28F45F8035315409E65BBD3F55B793`. Reports in `.qa-data/faster-1231`; the old way is `.qa-data/ship-10-0-2-a1a2/full` (program `C320CEB1`).
+- **Time:** all with the sessions 1606 s before, 612 s now; the matrix alone 1413 s, then 477 s (`try2`) and 421 s (`final`, after a repeated half was taken out). One run each, one PC with 16 threads.
+- **How:** the old matrix ran 50 checks in two looks one after another and mostly waited. Now what judges pixels of the screen takes turns on it (11 whole checks, half of 5), the rest runs beside it on desktops of their own, a quarter of the processors at a time.
+- **Same checks:** each named check and yes/no value in the reports compared (`records.py`): 7120 in the old matrix, none lost, none with another result, the same pictures by name. 121 runs, 0 failed, in both `try2` and `final`; Recovery, Panels and Runtime passed, installed app back each time (music 2.2221 %, 180.54 pictures a second, 192.82 MiB).
+- **Still catches faults:** old programs with known faults fail as before: `nowbar-reference` 95/100 (`91D0CB3A`), `icons` 95/100 on hidden desktops (`CA44DBF5`), `thread-lifetime` (`635A5527`).
+- **Found on the way:** `media-art` passed on a hidden desktop although everything it read there was black. Reading the screen for a verdict now ends the program with code 86 where no screen is shown (`probe_screen::Read`), and `media-art` stays on the real screen.
+- **Tried and dropped:** the 13 checks that read the screen, four at a time on the real one: 10 of 26 runs failed, because their windows cover each other. Judging pictures put together with `PrintWindow`: no transparency, two `reference-motion` checks failed. Windows.Graphics.Capture: refuses windows of a hidden desktop.
+- **What is different:** pictures from hidden desktops have a black backdrop and no blur, and the app sees no windows of other programs there. The old `native-panel-island-card.png` shows an AI answer card, the new one the sample track; not traced further. `-OneByOne` keeps the old way; it was not run in full with the new script.
+
+## Native 10.0.2 A1A2 release checks, 2027-01-01
+
+Source `64b8895`, tag `v10.0.2-A1A2` on `28c4f0a`. x64 `C320CEB1C66FE372D9CDB29D5C841009D3E77EF4D99CAEB99C69E59C4A163E1A`, ARM64 `0B2B9B34D4C62B5E99302516FAD896F95DA78C2958E578B67E5DCD742BFD111D` (cross-built, not run). Reports in `.qa-data/ship-10-0-2-a1a2`.
+- **Rust:** 165 passed, 0 failed, 5 ignored. **Full `Test-All.ps1` on the released file:** 111 runs, 0 failed; Recovery, Panels, Runtime passed; music 1.984 %, 180.47 pictures a second, 195.84 MiB.
+- **Real use against A1A1, UI 95, 32 s, cycles % of one core (MiB), rounds 1, 2, 3. No meaningful difference:**
+  - Idle: A1A1 `4.4201 (169.22), 0.7465 (167.77), 0.7539 (168.69)`; A1A2 `0.8412 (166.54), 0.7346 (167.28), 0.7484 (166.63)`. The first A1A1 run animated at 7.48 pictures a second, cause unknown.
+  - Music: A1A1 `1.3145 (201.58), 1.2937 (193.8), 1.2101 (195.23)`; A1A2 `1.2357 (195.1), 1.1882 (192.17), 1.2642 (196.21)`.
+  - Answering: A1A1 `3.3011, 3.3187, 3.3579`; A1A2 `3.325, 3.3265, 3.3682`. The larger difference measured with `463D854E` did not show again.
+- **Packages:** Setup.exe `c26b85b9423caf60f0e94b3cdcc2b94fb6c602cea708c09637f1603d2eeee1f0`, Portable-x64.zip `6982f3bc6458be8487447c91f70108ad1072e39b11352415fa270e034c7c3ac5`, Setup-arm64.exe `70ee375ca34069ee0b45f839c735893a2bd72619afea7a71606cc93ba60664c5`, Portable-arm64.zip `10f5bb97002bcc59b28649fa6178acd346be16afd7b38ff8cd6fc3301c8d1891`. Uploaded files downloaded again, hashes equal.
+- **Installed:** stopped and started 4 times, ended in 640, 722, 618, 638 ms, no crash and no hang. The old version crashed once more (`0x125240`) at its last stop.
+- Not measured: a real ARM64 or Windows 10 PC, DWM cycles.
+
+## Headline title, icon refresh and ending the app, 2026-12-31 (released in 10.0.2 A1A2)
 
 Code `d53f02d`, `aa3eb5a`, `8e0a435`. x64 `99B8759EEC40340AE146A56FAE6DFFBC0BC49C5568A5780D89E8D9640D155F5F`. All reports in `.qa-data/headline-1231`. "Before" is the released `22D45A1A...`; "new" is `463D854E1B97599F92005051372E1786D459B093EE2D90BF38514C2BA606820D` (without `8e0a435`), "last" is `99B8759E...`.
 - **Last build:** 35 related runs of `Test-All.ps1 -NoSessions`, 0 failed (`checks-last`). `463D854E` before it: 38 runs, 0 failed (`checks-new`). Not run: the whole matrix, the three sessions as a suite, the Rust tests (no Rust change), ARM64.

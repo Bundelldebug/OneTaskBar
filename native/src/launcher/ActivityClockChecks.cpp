@@ -10,6 +10,7 @@
 #include "gfx/Surface.h"
 #include "PanelProbe.h"
 #include "ui/Style.h"
+#include "core/CheckPart.h"
 
 namespace otb {
 void ActivityChips::CheckChipRefresh(auto& check, auto& pump, auto& view, int& commands, int& opened, auto& last,
@@ -205,10 +206,12 @@ bool ActivityChips::CheckClock() {
         } while (GetTickCount64() < end);
     };
     activity::Probe(true);
-    CheckClockRelease(check, pump);
-    CheckLight(check, pump);
-    CheckMovingPicture(check, pump);
-    CheckHandover(check, pump);
+    if (check_part::Rest()) CheckClockRelease(check, pump);
+    if (check_part::Screen()) {
+        CheckLight(check, pump);
+        CheckMovingPicture(check, pump);
+        CheckHandover(check, pump);
+    }
     activity::Probe(false);
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));

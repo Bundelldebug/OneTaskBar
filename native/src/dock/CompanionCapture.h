@@ -1,6 +1,7 @@
 #pragma once
 #include "gfx/Surface.h"
 #include "PanelProbe.h"
+#include "gfx/ProbeScreen.h"
 #include <dwmapi.h>
 #include <algorithm>
 #include <cmath>
@@ -63,7 +64,7 @@ inline bool Save(HWND window, RECT client, const std::wstring& file, UINT32 base
     matte.Show();
     if(!SetWindowPos(window,HWND_TOPMOST,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE))return false;
     WaitForCaptureFrame();
-    HDC dc=GetDC(nullptr);
+    HDC dc=probe_screen::Read();
     const COLORREF pixel=dc?GetPixel(dc,x-margin+8,y-margin+8):CLR_INVALID;
     const int sy=y+client.top+int(std::lround(sampleY*matte.Scale()));
     if (sample) {

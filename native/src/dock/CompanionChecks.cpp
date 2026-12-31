@@ -14,6 +14,7 @@
 #include "PanelProbe.h"
 #include "dock/CompanionCapture.h"
 #include "dock/BarWidgets.h"
+#include "gfx/ProbeScreen.h"
 #include <dwmapi.h>
 #include <algorithm>
 namespace otb {
@@ -69,7 +70,7 @@ bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::ws
         }
         DwmFlush();Sleep(8);
     }while(GetTickCount64()<deadline);
-    HDC dc=GetDC(nullptr);
+    HDC dc=probe_screen::Read();
     const COLORREF pixel=dc?GetPixel(dc,monitorArea.left+4,monitorArea.top+offset+height-4):CLR_INVALID;
     if(palette && dc)*palette=GetPixel(dc,sample.x,sample.y+offset);
     if(glyph && dc)*glyph=GetPixel(dc,glyphAt.x,glyphAt.y+offset);

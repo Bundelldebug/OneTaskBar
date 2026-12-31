@@ -6,6 +6,7 @@
 #include "shell/DataStore.h"
 #include "ui/Style.h"
 #include "PanelProbe.h"
+#include "gfx/ProbeScreen.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -67,7 +68,7 @@ bool Dock::SamplePowerPixel(auto& dock) {
     const auto at = D2D1::RectF(right - 52, 10.5f, right, 33.5f);
     const auto pose = ChargeWithin(dock.charge, at, D2D1::RectF(5, 4, dock.statusWidth - 5, 40));
     const float left = dock.charging >= 0 ? right - (52 + (pose.expandedWidth - 52) * pose.morph) : right - 52;
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Read();
     int count = 0;
     for (float x = left + 10; x < right - 10; x += 2) {
         COLORREF pixel = GetPixel(screen, window.left + int(x * scale), window.top + int(22 * scale));

@@ -49,6 +49,7 @@
 #include "ui/Shapes.h"
 #include "ui/Style.h"
 #include "ui/Text.h"
+#include "gfx/ProbeScreen.h"
 
 using namespace otb;
 
@@ -65,7 +66,7 @@ double ProcessCpuMs() {
 }
 
 COLORREF ScreenPixel(int x, int y) {
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Read();
     COLORREF color = GetPixel(screen, x, y);
     ReleaseDC(nullptr, screen);
     return color;

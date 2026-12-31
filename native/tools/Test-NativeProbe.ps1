@@ -6,6 +6,8 @@ param(
     [string]$Executable = 'native/out/OneTaskBarNative.exe',
     [ValidateSet(85,90,95,100)][int]$UIVersion = 100,
     [ValidateRange(10,300)][int]$Timeout = 60,
+    # Half of a check: what needs the real screen, or everything else (native/src/core/CheckPart.h).
+    [ValidateSet('','screen','rest')][string]$Part = '',
     [switch]$Contrast
 )
 $ErrorActionPreference = 'Stop'
@@ -70,7 +72,7 @@ public static class NativeProbeForeground {
 }
 '@
     }
-    $process = Start-Process -FilePath $build -ArgumentList $flag, '--unpackaged' -WindowStyle Hidden -PassThru
+    $process = Start-Process -FilePath $build -ArgumentList (@($flag, '--unpackaged') + @(if ($Part) { "--part=$Part" })) -WindowStyle Hidden -PassThru
     if ($Mode -eq 'render-quality') {
         $watch = [Diagnostics.Stopwatch]::StartNew()
         $lastForeground = -1L
@@ -93,7 +95,7 @@ public static class NativeProbeForeground {
         $process.WaitForExit()
     }
     $result = [ordered]@{
-        mode = $Mode; executable = $build; sha256 = (Get-FileHash -LiteralPath $build).Hash
+        mode = $Mode; part = $Part; executable = $build; sha256 = (Get-FileHash -LiteralPath $build).Hash
         sourceCommit = (& git -C $repo rev-parse HEAD); uiVersion = $UIVersion
         exitCode = $process.ExitCode; timedOut = $timedOut; finished = (Get-Date).ToString('o')
         screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Where-Object { $_.LastWriteTime -ge $started } | Select-Object -ExpandProperty Name)

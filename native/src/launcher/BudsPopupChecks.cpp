@@ -6,6 +6,7 @@
 #include "core/Log.h"
 #include "core/Json.h"
 #include "PanelProbe.h"
+#include "gfx/ProbeScreen.h"
 
 #include <filesystem>
 #include <fstream>
@@ -49,7 +50,7 @@ bool PictureFile(const std::wstring& path, UINT width, UINT height) {
 COLORREF At(Surface& surface, float x, float y) {
     RECT box{};
     GetWindowRect(surface.Handle(), &box);
-    HDC screen = GetDC(nullptr);
+    HDC screen = probe_screen::Read();
     COLORREF value = GetPixel(screen, box.left + int(x * surface.Scale()), box.top + int(y * surface.Scale()));
     ReleaseDC(nullptr, screen);
     return value;

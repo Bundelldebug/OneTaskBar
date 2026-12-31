@@ -19,6 +19,7 @@
 #include "gfx/FrameClock.h"
 #include "shell/DataStore.h"
 #include "ui/Style.h"
+#include "gfx/ProbeScreen.h"
 
 namespace otb {
 namespace {
@@ -150,7 +151,7 @@ private:
     }
 
     static void CheckQuickLayout(auto& check, auto& shot, QuickPanel& quick, RECT& quickBounds) {
-        HDC quickScreen = GetDC(nullptr);
+        HDC quickScreen = probe_screen::Read();
         COLORREF quickOutside = GetPixel(quickScreen, quickBounds.left + 2, (quickBounds.top + quickBounds.bottom) / 2);
         ReleaseDC(nullptr, quickScreen);
         check(L"Quick layout refresh cannot flash a full-size plate", quickOutside == RGB(0x93, 0xBD, 0xC5));
@@ -458,7 +459,7 @@ private:
     static bool CheckReferenceShape(LauncherPanel& panel) {
         RECT bounds{};
         GetWindowRect(panel.Handle(), &bounds);
-        HDC screen = GetDC(nullptr);
+        HDC screen = probe_screen::Read();
         float scale = panel.surface.Scale();
         auto shape = panel.referenceShape;
         COLORREF color = GetPixel(screen, bounds.left + int((shape.left + shape.right) * .5f * scale),
@@ -537,7 +538,7 @@ private:
               drawer.referenceShape.bottom == drawer.height && drawer.referenceShape.right - drawer.referenceShape.left < drawer.width);
         check(L"Apps intermediate captured", shot(drawer, L"apps-opening"));
         check(L"Intermediate apps actually reached composition", presented(drawer));
-        HDC screen = GetDC(nullptr);
+        HDC screen = probe_screen::Read();
         RECT initialBounds{};
         GetWindowRect(drawer.Handle(), &initialBounds);
         COLORREF outside = GetPixel(screen, (initialBounds.left + initialBounds.right) / 2, initialBounds.top + 20);
