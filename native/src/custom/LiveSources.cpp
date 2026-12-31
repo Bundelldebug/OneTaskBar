@@ -36,6 +36,7 @@
 
 #include "core/Com.h"
 #include "system/AutomationClient.h"
+#include "system/CaptureDevices.h"
 #include "core/Json.h"
 #include "core/RustFeatures.h"
 #include "core/Log.h"
@@ -213,6 +214,9 @@ bool IsSystemNoiseProcess(const std::wstring& app) {
     return false;
 }
 
+// What Windows tells the changes of is read again this often all the same.
+constexpr ULONGLONG kReadAnyway = 60000;
+
 void ReadInUse(const wchar_t* capability, std::vector<Use>& found) {
     FILETIME nowFt{};
     GetSystemTimeAsFileTime(&nowFt);
@@ -260,7 +264,7 @@ void InUse(const wchar_t* capability, std::vector<Use>& found) {
     static auto& all = *new std::map<std::wstring, std::unique_ptr<Known>>();
     auto& known = all[capability];
     if (!known) known = std::make_unique<Known>(std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\") + capability);
-    if (known->watch.Changed() || !known->uses.empty() || GetTickCount64() - known->read >= 60000) {
+    if (known->watch.Changed() || !known->uses.empty() || GetTickCount64() - known->read >= kReadAnyway) {
         known->uses.clear();
         known->read = GetTickCount64();
         ReadInUse(capability, known->uses);
@@ -324,27 +328,10 @@ static void InspectCaptureSession(auto& found, auto& firstSeen, auto& now, auto&
 // the programs recording sound right now, from the audio devices themselves (an active capture session
 // on any recording device) — the consent record above is not always written (Discord's voice was not, here). A
 // program first seen recording is given the time it was first seen.
-void Capturing(std::vector<Use>& found, Com<IMMDeviceEnumerator>& devices) {
+void Capturing(std::vector<Use>& found, CaptureDevices& devices) {
     static std::map<std::wstring, ULONGLONG> firstSeen;
     std::set<std::wstring> now;
-    if (!devices &&
-        FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IMMDeviceEnumerator), devices.PutVoid())))
-        return;
-    Com<IMMDeviceCollection> collection;
-    if (FAILED(devices->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, collection.Put()))) {
-        devices.Reset();
-        return;
-    }
-    UINT count = 0;
-    collection->GetCount(&count);
-    for (UINT i = 0; i < count && i < 16; ++i) {
-        Com<IMMDevice> device;
-        Com<IAudioSessionManager2> manager;
-        Com<IAudioSessionEnumerator> sessions;
-        if (FAILED(collection->Item(i, device.Put())) ||
-            FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_INPROC_SERVER, nullptr, manager.PutVoid())) ||
-            FAILED(manager->GetSessionEnumerator(sessions.Put())))
-            continue;
+    for (auto& sessions : devices.Sessions()) {
         int sessionCount = 0;
         sessions->GetCount(&sessionCount);
         InspectCaptureSession(found, firstSeen, now, sessions, sessionCount);
@@ -369,10 +356,18 @@ static std::vector<Download> ReadDownloadEntry(auto& found) {
             CoTaskMemFree(downloads);
         }
     }
-    if (!folder.empty()) {
+    // Without such a file at the last look there is none until Windows says a name in the folder changed.
+    static auto& names = *new rust::FolderWatch(folder);  // lasts as long as the worker
+    static bool any = false;
+    static ULONGLONG listed = 0;
+    const bool changed = names.Changed();
+    if (!folder.empty() && (changed || any || GetTickCount64() - listed >= kReadAnyway)) {
+        any = false;
+        listed = GetTickCount64();
         WIN32_FIND_DATAW entry{};
         HANDLE search = FindFirstFileW((folder + L"\\*.crdownload").c_str(), &entry);
         if (search != INVALID_HANDLE_VALUE) {
+            any = true;
             FILETIME now{};
             GetSystemTimeAsFileTime(&now);
             ULONGLONG ticks = (ULONGLONG(now.dwHighDateTime) << 32) | now.dwLowDateTime;
@@ -1468,7 +1463,7 @@ static void CollectClaudeActivity(HRESULT& init, auto& automation, ULONGLONG& la
     }
 }
 
-static void ReadCaptureDevices(Json& settings, auto& mic, auto& cam, Com<IMMDeviceEnumerator>& devices) {
+static void ReadCaptureDevices(Json& settings, auto& mic, auto& cam, CaptureDevices& devices) {
     WorkSpan span("microphone and camera");
     if (Wanted(settings, "LiveCall") || Wanted(settings, "LivePhone") || Wanted(settings, "LivePrivacy")) {
         InUse(L"microphone", mic);
@@ -1528,7 +1523,7 @@ static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& 
     std::wstring signature;
     std::vector<Use> mic, cam;
     ULONGLONG lastCapture = 0;
-    Com<IMMDeviceEnumerator> captureDevices;
+    auto captureDevices = std::make_unique<CaptureDevices>();
     for (;;) {
         SYSTEM_POWER_STATUS sps{};
         const bool onBattery = GetSystemPowerStatus(&sps) && sps.ACLineStatus == 0;
@@ -1548,7 +1543,7 @@ static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& 
             lastCapture = now;
             mic.clear();
             cam.clear();
-            ReadCaptureDevices(settings, mic, cam, captureDevices);
+            ReadCaptureDevices(settings, mic, cam, *captureDevices);
         }
         bool call = false;
         RememberMicrophoneUse(mic);
@@ -1567,7 +1562,7 @@ static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& 
 
         CollectLiveItems(acKnown, wasAc, chargeShown, signature, now, settings, items);
     }
-    captureDevices.Reset();
+    captureDevices.reset();  // before its COM ends
     claudeStopKey = {};
     badgeFrame = {};
     automation = {};

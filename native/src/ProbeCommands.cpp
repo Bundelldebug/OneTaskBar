@@ -37,6 +37,7 @@
 #include "dock/DockDisplays.h"
 #include "desktop/FullscreenMedia.h"
 #include "system/TrayIcons.h"
+#include "system/CaptureDevices.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
 #include <string_view>
@@ -149,14 +150,14 @@ int ProbePowerCadence() {
     RoInitialize(RO_INIT_SINGLETHREADED);
     Graphics::Instance().Create();
     wc::Compositor::Instance().Create();
-    const bool audio = AudioWatcher::CheckCache();
+    const bool audio = AudioWatcher::CheckCache(), recording = CaptureDevices::Check();
     const bool title = Marquee::CheckCache();
     const bool pressure = CheckFramePressure();
     Icons::Clear();
     wc::Compositor::Instance().Release();
     Graphics::Instance().Release();
     RoUninitialize();
-    return audio && title && pressure ? 0 : 1;
+    return audio && recording && title && pressure ? 0 : 1;
 }
 
 int ProbeNowbarReference() {

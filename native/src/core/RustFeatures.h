@@ -347,6 +347,10 @@ struct OtbKeyWatch;
 OtbKeyWatch* otb_key_watch_new(const wchar_t* path, size_t len);
 bool otb_key_watch_changed(OtbKeyWatch* watch);
 void otb_key_watch_free(OtbKeyWatch* watch);
+struct OtbFolderWatch;
+OtbFolderWatch* otb_folder_watch_new(const wchar_t* path, size_t len);
+bool otb_folder_watch_changed(OtbFolderWatch* watch);
+void otb_folder_watch_free(OtbFolderWatch* watch);
 // `usual` milliseconds, or twice that when nobody has used the PC for more than a minute.
 uint32_t otb_idle_pause(uint32_t usual);
 // Changes with every write to a SQLite file; 0 when that cannot be told from its header.
@@ -428,6 +432,19 @@ public:
 
 private:
     OtbKeyWatch* watch;
+};
+
+// The names in a folder: one added, taken away or changed since the last look?
+class FolderWatch {
+public:
+    explicit FolderWatch(std::wstring_view path) : watch(otb_folder_watch_new(path.data(), path.size())) {}
+    ~FolderWatch() { otb_folder_watch_free(watch); }
+    FolderWatch(const FolderWatch&) = delete;
+    FolderWatch& operator=(const FolderWatch&) = delete;
+    bool Changed() { return otb_folder_watch_changed(watch); }
+
+private:
+    OtbFolderWatch* watch;
 };
 
 }  // namespace otb::rust

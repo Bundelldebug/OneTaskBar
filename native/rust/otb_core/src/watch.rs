@@ -5,6 +5,7 @@ use std::io::Read;
 use std::os::windows::ffi::OsStringExt;
 use windows::core::{Owned, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_FILE_NAME};
 use windows::Win32::System::Registry::{RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
@@ -72,6 +73,65 @@ pub unsafe extern "C" fn otb_key_watch_free(watch: *mut KeyWatch) {
     }
 }
 
+/// The names in a folder.
+pub struct FolderWatch {
+    path: Vec<u16>,
+    names: Option<HANDLE>, // while Windows is watching them
+}
+
+impl FolderWatch {
+    /// True when a name was added, taken away or changed since the last call, at the first one, and whenever Windows
+    /// cannot tell. Watching goes on before the caller reads, so nothing falls in between.
+    fn changed(&mut self) -> bool {
+        unsafe {
+            match self.names {
+                Some(names) if WaitForSingleObject(names, 0) != WAIT_OBJECT_0 => return false,
+                Some(names) if FindNextChangeNotification(names).is_ok() => (),
+                _ => {
+                    self.let_go();
+                    self.names = FindFirstChangeNotificationW(PCWSTR(self.path.as_ptr()), false, FILE_NOTIFY_CHANGE_FILE_NAME).ok();
+                }
+            }
+        }
+        true
+    }
+
+    fn let_go(&mut self) {
+        if let Some(names) = self.names.take() {
+            let _ = unsafe { FindCloseChangeNotification(names) };
+        }
+    }
+}
+
+impl Drop for FolderWatch {
+    fn drop(&mut self) {
+        self.let_go();
+    }
+}
+
+/// # Safety
+/// `path` holds `len` units.
+#[no_mangle]
+pub unsafe extern "C" fn otb_folder_watch_new(path: *const u16, len: usize) -> *mut FolderWatch {
+    Box::into_raw(Box::new(FolderWatch { path: terminated(slice(path, len)), names: None }))
+}
+
+/// # Safety
+/// `watch` comes from `otb_folder_watch_new`.
+#[no_mangle]
+pub unsafe extern "C" fn otb_folder_watch_changed(watch: *mut FolderWatch) -> bool {
+    watch.as_mut().is_none_or(FolderWatch::changed)
+}
+
+/// # Safety
+/// `watch` comes from `otb_folder_watch_new` and is given back once.
+#[no_mangle]
+pub unsafe extern "C" fn otb_folder_watch_free(watch: *mut FolderWatch) {
+    if !watch.is_null() {
+        drop(Box::from_raw(watch));
+    }
+}
+
 /// SQLite counts every change of a database in its header (bytes 24 to 27), except in the write-ahead mode (bytes 18 and
 /// 19 are then 2).
 fn sqlite_version(head: &[u8; 28]) -> u64 {
@@ -126,6 +186,32 @@ mod tests {
         assert!(watch.changed());
         assert!(!watch.changed());
         let mut missing = KeyWatch { path: "Software\\No such key of ours\0".encode_utf16().collect(), event: None, key: None };
+        assert!(missing.changed() && missing.changed());
+    }
+
+    #[test]
+    fn a_quiet_folder_is_read_once() {
+        let folder = std::env::temp_dir().join(format!("otb-folder-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut watch = FolderWatch { path: folder.to_str().unwrap().encode_utf16().chain([0]).collect(), names: None };
+        assert!(watch.changed());
+        assert!(!watch.changed());
+        let (part, whole) = (folder.join("a.crdownload"), folder.join("a.zip"));
+        let steps: [&dyn Fn(); 3] = [&|| std::fs::write(&part, "a").unwrap(), &|| std::fs::rename(&part, &whole).unwrap(), &|| std::fs::remove_file(&whole).unwrap()];
+        for step in steps {
+            step();
+            // One change can be told in two parts.
+            assert!((0..100).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                watch.changed()
+            }));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            while watch.changed() {}
+            assert!(!watch.changed());
+        }
+        drop(watch);
+        std::fs::remove_dir(&folder).unwrap();
+        let mut missing = FolderWatch { path: folder.to_str().unwrap().encode_utf16().chain([0]).collect(), names: None };
         assert!(missing.changed() && missing.changed());
     }
 
