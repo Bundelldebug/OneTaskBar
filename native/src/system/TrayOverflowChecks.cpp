@@ -21,7 +21,7 @@ constexpr DWORD kOpenWait = 8000, kPressWait = 3000;
 
 struct Heard {
     int opened = 0, failed = 0, gone = 0;
-    int pressed[kIcons + 1]{}, menus[kIcons + 1]{};
+    int pressed[kIcons + 1]{}, twice[kIcons + 1]{}, menus[kIcons + 1]{};
 } heard;
 
 LRESULT CALLBACK Receive(HWND window, UINT message, WPARAM w, LPARAM l) {
@@ -37,6 +37,7 @@ LRESULT CALLBACK Receive(HWND window, UINT message, WPARAM w, LPARAM l) {
         const UINT icon = newer ? HIWORD(l) : UINT(w), what = newer ? LOWORD(l) : UINT(l);
         if (icon <= kIcons) {
             heard.pressed[icon] += what == WM_LBUTTONUP || what == NIN_SELECT || what == NIN_KEYSELECT;
+            heard.twice[icon] += what == WM_LBUTTONDBLCLK;
             heard.menus[icon] += what == WM_RBUTTONUP || what == WM_CONTEXTMENU;
         }
         return 0;
@@ -125,6 +126,11 @@ bool CheckTrayOverflow() {
     // On Windows 11 the menu may need a key press, which a PC in use must not get from a check.
     if (FindWindowExW(FindWindowExW(FindWindowW(L"Shell_TrayWnd", nullptr), nullptr, L"TrayNotifyWnd", nullptr), nullptr, L"Button", nullptr)) {
         for (UINT i = 1; i <= kIcons; ++i) {
+            open([&](TraySession& session, const auto& items) {
+                const size_t at = find(items, i);
+                if (at != size_t(-1)) session.Invoke(at, false, 2);
+                record(L"A double press reaches the program", WaitFor(kPressWait, [&] { return heard.twice[i] == 1; }));
+            });
             open([&](TraySession& session, const auto& items) {
                 const size_t at = find(items, i);
                 if (at != size_t(-1)) session.Invoke(at, true);

@@ -176,10 +176,39 @@ bool WaitOverflow(int tries) {
     return false;
 }
 
+// Windows 10's button for the hidden icons is a window of its own. It has no text, and what UI Automation calls it does not
+// say that anything is hidden ("Notification Chevron"), so it is known by its place (issue 11). None on Windows 11.
+HWND ClassicChevron(HWND area) { return area ? FindWindowExW(area, nullptr, L"Button", nullptr) : nullptr; }
+
+// Windows 10's hidden icons are buttons of an ordinary toolbar; none on Windows 11.
+HWND ClassicToolbar() {
+    HWND overflow = Overflow();
+    return overflow ? FindWindowExW(overflow, nullptr, L"ToolbarWindow32", nullptr) : nullptr;
+}
+
+// The toolbar gets the button's own messages and passes them on to the program as from the taskbar. Through UI Automation a
+// press arrives as one from the keyboard, and the context menu not at all although it is reported as shown.
+bool ClassicPress(HWND toolbar, IUIAutomationElement* element, bool context, int times) {
+    RECT box{};
+    if (FAILED(element->get_CurrentBoundingRectangle(&box)) || IsRectEmpty(&box)) return false;
+    POINT at{(box.left + box.right) / 2, (box.top + box.bottom) / 2};
+    if (!ScreenToClient(toolbar, &at)) return false;
+    const LPARAM place = MAKELPARAM(at.x, at.y);
+    if (context) return PostMessageW(toolbar, WM_RBUTTONDOWN, MK_RBUTTON, place) && PostMessageW(toolbar, WM_RBUTTONUP, 0, place);
+    bool sent = true;
+    for (int i = 0; i < times; ++i)
+        sent = PostMessageW(toolbar, i % 2 ? WM_LBUTTONDBLCLK : WM_LBUTTONDOWN, MK_LBUTTON, place) && PostMessageW(toolbar, WM_LBUTTONUP, 0, place) && sent;
+    return sent;
+}
+
 bool PressTaskbarChevron(IUIAutomation* automation) {
     HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
     if (!bar) return false;
     HWND area = FindWindowExW(bar, nullptr, L"TrayNotifyWnd", nullptr);
+    if (HWND classic = ClassicChevron(area)) {
+        Com<IUIAutomationElement> button;
+        return SUCCEEDED(automation->ElementFromHandle(classic, button.Put())) && button && Press(button.Get(), true);
+    }
     return (area && PressChevron(automation, area)) || PressChevron(automation, bar);
 }
 
@@ -683,10 +712,15 @@ void TraySession::Invoke(size_t index, bool context, int times) {
             }
         }
         IUIAutomationElement* element = shared->elements[index].Get();
+        const HWND classic = tray_detail::ClassicToolbar();
         if (context) {
             const bool hideOverflow = prefs::kTrayMenuAlone.Read(Json::ReadFile(LegacyDataFolder() + L"\\settings.json"));
             shared->keep = true;
-            if (hideOverflow) {
+            if (classic) {
+                if (hideOverflow) tray_detail::MaskOverflow();
+                else tray_detail::UnmaskOverflow();
+                if (!tray_detail::ClassicPress(classic, element, true, 1)) Log("tray", "icon could not be pressed");
+            } else if (hideOverflow) {
                 tray_detail::MaskOverflow();
                 Com<IUIAutomationElement3> menu;
                 bool shown = SUCCEEDED(element->QueryInterface(__uuidof(IUIAutomationElement3), menu.PutVoid())) && menu &&
@@ -699,8 +733,12 @@ void TraySession::Invoke(size_t index, bool context, int times) {
             }
         } else {
             AllowSetForegroundWindow(ASFW_ANY);
-            for (int i = 0; i < std::max(1, times); ++i)
-                if (!tray_detail::Press(element, false)) Log("tray", "icon could not be pressed");
+            if (classic) {
+                if (!tray_detail::ClassicPress(classic, element, false, std::max(1, times))) Log("tray", "icon could not be pressed");
+            } else {
+                for (int i = 0; i < std::max(1, times); ++i)
+                    if (!tray_detail::Press(element, false)) Log("tray", "icon could not be pressed");
+            }
             tray_detail::Wake(executable, name);
         }
     });
