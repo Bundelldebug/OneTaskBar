@@ -1235,9 +1235,6 @@ static void AddBarWidgetRows(auto& writer, auto& rows) {
                          [writer](int value) { writer.Set("NowBarStyle", value == 2 ? 2 : value == 0 ? 1 : 0); }));
     rows.back().detail = L"새 나우바는 고정 너비, 자동으로 흐르는 제목과 재생 중에만 나타나는 웨이브를 사용합니다";
     rows.push_back(Choice(writer, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
-    rows.push_back(Pref(writer, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
-    rows.push_back(Choice(writer, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
-                          "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
     rows.push_back(Pref(writer, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
     rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
                          [writer] { return std::clamp(writer.prefs().Int("NowBarStack", 0), 0, 1); }, [writer](int value) { writer.Set("NowBarStack", value); }));

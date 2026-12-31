@@ -1689,6 +1689,10 @@ PillOptions Dock::PowerOptions(int battery, bool connected) {
         int now = connected ? 1 : 0;
         if (lastConnected == 1 && now == 0) unplugAt = FrameClock::Milliseconds();
         lastConnected = now;
+        if (connected && unplugAt) {
+            unplugAt = 0;
+            frame_timer::Stop(status.Handle(), kBoltTimer);
+        }
         if (!connected && unplugAt) {
             double t = (FrameClock::Milliseconds() - unplugAt) / custom::power.transitionMs;
             if (t < 1 && style::Animations()) {

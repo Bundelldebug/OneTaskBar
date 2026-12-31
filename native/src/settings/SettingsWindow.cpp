@@ -63,6 +63,19 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false, true) {
         RebuildSearchIndex();
         RefreshMatches();
         Animate();
+        // If a layout/language change pushed the focused control out of view, scroll down briefly to keep it reachable.
+        if (keyed.first && !view.combo && pageScroll.value < pageExtent) {
+            const float saved = pageScroll.value;
+            auto hasKeyed = [this] {
+                const auto stops = Stops();
+                return std::any_of(stops.begin(), stops.end(), [this](const Spot* spot) { return spot->key == keyed; });
+            };
+            if (!hasKeyed()) {
+                for (int step = 0; step < 6 && ScrollPage(160.f); ++step)
+                    if (hasKeyed()) break;
+                if (!hasKeyed()) ScrollPage(saved - pageScroll.value);
+            }
+        }
     };
     host.action = [this](const std::string& name, int value) { return action ? action(name, value) : std::wstring(); };
     host.state = [this](const std::string& name) { return state && state(name); };

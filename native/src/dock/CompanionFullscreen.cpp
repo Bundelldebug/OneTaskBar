@@ -4,11 +4,11 @@
 #include <cwchar>
 
 namespace otb {
-bool companion_fullscreen::CoversMonitor(HWND window,HMONITOR monitor) {
+bool companion_fullscreen::CoversMonitor(HWND window, HMONITOR monitor, bool allowOwnProcess) {
     if (!window || !monitor || !IsWindowVisible(window) || IsIconic(window) || GetAncestor(window, GA_ROOT) != window) return false;
     DWORD pid = 0;
     GetWindowThreadProcessId(window, &pid);
-    if (pid == GetCurrentProcessId()) return false;
+    if (!allowOwnProcess && pid == GetCurrentProcessId()) return false;
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
     wchar_t name[64]{};

@@ -170,12 +170,14 @@ std::wstring Elapsed(double seconds) {
 // step into its conversation database (%USERPROFILE%\.gemini\antigravity\conversations\*.db / *.db-wal) while it works.
 // A change of the newest write time there, kept for 8 s after the last one (long tool steps write nothing), says it is
 // answering. The first look only takes the baseline, so files from an earlier session do not count.
-ULONGLONG antigravityNewest = 0, antigravityChanged = 0, antigravityPrevChange = 0;
+constexpr ULONGLONG kAntigravityWindowMs = 8000;
+constexpr ULONGLONG kAntigravityWindowTicks = kAntigravityWindowMs * 10000ULL;
+ULONGLONG antigravityNewest = 0, antigravityPrevLatest = 0, antigravityChanged = 0;
 bool antigravityKnown = false;  // false while no Antigravity window exists: the next look is a baseline again
 bool AntigravityWriting(ULONGLONG now) {
     auto& newest = antigravityNewest;
+    auto& prevLatest = antigravityPrevLatest;
     auto& changed = antigravityChanged;
-    auto& prevChange = antigravityPrevChange;
     auto& known = antigravityKnown;
     const wchar_t* profile = _wgetenv(L"USERPROFILE");
     if (!profile || !*profile) return false;
@@ -193,14 +195,14 @@ bool AntigravityWriting(ULONGLONG now) {
     }
     if (latest > newest) {
         if (known) {
-            prevChange = changed;
+            prevLatest = newest;
             changed = now;
         }
         newest = latest;
     }
     known = true;
-    // Require sustained streaming (2 writes within 3.5s) so a single idle WAL checkpoint never causes a false positive.
-    return changed && prevChange && (changed - prevChange < 3500) && (now - changed < 4500);
+    // Measure actual file timestamp spacing (FILETIME 100ns ticks) so slower polling intervals do not drop real bursts.
+    return changed && prevLatest && (newest - prevLatest < kAntigravityWindowTicks) && (now - changed < kAntigravityWindowMs);
 }
 struct Session { bool answering = false, stale = false, exact = false; ULONGLONG since = 0; AppWindow window; };
 }  // namespace
@@ -227,6 +229,7 @@ static void UpdateAssistantSession(auto& automation, const ULONGLONG& now, auto&
     } else if (index == 0) {
         antigravityKnown = false;
         antigravityChanged = 0;
+        antigravityPrevLatest = 0;
     }
     if (clients[index].desktop == Desktop::None && session.answering && signals[size_t(index)].load() > session.since) {
         session.stale = true;

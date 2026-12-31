@@ -269,12 +269,12 @@ void Island::Refresh() {
 
 void Island::UpdateBars() {
     // The playing bars.
-    bool bars = media.active && media.playing && style::Animations() &&
+    bool bars = IsWindowVisible(surface.Handle()) && media.active && media.playing && style::Animations() &&
                 ((content.kind == Kind::Compact && (content.source == Source::Media || std::find(neighbours.begin(), neighbours.end(), Source::Media) != neighbours.end())) ||
                  (content.kind == Kind::Card && content.source == Source::Media));
     // The squircle pill has no bars; only its card's waves move.
     if (squircled) bars = bars && content.kind == Kind::Card;
-    if (content.kind == Kind::Card && style::Animations()) {
+    if (IsWindowVisible(surface.Handle()) && content.kind == Kind::Card && style::Animations()) {
         const auto* currentItem = Activity(content.source);
         if (currentItem && live_view::LoadingBar(*currentItem)) bars = true;
     }
@@ -283,7 +283,7 @@ void Island::UpdateBars() {
 }
 
 void Island::UpdateClocks() {
-    if (outputOrigin && outputOrigin->Active()) {
+    if (!IsWindowVisible(surface.Handle()) || (outputOrigin && outputOrigin->Active())) {
         for (UINT_PTR timer : {kBars, kScroll}) frame_timer::Stop(surface.Handle(), timer);
         KillTimer(surface.Handle(), kClock);
         clockPeriod = 0;
@@ -449,12 +449,18 @@ std::optional<bool> Island::HandleIslandWindow(UINT& message, WPARAM& wParam, LP
     case WM_SHOWWINDOW:
         if (!wParam) {
             CancelHold();
+            for (UINT_PTR timer : {kBars, kScroll}) frame_timer::Stop(surface.Handle(), timer);
+            KillTimer(surface.Handle(), kClock);
+            clockPeriod = 0;
+            headlinePlayer.Stop(surface.Handle());
+            FrameClock::Instance().Stop(this);
             compactMask.Reset();
             compactDevice.Reset();
         }
         WatchOrder(wParam && Expanded());
         WatchOutside(wParam && Expanded());
         if (wParam) {
+            UpdateClocks();
             QueueOrder(true);
         }
         return false;

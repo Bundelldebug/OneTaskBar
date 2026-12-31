@@ -176,6 +176,7 @@ private:
     int volume = 0;
     bool muted = false;
     bool appsPage = false;
+    bool blurEnabled = true;
     // the Windows Settings page for this page's title.
     std::wstring SettingsUri() const {
         if (appsPage) return L"ms-settings:apps-volume";

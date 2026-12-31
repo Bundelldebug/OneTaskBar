@@ -78,6 +78,7 @@ void SearchPanel::Leaving() {
     field.Focus(surface.Handle(), false);
     KillTimer(surface.Handle(), kBlinkTimer);
     KillTimer(surface.Handle(), kFileTimer);
+    KillTimer(surface.Handle(), kMoneyTimer);
     FrameClock::Instance().Stop(&offset);
     if (fileCancel) {
         *fileCancel = true;

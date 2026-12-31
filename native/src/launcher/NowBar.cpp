@@ -271,12 +271,15 @@ void NowBar::StopBarMotion() {
         capsuleTitle.Rest();
         frame_timer::Stop(surface->Handle(), kTitleTimer);
         titleTimer = false;
+        KillTimer(surface->Handle(), kRingTimer);
+        ringTimer = false;
         player.Stop(surface->Handle());
         FrameClock::Instance().Stop(this);
         moving = false;
         FrameClock::Instance().Stop(&sweep);
         FrameClock::Instance().Stop(&swap);
         swap = 1;
+        FrameClock::Instance().Stop(&mediaWidth);
         // The new cover's colour is taken where the bar is placed, which it is not until it comes back: its frames would
         // wait for that for ever.
         FrameClock::Instance().Stop(&waveFrames);

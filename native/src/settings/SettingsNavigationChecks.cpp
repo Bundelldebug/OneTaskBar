@@ -239,6 +239,7 @@ Json SettingsWindow::ProbeNavigation() {
     };
     Json korean = original;
     korean.Set("Language", Json::Of(std::wstring(L"ko")));
+    data::Save(L"settings.json", korean);
     loc::Reload(korean);
     RebuildSearchIndex();
     const int launcher = SectionIndex(L"시작과 검색"), media = SectionIndex(L"미디어와 전체화면"),
@@ -252,6 +253,7 @@ Json SettingsWindow::ProbeNavigation() {
     CheckKeys(*this, record);
     // Turning a switch there and back writes a value that may not have been in the file.
     data::Save(L"settings.json", original);
+    loc::Reload(original);
     return CheckRemovedService(checks, original, record, click, find, launcher);
 }
 }  // namespace otb

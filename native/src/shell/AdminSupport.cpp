@@ -272,7 +272,12 @@ bool Outdated() {
     return old;
 }
 
-std::wstring Set(bool on) {
+struct SetResult {
+    bool ok = false;
+    std::wstring message;
+};
+
+SetResult SetInternal(bool on) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const bool before = Registered();
     changing = true;  // the earlier helper must not start again while its file is replaced
@@ -281,22 +286,25 @@ std::wstring Set(bool on) {
     // What counts is what Windows now reports.
     registered = -1;
     bool now = Registered();
-    std::wstring message;
+    SetResult outcome;
     // Turning it on again replaces an earlier helper: then only the result tells whether that happened.
     if (now == on && (before != on || result == outside::Result::kDone)) {
-        message = on ? L"관리자 권한 창 지원을 켰습니다" : L"관리자 권한 창 지원을 껐습니다";
+        outcome.ok = true;
+        outcome.message = on ? L"관리자 권한 창 지원을 켰습니다" : L"관리자 권한 창 지원을 껐습니다";
         started = 0;
         if (on) EnsureRunning();
     } else if (result == outside::Result::kCancelled) {
-        message = L"Windows 확인을 취소해 변경하지 않았습니다";
+        outcome.message = L"Windows 확인을 취소해 변경하지 않았습니다";
     } else if (result == outside::Result::kTimedOut) {
-        message = L"Windows 확인이 끝나지 않아 변경하지 않았습니다";
+        outcome.message = L"Windows 확인이 끝나지 않아 변경하지 않았습니다";
     } else {
-        message = L"관리자 권한 설정을 저장하지 못했습니다";
+        outcome.message = L"관리자 권한 설정을 저장하지 못했습니다";
     }
     if (SUCCEEDED(com)) CoUninitialize();
-    return message;
+    return outcome;
 }
+
+std::wstring Set(bool on) { return SetInternal(on).message; }
 
 void OfferUpdate() {
     static bool offered = false;
@@ -323,9 +331,9 @@ void OfferUpdate() {
             }
             return;
         }
-        const std::wstring result = Set(true);
-        Log("admin", "helper update asked from the notice: " + Narrow(result));
-        const bool done = result == L"관리자 권한 창 지원을 켰습니다";
+        const SetResult outcome = SetInternal(true);
+        Log("admin", "helper update asked from the notice: " + Narrow(outcome.message));
+        const bool done = outcome.ok;
         MessageBoxW(nullptr, done ? loc::Say(L"도우미를 업데이트했습니다.", L"The helper was updated.", L"ヘルパーを更新しました。", L"助手已更新。")
                                   : loc::Say(L"도우미를 업데이트하지 못했습니다. 설정 > 일반 > 고급에서 다시 시도할 수 있습니다.", L"The helper was not updated. You can try again in Settings > General > Advanced.",
                                              L"ヘルパーを更新できませんでした。設定 > 一般 > 詳細からもう一度お試しください。", L"助手未更新。可在“设置 > 常规 > 高级”中重试。"),
@@ -471,7 +479,9 @@ int RunRegister(const std::wstring& commandLine) {
     bool on = outside::Word(commandLine, L"--admin-register") == L"on";
     size_t sid = commandLine.find(L' ', at + 17);
     // A standard user entering another account's password would register the task for that account instead.
-    if (sid == std::wstring::npos || commandLine.compare(sid + 1, logon::CurrentSid().size(), logon::CurrentSid()) != 0) {
+    std::wstring passed = sid == std::wstring::npos ? std::wstring() : commandLine.substr(sid + 1);
+    if (size_t end = passed.find_first_of(L" \t"); end != std::wstring::npos) passed.resize(end);
+    if (passed.empty() || passed != logon::CurrentSid()) {
         if (SUCCEEDED(com)) CoUninitialize();
         return 3;
     }

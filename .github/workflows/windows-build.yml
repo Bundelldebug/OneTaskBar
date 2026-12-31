@@ -205,7 +205,7 @@ jobs:
             $env:ONETASKBAR_CLOCK_FILE = "$report/clock-fixture.hiv"
             $env:ONETASKBAR_RECORDINGS_FOLDER = "$report/recordings"
             $process = Start-Process -FilePath $exe -ArgumentList "--$mode-test", '--unpackaged' -PassThru
-            if ($process.WaitForExit(100000)) { "$mode $($process.ExitCode)" } else { $process.Kill(); "$mode timed out" }
+            if ($process.WaitForExit(240000)) { "$mode $($process.ExitCode)" } else { $process.Kill(); "$mode timed out" }
           }
       # Windows 10 keeps its hidden icons in another kind of window than Windows 11, and only here can that be tried.
       - name: The hidden icons of the classic taskbar

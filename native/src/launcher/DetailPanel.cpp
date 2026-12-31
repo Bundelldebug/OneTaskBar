@@ -244,6 +244,7 @@ void DetailPanel::LoadSamsungApp(const HWND& window) {
 void DetailPanel::Load() {
     scroll = 0;
     appsPage = false;
+    blurEnabled = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["Blur"].Bool(true);
     draggedApp = -1;
     appVolumes.clear();
     asking = -1;
@@ -1204,8 +1205,7 @@ bool DetailPanel::SolidPlate(D2D1_COLOR_F& colour) const {
         return false;
     }
     if (page != L"sound") return false;
-    bool blurred = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["Blur"].Bool(true);
-    colour = D2D1::ColorF(colour::kOutputGround, blurred ? 0xF2 / 255.f : 1.f);
+    colour = D2D1::ColorF(colour::kOutputGround, blurEnabled ? 0xF2 / 255.f : 1.f);
     return true;
 }
 
@@ -1609,6 +1609,9 @@ std::optional<bool> DetailPanel::HandleDetailVisibility(UINT& message, WPARAM& w
             coverContext = nullptr;
             appVolumes.clear();
             outputs.clear();
+            KillTimer(surface.Handle(), kBlinkTimer);
+            KillTimer(surface.Handle(), kReloadTimer);
+            frame_timer::Stop(surface.Handle(), kSpinTimer);
         }
         if (!wParam && scan) {
             // DetailWindow: hiding the page stops its scan.

@@ -21,8 +21,9 @@ constexpr UINT32 kFallback = colour::kGlowOrange, kSilver = colour::kGlowSilver;
 
 UINT32 glow = kFallback;
 bool on = true, automatic = false;
+constexpr ULONGLONG kWallpaperRefreshMs = 300000, kWallpaperRetryMs = 5000;
 UINT32 wallpaperColour = kFallback;
-ULONGLONG wallpaperAt = 0;
+ULONGLONG wallpaperUntil = 0;
 
 double Hue(double r, double g, double b, double max, double delta) {
     if (max == r) return std::fmod((g - b) / delta + 6, 6.0);
@@ -48,21 +49,21 @@ UINT32 Extract(IWICBitmapSource* picture) {
     return WeighColorBuckets(pixels);
 }
 
-// The picture is looked at again at most every five minutes: reading it decodes the whole wallpaper.
+// The picture is looked at again at most every five minutes (or five seconds after a read failure).
 UINT32 FromWallpaper() {
     ULONGLONG now = GetTickCount64();
-    if (wallpaperAt && now - wallpaperAt < 300000) return wallpaperColour;
-    wallpaperAt = now;
+    if (wallpaperUntil && now < wallpaperUntil) return wallpaperColour;
     HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     Wallpaper wallpaper = Wallpaper::Read(info.rcMonitor);
-    // Not readable yet (asked before COM was ready): try again next time rather than glow silver for five minutes.
+    // Not readable yet (asked before COM was ready): back off briefly instead of retrying every paint call.
     if (!wallpaper.picture) {
-        wallpaperAt = 0;
+        wallpaperUntil = now + kWallpaperRetryMs;
         return wallpaperColour;
     }
     wallpaperColour = Extract(wallpaper.picture.Get());
+    wallpaperUntil = now + kWallpaperRefreshMs;
     return wallpaperColour;
 }
 

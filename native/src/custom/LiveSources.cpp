@@ -68,7 +68,7 @@ std::map<std::wstring, double> appProgress;  // program → 0..1
 std::map<std::wstring, bool> appAlerts;     // app id → its Windows taskbar button carries a badge
 std::atomic<ULONGLONG> claudeSignal{0};     // when Claude last flashed its window or sent a notification
 std::function<void()> quietSwitch;            // turns do not disturb off
-std::atomic<bool> discordMuted{false}, discordDeafened{false};
+std::atomic<bool> discordMuted{false}, discordDeafened{false}, micMuted{false};
 // the charger's and the Bluetooth device's items kept; when one was let go (its moment starts again then).
 std::atomic<bool> keepCharge{false}, keepBuds{false};
 std::atomic<ULONGLONG> letChargeGo{0}, letBudsGo{0};
@@ -767,8 +767,9 @@ bool DiscordDeafenName(const std::wstring& text);
 bool DiscordMuteName(const std::wstring& text);
 
 bool DisconnectControl(const std::wstring& text) {
-    return text == L"disconnect" || text == L"leave call" || text == L"disconnect call" ||
-           text == L"\uc5f0\uacb0 \uc885\ub8cc" || text == L"\ud1b5\ud654 \uc885\ub8cc";
+    return text.rfind(L"disconnect", 0) == 0 || text.rfind(L"leave call", 0) == 0 ||
+           text.rfind(L"\uc5f0\uacb0 \uc885\ub8cc", 0) == 0 || text.rfind(L"\ud1b5\ud654 \uc885\ub8cc", 0) == 0 ||
+           text.rfind(L"\uc5f0\uacb0 \ub04a\uae30", 0) == 0 || text.rfind(L"\ud1b5\ud654 \ub098\uac00\uae30", 0) == 0;
 }
 static void ReadDiscordControls(auto& automation, bool& muted, bool& deafened, bool& canLeave, auto& root) {
     VARIANT button, check;
@@ -855,9 +856,29 @@ struct ClaudeStopKey {
         return there;
     }
 
+    static bool HasWord(const std::wstring& text, const wchar_t* word) {
+        const size_t len = wcslen(word);
+        const auto isWordChar = [](wchar_t c) {
+            return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9');
+        };
+        for (size_t pos = text.find(word); pos != std::wstring::npos; pos = text.find(word, pos + len)) {
+            const bool leftOk = pos == 0 || !isWordChar(text[pos - 1]);
+            const bool rightOk = pos + len >= text.size() || !isWordChar(text[pos + len]);
+            if (leftOk && rightOk) return true;
+        }
+        return false;
+    }
+
+    static bool IsDictationOrRecording(const std::wstring& text) {
+        for (const wchar_t* skip : {L"dictation", L"record", L"받아쓰기", L"녹음", L"録音", L"音声入力", L"录音", L"听写"}) {
+            if (text.find(skip) != std::wstring::npos) return true;
+        }
+        return false;
+    }
+
     static bool Names(const std::wstring& text) {
-        return (text.find(L"stop") != std::wstring::npos && text.find(L"dictation") == std::wstring::npos &&
-                text.find(L"record") == std::wstring::npos) ||
+        if (IsDictationOrRecording(text)) return false;
+        return HasWord(text, L"stop") ||
                text.find(L"중지") != std::wstring::npos || text.find(L"停止") != std::wstring::npos;
     }
 };
@@ -1515,6 +1536,8 @@ static const Json& CachedLiveSettings() {
     return cached;
 }
 
+void RefreshMicMuted();
+
 static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& speeds, bool& acKnown, bool& wasAc,
     ULONGLONG& lastClaude, ULONGLONG& claudeSince, ULONGLONG& lastDownloads, ULONGLONG& chargeShown, bool& claudeAnswering) {
     std::wstring claudeTitle;
@@ -1544,6 +1567,7 @@ static void WatchSources(HRESULT& init, auto& automation, auto& lastSize, auto& 
             mic.clear();
             cam.clear();
             ReadCaptureDevices(settings, mic, cam, *captureDevices);
+            if (!mic.empty() && SUCCEEDED(init)) RefreshMicMuted();
         }
         bool call = false;
         RememberMicrophoneUse(mic);
@@ -1840,25 +1864,21 @@ Com<IAudioEndpointVolume> MicrophoneVolume() {
     return volume;
 }
 
+void RefreshMicMuted() {
+    BOOL muted = FALSE;
+    Com<IAudioEndpointVolume> volume = MicrophoneVolume();
+    if (volume && SUCCEEDED(volume->GetMute(&muted))) {
+        micMuted.store(muted != FALSE, std::memory_order_relaxed);
+    }
+}
+
 const wchar_t* kCameraConsent = L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam";
 
 }  // namespace
 
 bool MicrophoneMuted() {
-    // Read at most every 300 ms (a card being drawn asks every frame).
-    static ULONGLONG readAt = 0;
-    static bool last = false;
-    if (readAt && GetTickCount64() - readAt < 300) return last;
-    readAt = GetTickCount64();
-    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    BOOL muted = FALSE;
-    {
-        Com<IAudioEndpointVolume> volume = MicrophoneVolume();
-        if (volume) volume->GetMute(&muted);
-    }
-    if (SUCCEEDED(init)) CoUninitialize();
-    last = muted != FALSE;
-    return last;
+    // Updated on the LiveSources worker and after toggling mute so UI paints never run COM calls.
+    return micMuted.load(std::memory_order_relaxed);
 }
 
 bool DiscordMuted() { return discordMuted; }
@@ -1880,17 +1900,18 @@ static void DispatchLiveAction(auto& action) {
         if (!DiscordButton(DiscordDeafenName)) DiscordKeys('D');
         break;
     case LiveAction::DiscordLeave:
-        if (!DiscordButton([](const std::wstring& text) {
-                return text.rfind(L"연결 끊기", 0) == 0 || text.rfind(L"통화 나가기", 0) == 0 || text.rfind(L"disconnect", 0) == 0 || text.rfind(L"leave call", 0) == 0;
-            }))
+        if (!DiscordButton(DisconnectControl))
             Log("live", "Discord disconnect button not found");
         break;
     case LiveAction::Microphone: {
         Com<IAudioEndpointVolume> volume = MicrophoneVolume();
         BOOL muted = FALSE;
         if (volume && SUCCEEDED(volume->GetMute(&muted))) {
-            volume->SetMute(!muted, nullptr);
-            Log("live", muted ? "microphone unmuted" : "microphone muted");
+            const BOOL nextMuted = !muted;
+            if (SUCCEEDED(volume->SetMute(nextMuted, nullptr))) {
+                micMuted.store(nextMuted != FALSE, std::memory_order_relaxed);
+                Log("live", muted ? "microphone unmuted" : "microphone muted");
+            }
         }
         break;
     }

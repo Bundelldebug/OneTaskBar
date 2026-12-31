@@ -18,6 +18,11 @@ Bud NowBar::OutputOrigin() {
             moving = false;
             FrameClock::Instance().Stop(&activity);
             FrameClock::Instance().Stop(&sweep);
+            FrameClock::Instance().Stop(&swap);
+            swap = 1;
+            FrameClock::Instance().Stop(&waveFrames);
+            FrameClock::Instance().Stop(&leaveTime);
+            FrameClock::Instance().Stop(&mediaWidth);
             frame_timer::Stop(surface->Handle(), kTitleTimer);
             titleTimer = false;
             player.Stop(surface->Handle());

@@ -10,16 +10,16 @@ void TopBar::CreateFullscreenSource(auto& expect, const HMONITOR& monitor, const
     Surface source(L"One TaskBar owned fullscreen monitor fixture", false);
     source.Place(m.left, m.top, m.right - m.left, m.bottom - m.top);
     source.Show();
-    expect(companion_fullscreen::CoversMonitor(source.Handle(), monitor),
+    expect(companion_fullscreen::CoversMonitor(source.Handle(), monitor, true),
            "real owned full-monitor client and frame are recognized without changing foreground");
     SetWindowLongPtrW(source.Handle(), GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_MAXIMIZE | WS_VISIBLE);
     SetWindowPos(source.Handle(), nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE |
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     expect(IsWindowVisible(source.Handle()) && IsZoomed(source.Handle()) &&
-           !companion_fullscreen::CoversMonitor(source.Handle(), monitor),
+           !companion_fullscreen::CoversMonitor(source.Handle(), monitor, true),
            "monitor-sized maximized outer frame alone does not obscure the companion");
     source.Hide();
-    expect(!companion_fullscreen::CoversMonitor(source.Handle(), monitor), "a hidden window is not fullscreen");
+    expect(!companion_fullscreen::CoversMonitor(source.Handle(), monitor, true), "a hidden window is not fullscreen");
 }
 
 void TopBar::CheckFullscreenExit(auto& expect, auto& settings, auto& bar, float& opacity, bool& parked, bool& input,
