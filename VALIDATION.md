@@ -1,5 +1,24 @@
 # Validation
 
+## Headline title, icon refresh and ending the app, 2026-12-31 (not released, not installed)
+
+Code `d53f02d`, `aa3eb5a`, `8e0a435`. x64 `99B8759EEC40340AE146A56FAE6DFFBC0BC49C5568A5780D89E8D9640D155F5F`. All reports in `.qa-data/headline-1231`. "Before" is the released `22D45A1A...`; "new" is `463D854E1B97599F92005051372E1786D459B093EE2D90BF38514C2BA606820D` (without `8e0a435`), "last" is `99B8759E...`.
+- **Last build:** 35 related runs of `Test-All.ps1 -NoSessions`, 0 failed (`checks-last`). `463D854E` before it: 38 runs, 0 failed (`checks-new`). Not run: the whole matrix, the three sessions as a suite, the Rust tests (no Rust change), ARM64.
+- **New checks fail on the old code:** `nowbar-reference` 95/100 (second headline title, second classic title, long title held to 165; `checks-old`); `icons` 95/100 (told 5 more times in 5 looks; `icons-old`); `thread-lifetime` (window list and live worker wait for the window thread, 4 checks; `checks-exit-old`).
+- **Ending the app, found while measuring, both from `2f3b24a` and in 10.0.2 A1A1:**
+  - Hang: the installed app did not end for about 25 minutes after `--stop` (`hang/stacks.txt`): the live worker was in `GetWindowText` on a window of this program, the window thread in `StopLive` waiting for that worker. The check reproduces it on the old code; it passes on the new.
+  - Crash: at least 31 `c0000005` at offset `0x125240` on 2026-12-31, 21:05 to 22:26, when the installed app was stopped. Three dumps show a thread's end destroying the worker's per-thread window list. **Not reproduced on purpose:** the released file run as a test copy ended with code 0 in 5 of 5 short and 3 of 3 longer runs, as did the new one (`exit-runs`, `exit-long`). The evidence for the fix is that the destructor the dumps name is registered 3 times in the old program and not at all in the new. Not seen with the new file installed.
+- **Real use, UI 95, 32 s, cycles % of one core, rounds 1, 2, 3. No gain for the whole app is shown:**
+  - Idle: before `0.888, 1.430, 0.898`; new `2.297, 1.952, 0.873`. The high runs had more window-change messages, which explains it only in part; the rest is cause unknown.
+  - Music, the owner's headline: before `3.252, 1.359, 1.365`; new `3.816, 1.343, 1.362`.
+  - Answering: before `3.798, 3.442, 3.433`; new `5.389, 3.560, 3.561`. New is higher in all three, cause unknown.
+  - After an icon change, fresh start: before `0.864, 3.122, 0.940`; new `0.823, 2.376, 1.150`.
+  - After an icon change, panels used once: before `1.791, 4.021, 3.270, 1.508`; new `1.454, 4.229, (no run)`, last `1.479`. The four-second icon timer took 23, 19, 30, 20 ms of processor time in about 30 s before, and 3, 3, (no run), 2 ms after.
+  - Private memory about the same (168-170 MiB, music 194-206, panels used 200-210).
+  - Runs `used-new-3`, `used-before-4`, `used-new-4` gave no data: the installed app hung as above. The line `used new 3` in `results.txt` repeats the run before it and is not a measurement.
+- **Player motions**, late/moving: before `2/420, 2/420, 3/420`; new `4/418, 3/420, 4/418`; lost ms `17, 11, 17` and `24, 17, 21`. All passed; one or two more late pictures in each pair, cause unknown.
+- Not measured: DWM cycles, real use with `99B8759E` in the other states, another PC, other scales.
+
 ## Native 10.0.2 A1A1 release checks, 2026-12-31
 
 Code `26dbf15` (batches `7d17b40`, `04fb4da`, `37544d2`, `2f3b24a`, `26dbf15`).
