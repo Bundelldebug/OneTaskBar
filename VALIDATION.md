@@ -1,5 +1,13 @@
 # Validation
 
+## Native 10.0.1 A1A4 development, End task above closing (issue 46), 2026-12-31
+
+Code bedb978, installed 19B1A88A, before 9C1AEB73. Not released. Reports in `.qa-data/issue46-1231`.
+- With Windows' own switch `TaskbarEndTask` on, End task stands right above closing in an app's dock menu and no longer among the window's actions. Off or never set, the menu is as before. Read each time the menu opens.
+- Rust 160 passed, 5 ignored; the switch is read from a key of the test's own: missing, 1 and 0. `features` at UI 95 and 100 and `loc` passed (`good`), with a picture of the menu.
+- The new `features` checks fail on code broken on purpose (3408CEE0, `broken`): End task in both places, and offered for File Explorer.
+- Not run: the full checks, ARM64, and a right click on the real dock with the Windows switch on; it is off on this PC and was left so.
+
 ## Native 10.0.1 A1A4 release checks, 2026-12-30
 
 Published from 7b5e351 (code 1502261). Reports in `.qa-data/ship-a1a4`.
