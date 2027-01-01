@@ -1,6 +1,20 @@
 # Validation
 
-## Automatic player width, and seconds that move every second, 2027-01-01 (not released, not installed)
+## Native 10.0.2 A1A4 release checks, 2027-01-01
+
+Source `27a56ee`. x64 `5B1EFCC8AF27945F80C86768D12DE042698BC59316B167D20474F6511B91FD5E`, ARM64 `DADAB96FBCF83D1E07996271B9DE950CF993361B9B2A8E615B11B4B991A9A503` (cross-built, not run). Reports in `.qa-data/ship-10-0-2-a1a4`. A1A3 was only handed to the owner, never published.
+- **Rust:** 165 passed, 0 failed, 5 ignored. **Full `Test-All.ps1` on the released file:** 121 runs, 0 failed; Recovery, Panels, Runtime passed; music 3.34 %, 180.59 pictures a second, 210.09 MiB.
+- **Real use against A1A2, UI 95, 20 s, in turn, cycles % of one core (MiB), rounds 1, 2, 3. No gain; music costs slightly more:**
+  - Idle: A1A2 `1.6576 (166.66), 1.2972 (169.48), 1.0880 (168.38)`; A1A4 `1.2534 (170.00), 1.4238 (169.90), 1.5133 (170.02)`.
+  - Music: A1A2 `2.1822 (200.45), 1.7077 (202.85), 1.5613 (194.90)`; A1A4 `2.2835 (210.97), 1.8176 (209.31), 1.8053 (205.05)`. Higher in all three. The window thread used 225 to 316 ms of processor in 30 s before and 265 to 385 ms now, in the clock's tick and in looking for messages. Likely the chips now drawn every second while an assistant runs; not proved by a build without it.
+  - Answering, four rounds: A1A2 `5.0371, 4.0922, 3.8765, 8.5230`; A1A4 `3.8650, 8.9608, 3.8680, 4.2348`. The 8.9608 has a click on the dock by the owner in its log (17:49:13) and the window changes after it; a fourth pair was added for that, and its A1A2 run was high too, cause not looked into.
+- **Memory with music, 60 s, one run each:** A1A2 196.54 to 208.96 MiB, A1A4 202.58 to 212.03; 3.7106 % and 3.6492 %. Both climb, the new one not faster. Why they climb: cause unknown.
+- **Player motions**, late/moving: A1A2 `2/418, 1/419, 2/417`, A1A4 `1/418, 0/419, 0/422`; lost ms `12, 6, 13` and `6, 0, 0`. All passed.
+- **Packages:** Setup.exe `d2124c465cf2ea17a4113f94b9775aee544a55115ca1b74e0fad35997b6e4355`, Portable-x64.zip `826bc3b0848c76dbf98d4ef90bdc70ae2e921199dafbb2bea398ad9426bf48ba`, Setup-arm64.exe `ce26e6512366ec37fcc8b1e87c2371fd038aa707ec78a58909abe08b67969afd`, Portable-arm64.zip `fdd9f92b4c9e35913d5c851bc6065ac0b0acdbeb0406be3f202e1043f8d44476`.
+- **Installed here**, hash equal, app and guard running, no crash or hang event while A1A2 was replaced.
+- Not measured: a real ARM64 or Windows 10 PC, the owner's laptop, a really minimized assistant or clock app, DWM cycles.
+
+## Automatic player width, and seconds that move every second, 2027-01-01 (released in 10.0.2 A1A4)
 
 Program `EF667FC3BF0A7587CC8119FAC6F6EE6342A2B39F601FDFB87F3EAD63499D9D0A`. Reports in `.qa-data/laptop-0101`. No full suite, no measurement of processor or memory.
 - **Width.** The owner's picture (scale 1.0417) had a player 160.8 wide with nothing beside it: the saved `NowBarMediaWidth`, which the owner then confirmed. The entry below fixed another case. New `NowBarMediaWidthAuto`: on when neither it nor a width is saved; a width saved before stays. Automatic is 164 to 306 by the title, in all three styles. `nowbar-reference` goes through the settings file: nothing 164/306, 160 saved 160/160, 220 saved 220/220, 220 and automatic 164/306. A first run with the saved width always winning failed on the then wanted rule (`w-old`), which was replaced by this one.
@@ -10,7 +24,7 @@ Program `EF667FC3BF0A7587CC8119FAC6F6EE6342A2B39F601FDFB87F3EAD63499D9D0A`. Repo
 - The first version of the picture check could not fail, because the running light moved in the picture; it now compares the words only.
 - Related checks (`related2`): 32 runs, 0 failed. `auto1` nowbar-reference-100 ended with 143: cut off by a 100 s limit on my command.
 
-## The headline player on a laptop, and a shorter suite, 2027-01-01 (not released, not installed)
+## The headline player on a laptop, and a shorter suite, 2027-01-01 (released in 10.0.2 A1A4)
 
 Program `492643C5215B4112759646F74F2D975C73496D587CF23C15509F053AE570E5AB`. Reports in `.qa-data/laptop-0101`.
 - **Cause, reproduced:** the dock drawn so large that this screen is 1280 or 1536 DIP across (`style::ProbeDockZoom`). With two live items the row reserved 2 x 158 for them and counted the player as 132, so it became 148 of the 306 it wanted (apps centred), 222 and 236 (apps at the left). With none or one it was 306. A wide screen has room for all, which is why this PC never showed it. That this is what the owner's laptop shows is not confirmed there; a width saved in its settings (`NowBarMediaWidth`) would also hold it short.
