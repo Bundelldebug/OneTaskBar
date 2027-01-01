@@ -153,7 +153,7 @@ void DockDisplays::PrepareAlignmentFixture(auto& check, auto& original) {
 }
 
 void DockDisplays::CheckChipPlacement(auto& dock, auto& bar, auto& chips) {
-    bar.reserve = [&](float gap, bool media) { return chips.Reserved(gap, media); };
+    bar.reserve = [&](float gap, float media) { return chips.Reserved(gap, media); };
     bar.spaceChanged = [&](float length) { dock.SetMediaSpace(length); };
     bar.placed = [&] { chips.Refresh(); };
     bar.freeSpan = [&](float& left, float& right) {
@@ -215,7 +215,7 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
         auto filledCapacity = [&](float left, bool verify) {
             return CheckDockGeometry(capacityScenes, check, dock, bar, chips, info, scale, width, left, verify);
         };
-        const float reserved = chips.Reserved(line.gap, true);
+        const float reserved = chips.Reserved(line.gap, line.mediaWidth);
         check(L"Media reserves only its actual group width", std::abs(dock.mediaSpace - folded.w - reserved) < 1);
         const float groupLeft = chips.chips.empty() ? folded.x : std::min(folded.x, chips.chips.front().x);
         const float groupRight = chips.chips.empty() ? folded.x + folded.w : std::max(folded.x + folded.w, chips.chips.back().x + chips.chips.back().w);
@@ -278,6 +278,83 @@ void DockDisplays::CheckStartAlignment(auto& capacityScenes, auto& check) {
     }
 }
 
+// The headline player on a screen as wide as a laptop's, alone and beside live items: a long title keeps its room.
+void DockDisplays::CheckLaptopHeadline(auto& check, const Json& original) {
+    constexpr float kLaptops[] = {1280, 1536};  // 1920 across at 150 and 125 %
+    for (const bool left : {false, true}) {
+        Json laptop = original;
+        laptop.Set("DockAlignLeft", Json::Of(left));
+        laptop.Set("DockEdge", Json::Of(3.0));
+        laptop.Set("DexDesktop", Json::Of(false));
+        laptop.Set("ShowNowBar", Json::Of(true));
+        laptop.Set("NowBarStyle", Json::Of(2.0));
+        laptop.Set("NowBarStack", Json::Of(0.0));
+        laptop.Set("NowBarRound", Json::Of(0.0));
+        laptop.Set("NowBarDummyMedia", Json::Of(false));
+        laptop.Set("MediaBesideTray", Json::Of(false));
+        laptop.Remove("NowBarMediaWidth");
+        for (const auto* key : {"LiveCall", "LivePhone", "LiveSteam", "LiveClaude", "LiveAntigravity", "LiveChatGPT", "LiveGemini", "LiveTransfer", "LivePrivacy", "LiveQuiet", "LiveCharging", "LiveBuds"})
+            laptop.Set(key, Json::Of(false));
+        data::Save(L"settings.json", laptop);
+        for (const float wide : kLaptops) {
+            style::Reload();
+            MONITORINFO info{sizeof(info)};
+            GetMonitorInfoW(style::DockMonitor(), &info);
+            Dock dock(false);
+            DeregisterShellHookWindow(dock.apps.Handle());
+            NowBar bar([&] { return dock.StartX(); }, [&] { return dock.Top(); });
+            ActivityChips chips([&] {
+                const auto line = bar.DockLine();
+                return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap, line.origin, line.centre, line.middle, line.roomLeft, line.roomRight, line.mediaWidth};
+            }, [&] { return dock.Monitor(); });
+            bar.reserve = [&](float gap, float media) { return chips.Reserved(gap, media); };
+            bar.spaceChanged = [&](float length) { dock.SetMediaSpace(length + chips.SideLength(length > 0)); };
+            bar.placed = [&] { chips.Refresh(); };
+            bar.slot = [&] { return chips.MediaSlot(); };
+            bar.round = [&] { return chips.MediaRound(); };
+            bar.statusWide = [&] { return dock.StatusWide(); };
+            bar.freeSpan = [&](float& from, float& to) {
+                if (!dock.AppsLeft() || dock.AppsRight() < 0 || dock.StatusLeft() < 0) return false;
+                from = dock.AppsRight();
+                to = dock.StatusLeft();
+                return true;
+            };
+            const auto sample = dock.all.empty() ? Dock::Item{} : dock.all.front();
+            dock.all.resize(48, sample);
+            const auto across = [&] { return (info.rcMonitor.right - info.rcMonitor.left) / dock.apps.Scale(); };
+            dock.Layout();
+            style::ProbeDockZoom(across() * style::DockZoom() / wide);  // the dock reads the settings when it is made
+            for (const int live : {0, 1, 2}) {
+                activity::Probe(live > 0);
+                if (live == 1) activity::Dismiss(activity::Kind::Stopwatch);
+                bar.ProbeShow(false);
+                bar.media.title = L"A title that is a good deal longer than any capsule has room for, so that it runs along";
+                dock.Layout();
+                for (int pass = 0; pass < 2; ++pass) chips.Refresh(), bar.Refresh(), PumpAlignment(200);
+                const auto box = bar.Fit(false);
+                check(L"The dock is laid out on a screen as wide as a laptop's", std::abs(across() - wide) < 1);
+                const float wanted = bar.HeadlineWidth(), gap = bar.DockLine().gap;
+                char line[160];
+                snprintf(line, sizeof(line), "%s %.1f wide, %zu live: %.1f of %.1f, room %.1f, beside it %.1f", left ? "left" : "centred", across(), activity::List().size(), box.w, wanted, gap,
+                         chips.Reserved(gap, wanted));
+                Log("laptop", line);
+                check(L"The headline player keeps its length on a laptop's screen", box.w >= wanted - 1 && !chips.MediaRound());
+                if (live == 2 && wide == kLaptops[0]) SaveProbeScreen(DataFolder() + (left ? L"\\laptop-left.png" : L"\\laptop-centred.png"));
+            }
+            activity::Probe(false);
+            bar.placed = nullptr;
+            bar.reserve = nullptr;
+            bar.spaceChanged = nullptr;
+            bar.statusWide = nullptr;
+            bar.slot = nullptr;
+            bar.freeSpan = nullptr;
+            bar.round = nullptr;
+        }
+    }
+    data::Save(L"settings.json", original);
+    style::Reload();
+}
+
 bool DockDisplays::CheckAlignment() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     bool passed = true;
@@ -314,7 +391,7 @@ bool DockDisplays::CheckAlignment() {
             const auto line = bar.DockLine();
             return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap, line.origin, line.centre, line.middle, line.roomLeft, line.roomRight, line.mediaWidth};
         }, [&] { return dock.Monitor(); });
-        bar.reserve = [&](float gap, bool media) { return chips.Reserved(gap, media); };
+        bar.reserve = [&](float gap, float media) { return chips.Reserved(gap, media); };
         bar.spaceChanged = [&](float length) { dock.SetMediaSpace(length + chips.SideLength(length > 0)); };
         bar.placed = [&] { chips.Refresh(); };
         bar.statusWide = [&] { return dock.StatusWide(); };
@@ -358,6 +435,7 @@ bool DockDisplays::CheckAlignment() {
         bar.spaceChanged = nullptr;
         bar.statusWide = nullptr;
     }
+    CheckLaptopHeadline(check, original);
     return ApplyAlignmentSettings(passed, checks, capacityScenes, check, original);
 }
 }  // namespace otb

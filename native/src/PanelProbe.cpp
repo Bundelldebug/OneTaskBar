@@ -873,7 +873,7 @@ void RunChipsTest() {
             return DescribeChipRow(bar);
         },
         [] { return style::DockMonitor(); });
-    bar.reserve = [&chips](float gap, bool playing) { return chips.Reserved(gap, playing); };
+    bar.reserve = [&chips](float gap, float playing) { return chips.Reserved(gap, playing); };
     bar.spaceChanged = [&dock, &chips](float length) { dock.SetMediaSpace(length + chips.SideLength(length > 0)); };
     bar.placed = [&chips] { chips.Refresh(); };
     chips.changed = [&bar] { bar.Reload(); };

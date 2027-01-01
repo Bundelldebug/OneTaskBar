@@ -37,7 +37,7 @@ public:
         float mediaRoom = 0;
     };
     // `gap`: the room (DIPs) from the screen's margin to the start piece; `waiting`: activities besides the media.
-    static Plan Arrange(float gap, bool media, int waiting);
+    static Plan Arrange(float gap, float media, int waiting);  // media: the length the player wants, 0 without it
     // --activity-test
     static bool SelfTest(std::string& report);
     static bool CheckClock();
@@ -66,7 +66,7 @@ public:
     void Fold();
     bool Expanded() const { return open >= 0; }
     // Actual chip width, including the leading media gap only when media is present.
-    float Reserved(float gap, bool media) const;
+    float Reserved(float gap, float media) const;
     // The chips' length down a side dock.
     float SideLength(bool media) const;
     std::function<void()> expanding;
@@ -268,6 +268,7 @@ private:
     bool alwaysRound = false, headlineStyle = false, cardRim = false;
     // Where the answering light's track begins: beside the headline tile, not under it.
     float LoadingLead() const { return headlineStyle ? 48.f : 16.f; }
+    bool openChosen = false;  // NowBarOpen is in the settings
     int openPrefer = 0;  // NowBarOpen: the one kept open among rounds — 0 the leftmost, 1 the screen's middle, 2 the rightmost
     bool mediaRound = false;
     bool mediaWas = false;  // the media capsule was in the row at the last layout

@@ -46,7 +46,8 @@ double Smooth(double t) {
 
 // wider chips for two lines (the name on top, the time or detail below, thinner), as the Galaxy Now Bar.
 constexpr float kHigh = 44, kWide = 150, kRound = 44, kSpace = 8, kMargin = 12;
-constexpr float kMediaFull = 132, kMediaSmall = 84;
+constexpr float kRounding = .5f;  // a row's room comes back from the dock's own sums
+constexpr float kMediaFull = 132;  // the player beside a side dock, where its length takes no room
 constexpr float kCardWidth = 304, kCardHeight = 68;
 constexpr float kRoom = 34;  // the window's spare room on both sides, for a pulled chip
 constexpr UINT_PTR kClock = 1, kPeekTimer = 2, kKeyState = 3, kCardFrames = 7, kHold = 8, kCopyFold = 62;
@@ -186,29 +187,25 @@ void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activit
 }
 }  // namespace
 
-ActivityChips::Plan ActivityChips::Arrange(float gap, bool media, int waiting) {
-    // Three in all while they fit (full, else round), otherwise two (full, else round); two even when the room is
-    // short of that.
-    // as many as the room takes (no longer three at most).
-    int count = waiting;
-    auto room = [&](int chips, bool round) {
-        float wide = round ? kRound : kWide;
-        float own = chips * wide + std::max(0, chips - 1) * kSpace;
-        return media ? own + (chips ? kSpace : 0) + (round ? kMediaSmall : kMediaFull) : own;
+ActivityChips::Plan ActivityChips::Arrange(float gap, float media, int waiting) {
+    // As many as the room takes, full, else round. The player keeps the length it wants: the items beside it turn round,
+    // then fewer, before it gets shorter. Only where not even one round item fits beside it does it give way.
+    auto row = [&](int chips, bool round, float player) {
+        float own = chips * (round ? kRound : kWide) + std::max(0, chips - 1) * kSpace;
+        return player > 0 ? own + (chips ? kSpace : 0) + player : own;
     };
-    Plan plan;
-    for (int chips = count; chips >= 0; --chips) {
-        bool two = chips + (media ? 1 : 0) <= 2;
+    auto planned = [&](int chips, bool round) {
+        Plan plan;
+        plan.chips = chips;
+        plan.round = round;
+        plan.mediaRoom = gap - chips * ((round ? kRound : kWide) + kSpace);
+        return plan;
+    };
+    for (int chips = waiting; chips > 0; --chips)
         for (bool round : {false, true})
-            if (room(chips, round) <= gap || (two && round)) {
-                plan.chips = chips;
-                plan.round = round;
-                plan.mediaRoom = gap - chips * ((round ? kRound : kWide) + kSpace);
-                return plan;
-            }
-    }
-    plan.mediaRoom = gap;
-    return plan;
+            if (row(chips, round, media) <= gap + kRounding) return planned(chips, round);
+    const int least = media > 0 ? 1 : 2;  // shown even when the room is short of that
+    return planned(std::min(waiting, least), waiting > 0);
 }
 
 bool ActivityChips::SelfTest(std::string& report) {
@@ -217,12 +214,22 @@ bool ActivityChips::SelfTest(std::string& report) {
         all = all && ok;
         report += std::string(name) + (ok ? " ok; " : " FAIL; ");
     };
-    Plan plan = Arrange(900, true, 3);
+    Plan plan = Arrange(900, kMediaFull, 3);
     check(plan.chips == 3 && !plan.round, "threeWithMedia");
-    plan = Arrange(900, false, 3);
+    plan = Arrange(900, 0, 3);
     check(plan.chips == 3 && !plan.round, "threeWithout");
-    plan = Arrange(900, true, 0);
+    plan = Arrange(900, kMediaFull, 0);
     check(plan.chips == 0 && plan.mediaRoom == 900, "mediaAlone");
+    // A row with room for a long player and one item: two items turn round, and more than fit round are fewer.
+    const float player = 2 * kMediaFull, one = player + kSpace + kWide;
+    plan = Arrange(one, player, 1);
+    check(plan.chips == 1 && !plan.round && plan.mediaRoom >= player, "playerAndOne");
+    plan = Arrange(one, player, 2);
+    check(plan.chips == 2 && plan.round && plan.mediaRoom >= player, "playerAndTwo");
+    plan = Arrange(one, player, 9);
+    check(plan.chips >= 2 && plan.chips < 9 && plan.round && plan.mediaRoom >= player, "playerAndMany");
+    plan = Arrange(player, player, 2);
+    check(plan.chips == 1 && plan.round, "noRoomBesidePlayer");
     return all;
 }
 
@@ -249,17 +256,17 @@ ActivityChips::~ActivityChips() {
 
 HWND ActivityChips::Handle() const { return surface->Handle(); }
 
-float ActivityChips::Reserved(float gap, bool media) const {
+float ActivityChips::Reserved(float gap, float media) const {
     if (stack) return 0;
     int waiting = int(activity::List().size());
     Plan plan = Arrange(gap, media, waiting);
     const float length = plan.chips * ((plan.round ? kRound : kWide) + kSpace);
-    return length - (!media && plan.chips ? kSpace : 0.f);
+    return length - (media <= 0 && plan.chips ? kSpace : 0.f);
 }
 
 float ActivityChips::SideLength(bool media) const {
     const int waiting = int(activity::List().size());
-    if (style::DockVertical()) return float(Arrange(1000, media, waiting).chips) * (kHigh + kSpace);
+    if (style::DockVertical()) return float(Arrange(1000, media ? kMediaFull : 0, waiting).chips) * (kHigh + kSpace);
     if (style::DockBottomLeft() || waiting <= 0) return 0.f;
     if (stack) return media ? 0.f : kWide;
     // Reserve bounded horizontal room beside the centered dock so live chips don't crush media on laptops.
@@ -476,6 +483,7 @@ void ActivityChips::ReadChipOrder() {
         headlineStyle = settings["NowBarStyle"].Number(1) == 2 && !style::DockVertical();
         alwaysRound = settings["NowBarRound"].Number(0) == 1;
         openPrefer = std::clamp(int(settings["NowBarOpen"].Number(0)), 0, 2);
+        openChosen = settings.Has("NowBarOpen");
     }
     // the row's order by kind — a kind not in it yet goes to the right end; one that went and was never
     // placed by hand leaves it (so it comes back at the right end too).
@@ -754,7 +762,7 @@ void ActivityChips::LayoutChips() {
 }
 
 bool ActivityChips::BuildChipPlan(auto& placement, auto& all, bool& side) {
-    Plan plan = Arrange(placement.gap, placement.media, int(all.size()));
+    Plan plan = Arrange(placement.gap, placement.media ? kMediaFull : 0, int(all.size()));
     round = plan.round || side;
     int n = plan.chips;
     if (n <= 0) return true;
@@ -867,7 +875,11 @@ void ActivityChips::ArrangeChipSequence(auto& placement, auto& all, bool& mediaI
     };
     int total = int(all.size()), chipCount = total;
     int mode = alwaysRound ? 1 : 0;
-    while (mode < 2 && need(chipCount, mode) > room) ++mode;
+    while (mode < 2 && need(chipCount, mode) > room + kRounding) {
+        // The player stays open; the last place takes turns instead.
+        if (mode == 1 && mediaIn && chipCount > 1 && !alwaysRound) --chipCount;
+        else ++mode;
+    }
     while (chipCount > 1 && need(chipCount, mode) > room) --chipCount;
     if (chipCount <= 0 && total > 0) chipCount = 1;
     round = mode != 0;
@@ -884,7 +896,9 @@ void ActivityChips::ArrangeChipSequence(auto& placement, auto& all, bool& mediaI
     };
     int opened = -1;
     if (mode == 1 && !sequence.empty()) {
-        CenterChipRow(sequence, widthAt, startOf, opened);
+        // Short of room the player is the one that stays open, unless another was chosen in the settings.
+        if (mediaIn && !alwaysRound && !openChosen) opened = int(std::find(sequence.begin(), sequence.end(), L"M") - sequence.begin());
+        else CenterChipRow(sequence, widthAt, startOf, opened);
     }
     ArrangeExpandedRow(placement, mediaIn, mediaWidth, mode, sequence, widthAt, startOf, opened);
 }

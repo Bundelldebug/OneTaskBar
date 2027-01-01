@@ -198,7 +198,7 @@ void DockDisplays::ConnectDisplayBar(auto& entry, auto& dock, auto& bar) {
 
 void DockDisplays::ConnectDisplayChips(auto& entry, auto& parts, auto& dock, auto& bar) {
     auto* chips = entry.chips.get();
-    bar->reserve = [chips](float gap, bool playing) { return chips->Reserved(gap, playing); };
+    bar->reserve = [chips](float gap, float playing) { return chips->Reserved(gap, playing); };
     bar->spaceChanged = [dock, chips](float length) { dock->SetMediaSpace(length + chips->SideLength(length > 0)); };
     bar->placed = [chips] { chips->Refresh(); };
     bar->unfolding = [chips] { chips->Fold(); };

@@ -19,13 +19,15 @@
 ## 검사
 
 ```powershell
-./native/tools/Test-All.ps1 -Report .qa-data/<새 폴더>                    # 전체 검사와 실사용 세션, 약 10분
+./native/tools/Test-All.ps1 -Report .qa-data/<새 폴더>                    # 전체 검사와 실사용 세션, 약 8분
 ./native/tools/Test-All.ps1 -Report .qa-data/<새 폴더> -Modes loc,options -NoSessions
 ./native/tools/Test-All.ps1 -Report .qa-data/<새 폴더> -OneByOne -NoSessions   # 모두 진짜 화면에서 차례로, 약 24분. 결과가 의심스럽거나 유리를 사진으로 볼 때
 ```
 
 - 화면 픽셀을 보고 판정하는 검사는 진짜 화면에서 차례로 돌고, 나머지는 각자 숨은 데스크톱에서 나란히 돕니다(목록은 `Test-All.ps1` 위쪽). 화면 픽셀은 `probe_screen::Read()`로만 읽습니다. 숨은 데스크톱에서 부르면 코드 86으로 실패하므로, 새 검사가 86이면 `$screen`에 넣거나 `check_part`로 나눕니다.
 - 숨은 데스크톱의 사진(`probe_screen::Open()`)은 배경이 까맣고 흐림이 없습니다. 유리와 바탕 비침은 이 사진으로 판단하지 않습니다.
+- **평소에는 관련 검사만** `-Modes … -NoSessions`로 돌립니다(대개 30초 안팎). 전체 검사는 배포 전이나 여러 곳에 걸친 변경을 마칠 때 한 번만 돌리고, 나중에 다시 돌릴 것이 분명하면 먼저 돌리지 않습니다.
+- 진짜 화면을 쓰는 검사 중 자리가 겹치지 않는 것은 `$places`의 줄끼리 함께 돕니다. 새로 넣을 때는 창 자리가 겹치지 않는지 보고 세 번 돌려 봅니다.
 - `Test-All.ps1`은 한 번에 하나만 돌리고, 빌드와 동시에 돌리지 않습니다. 보고서는 `summary.json`부터 보고 실패한 것만 자세히 읽습니다.
 - 실패하면 사진을 먼저 봅니다. 소유자의 창이나 포인터가 가렸을 수 있지만, 확인하기 전에는 그렇게 단정하지 않습니다.
 - 데이터 사본은 `%LOCALAPPDATA%\OneTaskBar\Data`의 `*.json`으로 만들고 `ONETASKBAR_DATA_FOLDER`로 넘깁니다. C#의 `OneTaskBar.exe`가 실행 중이면 네이티브 앱은 데이터를 쓰지 않습니다.

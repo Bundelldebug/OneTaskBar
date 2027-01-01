@@ -156,8 +156,9 @@ NowBar::Box NowBar::FitPopupCover(bool& open, MONITORINFO& info, float& scale, f
     }
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
     float gap = style::DockBottomLeft() ? live_layout::CentreRoom(screenWidth) : std::max(1.f, startX - 24);
-    float taken = reserve ? reserve(gap, true) : 0.f;
-    float limit = std::max(1.f, std::min(headlineStyle ? HeadlineWidth() : mediaWidth, gap - taken));
+    const float wanted = headlineStyle ? HeadlineWidth() : mediaWidth;
+    float taken = reserve ? reserve(gap, wanted) : 0.f;
+    float limit = std::max(1.f, std::min(wanted, gap - taken));
     // Both styles keep the width chosen in the settings (NowBarMediaWidth): a short title no longer shrinks the capsule,
     // and a long one scrolls inside it. Only a lack of room makes it smaller.
     float compact = referenceStyle ? limit : limit < 84 ? std::min(kCompact, limit) : limit;
@@ -352,7 +353,7 @@ void NowBar::ResolveMediaBesideTray(auto& settings, bool& wanted) {
             const float room = live_layout::CentreRoom((screen.rcMonitor.right - screen.rcMonitor.left) / surface->Scale());
             // CentreRoom is a planning limit; reserve only the pieces actually shown.
             length = wanted ? Fit(false).w : 0.f;
-            if (reserve) length += reserve(room, wanted);
+            if (reserve) length += reserve(room, !wanted ? 0.f : headlineStyle ? HeadlineWidth() : mediaWidth);
         }
         spaceChanged(length);
     }

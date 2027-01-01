@@ -28,6 +28,8 @@ bool ValueNumbers();
 bool LiquidBackdrop(bool dock, float& blur, float& saturation);
 // DockSizing.Zoom (DockScalePercent 60..140) and the band the dock takes (DockSizing.Reserved, DIPs).
 float DockZoom();
+// Checks: the dock drawn so large that the screen is as wide as a smaller one, until the next Reload.
+void ProbeDockZoom(float zoom);
 // The Dex desktop style (DexDesktop with UI 9.5 or later): a 42 DIP bar across the bottom.
 inline bool dexStyle = false;
 inline bool companionBar = false;  // bottom dock stays primary; its saved legacy edge/layout is untouched

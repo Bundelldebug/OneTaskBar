@@ -1,6 +1,6 @@
 # Every isolated check on one frozen program, then the sessions that put it in the installed app's place for a while and
 # bring the installed app back. Nothing else may show windows or build meanwhile. Checks that judge pixels of the screen
-# take turns on it; the others run beside them, each on a desktop of its own. -OneByOne runs every check whole, one after
+# take turns on it, those in places of their own together; the others run beside them, each on a desktop of its own. -OneByOne runs every check whole, one after
 # another on the screen (three times as long): for when a result is in doubt.
 #   ./native/tools/Test-All.ps1 -Report .qa-data/<new folder> [-Executable native/out/OneTaskBarNative.exe] [-Modes loc,dex] [-NoSessions]
 param([Parameter(Mandatory)][string]$Report, [string]$Executable = 'native/out/OneTaskBarNative.exe', [string[]]$Modes, [switch]$NoSessions, [switch]$OneByOne)
@@ -20,6 +20,16 @@ $screen = 'bar-widgets buds dex dock-power flight island-reference media-art now
 $split = 'clock-controls dock-row-motion features options widgets' -split ' '
 $apart = 'activity activity-output band chips display-parts dock-alignment dock-edges drop fullscreen hud icons island island-order launch linked-apps live-cards live-notifications loading media-logo notice nowbar-order oriel output-devices pinned-tray power-cadence preferences recent-apps reference-ui start-phone topbar-output topbar-power touch widget-displays work-area' -split ' '
 $shown = $screen + $split + $apart
+# Of those on the screen these use places that do not meet and never take the foreground: each line is a queue of its own.
+# The others fill the screen and go one at a time afterwards. Looked at on a screen of this size; on a smaller one the
+# places would meet, and all go one at a time.
+$places = @(
+    @('nowbar-reference'),
+    @('clock-controls'),
+    @('bar-widgets', 'island-reference'),
+    @('topbar-art', 'dock-power')
+)
+$placesNeed = @{ Width = 2560; Height = 1440 }
 if ($Modes) {
     # "pwsh -File" hands a list over as one text. A name that is not known would run nothing and look like a pass.
     $Modes = @($Modes -split ',' | ForEach-Object Trim | Where-Object { $_ })
@@ -64,7 +74,7 @@ function New-Run([string]$Mode, [int]$Look, [string]$Part, [switch]$Apart) {
     $name = "$Mode-$Look" + $(if ($Part) { "-$Part" })
     $probe = "native\tools\Test-NativeProbe.ps1 -Executable `"$exe`" -Mode $Mode -Report `"$Report\matrix\$name`" -UIVersion $Look -Timeout 240" + $(if ($Part) { " -Part $Part" })
     [pscustomobject]@{
-        Name = $name; Folder = "$root"; Desktop = $(if ($Apart) { "otb-check-$PID-$name" })
+        Name = $name; Mode = $Mode; Folder = "$root"; Desktop = $(if ($Apart) { "otb-check-$PID-$name" })
         Command = "cmd.exe /s /c `"powershell.exe -NoProfile -ExecutionPolicy Bypass -File $probe > `"$Report\matrix\$name.log`" 2>&1`""
     }
 }
@@ -77,6 +87,9 @@ $follow = {
     }
 }
 $looks = 95, 100
+Add-Type -AssemblyName System.Windows.Forms
+$size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+if ($OneByOne -or $size.Width -lt $placesNeed.Width -or $size.Height -lt $placesNeed.Height) { $places = @() }
 $onScreen = [Collections.Generic.List[object]]::new(); $beside = [Collections.Generic.List[object]]::new(); $lanes = [Collections.Generic.List[object]]::new()
 $beside.Add(@{ Runs = @($plain | ForEach-Object { New-Run $_ 95 }) })
 foreach ($mode in $shown) {
@@ -102,7 +115,13 @@ try {
         $beside | ForEach-Object -Parallel $follow -ThrottleLimit $beside.Count -AsJob
         if ($lanes.Count) { $lanes | ForEach-Object -Parallel $follow -ThrottleLimit ([math]::Max(1, [Environment]::ProcessorCount / 4)) -AsJob }
     )
-    $done = @(@{ Runs = $onScreen } | ForEach-Object $follow)
+    $queues = @(foreach ($place in $places) {
+        $runs = @(foreach ($mode in $place) { $onScreen | Where-Object { $_.Mode -eq $mode } })
+        if ($runs) { @{ Runs = $runs } }
+    })
+    $done = @(if ($queues) { $queues | ForEach-Object -Parallel $follow -ThrottleLimit $queues.Count })
+    $placed = @($queues | ForEach-Object { $_.Runs.Name })
+    $done += @(@{ Runs = @($onScreen | Where-Object { $_.Name -notin $placed }) } | ForEach-Object $follow)
     $done += @($jobs | Wait-Job | Receive-Job)
     $jobs | Remove-Job
 } finally { $env:PSModulePath = $module }

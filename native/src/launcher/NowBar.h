@@ -86,7 +86,7 @@ public:
     std::function<void()> widgetMediaChanged;
     std::function<void()> mediaChanged;  // the media flight looks again
     // The live activities beside it: the room they take from the capsule's, and a note after it is placed again.
-    std::function<float(float gap, bool media)> reserve;
+    std::function<float(float gap, float media)> reserve;  // media: the length it wants, 0 without it
     std::function<void()> placed;
     std::function<void()> starting;  // the menu's Clock entry was chosen
     std::function<void()> unfolding, folded;

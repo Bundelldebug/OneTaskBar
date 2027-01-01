@@ -525,7 +525,7 @@ struct ShellSession {
             },
             [] { return style::DockMonitor(); }));
         ActivityChips* beside = chips.get();
-        media->reserve = [beside](float gap, bool playing) { return beside->Reserved(gap, playing); };
+        media->reserve = [beside](float gap, float playing) { return beside->Reserved(gap, playing); };
         media->spaceChanged = [owner, beside](float length) { owner->SetMediaSpace(length + beside->SideLength(length > 0)); };
         media->placed = [beside] { beside->Refresh(); };
         media->unfolding = [beside] { beside->Fold(); };

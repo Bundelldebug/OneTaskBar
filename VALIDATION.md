@@ -1,5 +1,15 @@
 # Validation
 
+## The headline player on a laptop, and a shorter suite, 2027-01-01 (not released, not installed)
+
+Program `492643C5215B4112759646F74F2D975C73496D587CF23C15509F053AE570E5AB`. Reports in `.qa-data/laptop-0101`.
+- **Cause, reproduced:** the dock drawn so large that this screen is 1280 or 1536 DIP across (`style::ProbeDockZoom`). With two live items the row reserved 2 x 158 for them and counted the player as 132, so it became 148 of the 306 it wanted (apps centred), 222 and 236 (apps at the left). With none or one it was 306. A wide screen has room for all, which is why this PC never showed it. That this is what the owner's laptop shows is not confirmed there; a width saved in its settings (`NowBarMediaWidth`) would also hold it short.
+- **Now:** the player's length comes first; items turn round, then take turns. 306 in all 12 cases (305.8 in one, rounding). Pictures: `laptop.png`, the two upper rows before, the two lower after.
+- **The check fails on the old arithmetic:** `old`, `dock-alignment` 95/100; passes in `new`. The first version of the check did not reach the laptop's width, because the dock read its size again when made; found in its picture, and it now checks the width itself. The runs `a` to `c` are from that version.
+- **Full suite:** 121 runs, 0 failed, Recovery, Panels, Runtime passed, installed app back; music 1.5674 %, 180.56 pictures a second, 195.7 MiB. No named check of the suite before is missing or has another result.
+- **Time:** 488 s with the sessions (612 s before), 297 s without (421 s). Screen checks in places of their own run together. `buds` and `dock-row-motion` were tried there and failed in both tries, because the player's window lies over their places; they go alone again. The queues kept passed 3 of 3, then in the full suite.
+- Not measured: processor and memory against the version before, a real laptop.
+
 ## A faster check suite, 2027-01-01 (tools and checks only, not released, not installed)
 
 `native/tools/Test-All.ps1`. Program `9F44129698666F9349ACF92DBF3E3F900E28F45F8035315409E65BBD3F55B793`. Reports in `.qa-data/faster-1231`; the old way is `.qa-data/ship-10-0-2-a1a2/full` (program `C320CEB1`).
