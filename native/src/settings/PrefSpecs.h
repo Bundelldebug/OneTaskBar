@@ -22,6 +22,11 @@ inline constexpr Number kPopupSeconds{"NotificationPopupSeconds", 7, 2, 10};
 inline constexpr Number kDragSpeed{"DragGroupingSpeed", 2, 0, 2};              // calm, medium, quick
 inline constexpr Number kOverviewBackground{"OverviewBackground", 0, 0, 2};  // theme, blurred screen, blurred wallpaper
 inline constexpr Number kSwitcherMonitor{"AltTabMonitor", 1, 0, 2};          // pointer's, window's, primary
+// The folded player's width, and whether it follows the title instead.
+inline constexpr Number kMediaWidth{"NowBarMediaWidth", 164, 160, 360};
+inline constexpr const char* kMediaWidthAuto = "NowBarMediaWidthAuto";
+// Until it is chosen: the title's, unless a width was saved before there was a choice.
+inline bool MediaWidthAuto(const Json& settings) { return settings[kMediaWidthAuto].Bool(!settings.Has(kMediaWidth.key)); }
 inline constexpr Flag kSwitcherPerMonitor{"AltTabPerMonitor", false};
 inline constexpr Flag kDragTurnsPages{"StartDragPageFlip", true};
 inline constexpr Flag kTrayMenuAlone{"TrayContextHideOverflow", false};

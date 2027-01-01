@@ -51,6 +51,7 @@ struct Model {
     bool probing = false;
     // a fixture took over (Probe was called): the PC's own live sources (a Claude answer, a call...) stay out of its scenes.
     bool fixture = false;
+    std::vector<Item> live;  // the fixture's own
 };
 
 Model model;
@@ -397,6 +398,10 @@ std::vector<Item> List() {
         auto own = oriel::Items();
         items.insert(items.end(), own.begin(), own.end());
     }
+    for (auto item : model.live) {
+        Advance(item, GetTickCount64());
+        items.push_back(std::move(item));
+    }
     // the live sources, already in Kind order.
     if (!model.probing && !model.fixture) {
         const bool budsNotice = std::any_of(external.begin(), external.end(), [](const auto& item) { return item.kind == Kind::Buds; });
@@ -412,6 +417,31 @@ std::vector<Item> List() {
         }
     }
     return items;
+}
+
+void Advance(Item& item, ULONGLONG now) {
+    if (!item.counts || !item.running || now <= item.measured) return;
+    item.seconds = std::max(0.0, item.seconds + item.counts * double(now - item.measured) / 1000);
+    item.measured = now;
+    if (item.wording) item.detail = item.wording(item.seconds);
+    if (item.counts < 0 && item.total > 0) item.progress = 1 - item.seconds / item.total;
+}
+
+UINT NextLook(const Item* items, size_t count) {
+    // A moment past the change, so that the look sees the new second.
+    constexpr double kPast = 5;
+    UINT next = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const Item& item = items[i];
+        if (!item.running) continue;
+        int counts = item.counts;
+        if (item.kind == Kind::Stopwatch || item.kind == Kind::Recording) counts = 1;
+        else if (item.kind == Kind::Timer || item.kind == Kind::Countdown || item.kind == Kind::LoginCode) counts = -1;
+        const double part = item.seconds - std::floor(item.seconds);
+        const UINT wait = counts ? UINT(std::ceil((counts > 0 ? 1 - part : part) * 1000 + kPast)) : kUsualLook;
+        next = next ? std::min(next, wait) : wait;
+    }
+    return next ? std::max<UINT>(next, USER_TIMER_MINIMUM) : 0;
 }
 
 bool Any() { return !List().empty(); }
@@ -494,6 +524,11 @@ void Probe(bool show) {
         model.clock.duration = 300ll * 10000000;
         model.clock.timerStart = model.clock.watchStart = Now();
     }
+    Tell();
+}
+
+void ProbeLive(std::vector<Item> items) {
+    model.live = std::move(items);
     Tell();
 }
 

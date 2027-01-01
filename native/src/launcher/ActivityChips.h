@@ -153,6 +153,8 @@ private:
     std::map<std::wstring, std::unique_ptr<Lift>> lifts;
     bool lifted = false;
     std::wstring tickWords;  // what the row said when the clock last drew it
+    void ArmClock();
+    std::wstring RowWords() const;
     bool Still() const;
     void MakeLifts();
     bool MoveLifts();
@@ -343,6 +345,7 @@ private:
         auto& press);
     static LPARAM CheckClockBox(auto& view, int& id, bool& up);
     static void CheckClockRelease(auto& check, auto& pump);
+    static void CheckSeconds(auto& check);
     static void CheckLight(auto& check, auto& pump);
     static void CheckHoldRelease(auto& check, auto& pump, ActivityChips& view, auto& press, const int& opened);
     std::optional<bool> HandleChipPress(UINT& message, LPARAM& lParam, LRESULT& result, float& scale, float& x, auto& hit);

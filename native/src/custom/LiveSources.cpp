@@ -103,6 +103,13 @@ std::wstring Count(long long n, const wchar_t* ko, const wchar_t* en, const wcha
     if (at != std::wstring::npos) text.replace(at, 2, std::to_wstring(n));
     return text;
 }
+// The seconds were read at `now`; from there the item counts on by itself.
+void CountUp(Item& item, ULONGLONG now, std::wstring (*wording)(double)) {
+    item.counts = 1;
+    item.measured = now;
+    item.wording = wording;
+    item.detail = wording(item.seconds);
+}
 std::wstring Left(const std::wstring& time) {
     std::wstring text = loc::Say(L"%t 남음", L"%t left", L"残り %t", L"剩余 %t");
     text.replace(text.find(L"%t"), 2, time);
@@ -1144,7 +1151,7 @@ static void AddCallActivity(Json& settings, auto& items, auto& mic, bool& call) 
                 item.kind = Kind::Call;
                 item.seconds = SinceFiletime(use.since);
                 item.title = loc::Say(L"디스코드 통화 중", L"Discord call", L"Discord 通話中", L"Discord 通话中");
-                item.detail = Clock(item.seconds);
+                CountUp(item, GetTickCount64(), Clock);
                 item.icon = use.app;
                 item.key = L"discord|" + std::to_wstring(use.since);
                 items.push_back(item);
@@ -1164,7 +1171,7 @@ static void AddCallActivity(Json& settings, auto& items, auto& mic, bool& call) 
                 item.title = client == phone_calls::Client::Samsung
                     ? loc::Say(L"삼성 전화 통화 중", L"Samsung Phone call", L"Samsung 電話で通話中", L"三星电话通话中")
                     : loc::Say(L"휴대폰과 연결 통화 중", L"Phone Link call", L"スマートフォン連携で通話中", L"手机连接通话中");
-                item.detail = Clock(item.seconds);
+                CountUp(item, GetTickCount64(), Clock);
                 item.key = std::wstring(client == phone_calls::Client::Samsung ? L"phone:samsung|" : L"phone:link|") + std::to_wstring(use.since);
                 item.icon = L"shell:AppsFolder\\" + std::wstring(phone_calls::AppId(client));
                 items.push_back(item);
@@ -1417,6 +1424,8 @@ static void CollectDownloads(HRESULT& init, auto& automation, auto& lastSize, au
         it = std::any_of(downloads.begin(), downloads.end(), [&](const Download& d) { return d.path == it->first; }) ? std::next(it) : lastSize.erase(it);
 }
 
+static std::wstring FocusLeft(double seconds) { return Left(Clock(std::ceil(seconds))); }
+
 static void AddFocusSession(ULONGLONG& now, auto& items) {
     std::lock_guard<std::mutex> lock(gate);
     if (focusLength && now - focusStart >= focusLength) {
@@ -1430,7 +1439,10 @@ static void AddFocusSession(ULONGLONG& now, auto& items) {
         item.total = double(focusLength) / 1000;
         item.progress = 1 - item.seconds / item.total;
         item.title = loc::Say(L"집중 세션", L"Focus session", L"集中セッション", L"专注时段");
-        item.detail = Left(Clock(std::ceil(item.seconds)));
+        item.counts = -1;
+        item.measured = now;
+        item.wording = FocusLeft;
+        item.detail = FocusLeft(item.seconds);
         item.key = L"focus|" + std::to_wstring(focusStart);
         items.push_back(item);
     }
@@ -1508,6 +1520,12 @@ static void InspectTaskbar(HRESULT& init, auto& automation, ULONGLONG& now) {
     }
 }
 
+static std::wstring Thinking(double seconds) {
+    const long long minutes = (long long)(seconds / 60);
+    return minutes > 0 ? Count(minutes, L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟")
+                       : Count((long long)seconds, L"%d초째 생각 중", L"Thinking for %d s", L"%d 秒考え中", L"已思考 %d 秒");
+}
+
 static void AddClaudeItem(ULONGLONG& claudeSince, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now,
     auto& items) {
     Item item;
@@ -1518,9 +1536,7 @@ static void AddClaudeItem(ULONGLONG& claudeSince, std::wstring& claudeTitle, App
     item.sourceWindow = claudeOwner.handle;
     item.sourceStarted = claudeOwner.started;
     item.launchTarget = claudeOwner.executable;
-    long long minutes = (long long)(item.seconds / 60);
-    item.detail = minutes > 0 ? Count(minutes, L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟")
-                               : Count((long long)item.seconds, L"%d초째 생각 중", L"Thinking for %d s", L"%d 秒考え中", L"已思考 %d 秒");
+    CountUp(item, now, Thinking);
     item.key = L"claude|" + std::to_wstring(claudeSince);
     items.push_back(item);
 }
@@ -1703,8 +1719,14 @@ void Start() {
 
 std::vector<Item> LiveItems() {
     Start();
-    std::lock_guard<std::mutex> lock(gate);
-    return current;
+    std::vector<Item> items;
+    {
+        std::lock_guard<std::mutex> lock(gate);
+        items = current;
+    }
+    const auto now = GetTickCount64();
+    for (auto& item : items) activity::Advance(item, now);
+    return items;
 }
 
 bool CanKeepLive(Kind kind) { return kind == Kind::Buds; }

@@ -9,6 +9,7 @@
 #include "gfx/MovingPictureChecks.h"
 #include "gfx/Surface.h"
 #include "PanelProbe.h"
+#include "ui/LiveActivityView.h"
 #include "ui/Style.h"
 #include "core/CheckPart.h"
 
@@ -116,6 +117,98 @@ void ActivityChips::CheckClockRelease(auto& check, auto& pump) {
     }
 }
 
+// Every second of a running time is drawn, and when it is that second: an assistant long past its first minute, whose card
+// says the same for a minute on end, then a timer and a stopwatch, with the row refreshed now and then as it is in use.
+void ActivityChips::CheckSeconds(auto& check) {
+    constexpr int kSeconds = 5;
+    constexpr double kMostOff = 250;  // ms a shown second may be longer or shorter than a second
+    Json original;
+    data::Load(L"settings.json", original);
+    Json settings = original;
+    settings.Set("NowBarStyle", Json::Of(2.0));  // the headline chips show an assistant's time
+    check(L"Headline chips chosen", data::Save(L"settings.json", settings));
+    HMONITOR monitor = MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY);
+    for (const bool assistant : {true, false}) {
+        activity::Probe(!assistant);
+        if (assistant) {
+            activity::Item item;
+            item.kind = activity::Kind::Claude;
+            item.title = L"Claude";
+            item.key = L"check|seconds";
+            item.seconds = 150.4;
+            item.counts = 1;
+            item.measured = GetTickCount64();
+            item.detail = L"2";
+            item.wording = [](double seconds) { return std::to_wstring(int(seconds / 60)); };
+            activity::ProbeLive({item});
+        }
+        ActivityChips view([] { return Place{true, false, 0, 0, 600, 950}; }, [=] { return monitor; });
+        view.Refresh();
+        const auto words = [&] {
+            std::vector<std::wstring> all;
+            for (const auto& item : view.items) all.push_back(live_view::CompactText(item));
+            return all;
+        };
+        const auto picture = [&] {
+            const auto file = DataFolder() + L"\\seconds.png";
+            if (view.chips.empty()) return std::string();
+            // The words only: the light that runs along an assistant's foot moves whether or not they are drawn again.
+            constexpr float kFoot = 10;
+            const Box box = view.Drawn(0);
+            const float scale = view.surface->Scale(), left = box.x - view.host.x, top = box.y - view.host.y;
+            SaveProbePart(view.Handle(), RECT{LONG(left * scale), LONG(top * scale), LONG((left + box.w) * scale), LONG((top + box.h - kFoot) * scale)}, file);
+            std::ifstream stream(std::filesystem::path(file), std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(stream), {});
+        };
+        const auto run = [&](double length, auto&& each) {
+            const double end = FrameClock::Milliseconds() + length;
+            while (FrameClock::Milliseconds() < end) {
+                MSG message{};
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+                if (FrameClock::Instance().Active() && !FrameClock::Instance().Early()) FrameClock::Instance().Tick();
+                each();
+                Sleep(4);
+            }
+        };
+        run(1500, [] {});
+        const auto before = picture();
+        auto shownWords = words();
+        std::vector<std::vector<double>> changes(shownWords.size());
+        double refreshed = FrameClock::Milliseconds();
+        run(kSeconds * 1000 + 100, [&] {
+            const double now = FrameClock::Milliseconds();
+            if (!assistant && now - refreshed > 700) {
+                refreshed = now;
+                view.Refresh();
+            }
+            const auto current = words();
+            for (size_t i = 0; i < std::min(current.size(), changes.size()); ++i)
+                if (current[i] != shownWords[i]) changes[i].push_back(now);
+            shownWords = current;
+            shownWords.resize(changes.size());
+        });
+        const auto after = picture();
+        check(assistant ? L"The assistant's chip has another picture seconds later" : L"The clock chips have another picture seconds later",
+              !view.chips.empty() && !before.empty() && before != after);
+        double longest = 0, shortest = 1e9;
+        size_t fewest = changes.empty() ? 0 : changes.front().size();
+        for (const auto& one : changes) {
+            fewest = std::min(fewest, one.size());
+            for (size_t i = 1; i < one.size(); ++i) {
+                longest = std::max(longest, one[i] - one[i - 1]);
+                shortest = std::min(shortest, one[i] - one[i - 1]);
+            }
+        }
+        Log("activity", std::string(assistant ? "assistant" : "timer and stopwatch") + ": " + std::to_string(changes.size()) + " items, at least " + std::to_string(fewest) + " changes in " +
+            std::to_string(kSeconds) + " s, a second between " + std::to_string(shortest) + " and " + std::to_string(longest) + " ms");
+        check(assistant ? L"Every second of the assistant's time is shown" : L"Every second of the clocks is shown",
+              fewest + 1 >= size_t(kSeconds) && longest < 1000 + kMostOff && shortest > 1000 - kMostOff);
+    }
+    activity::ProbeLive({});
+    check(L"Settings put back after the seconds", data::Save(L"settings.json", original));
+    activity::Probe(true);
+}
+
 // The light along an answering assistant's chip, measured on the screen: how far it is behind the clock it is moved by.
 void ActivityChips::CheckLight(auto& check, auto& pump) {
     constexpr int kLooks = 40;
@@ -206,7 +299,10 @@ bool ActivityChips::CheckClock() {
         } while (GetTickCount64() < end);
     };
     activity::Probe(true);
-    if (check_part::Rest()) CheckClockRelease(check, pump);
+    if (check_part::Rest()) {
+        CheckClockRelease(check, pump);
+        CheckSeconds(check);
+    }
     if (check_part::Screen()) {
         CheckLight(check, pump);
         CheckMovingPicture(check, pump);

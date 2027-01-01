@@ -47,6 +47,8 @@ inline void Wave(ID2D1DeviceContext* context,D2D1_RECT_F shape,D2D1_COLOR_F wave
                  Com<ID2D1SolidColorBrush> (&waveBrushes)[3]){
     for (int layer = 0; layer < 3; ++layer) WaveLayer(context, shape, waveTone, waveAmount, activityTime, layer, waveBrushes[layer]);
 }
+// The folded title: its size, and where its line begins and ends in from the capsule's sides.
+inline constexpr float kTitleSize = 10, kTitleLeft = 49, kTitleRight = 12;
 template<class Spot> void Face(ID2D1DeviceContext* context,D2D1_RECT_F shape,D2D1_COLOR_F ink,ID2D1Bitmap* art,
                                const MediaSession::State& media,Marquee& capsuleTitle,Spot spot){
     const bool small = shape.right - shape.left < 84;
@@ -64,10 +66,10 @@ template<class Spot> void Face(ID2D1DeviceContext* context,D2D1_RECT_F shape,D2D
         return;
     }
     const float middle = (shape.left + shape.right) / 2 + 6;
-    const D2D1_RECT_F titleBox = D2D1::RectF(shape.left + 49, shape.top + 2, shape.right - 12, shape.top + 20);
+    const D2D1_RECT_F titleBox = D2D1::RectF(shape.left + kTitleLeft, shape.top + 2, shape.right - kTitleRight, shape.top + 20);
     static const std::wstring fallback = L"미디어";
     const auto& title = media.title.empty() ? fallback : media.title;
-    capsuleTitle.Draw(context, title, 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, titleBox, ink, true, middle);
+    capsuleTitle.Draw(context, title, kTitleSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, titleBox, ink, true, middle);
     const float keyY = shape.bottom - 13;
     auto button = [&](int id, const char* glyph, float x) {
         const bool allowed = id==1?media.canPrevious:id==2?media.canPlay:media.canNext;

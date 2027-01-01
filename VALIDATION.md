@@ -1,5 +1,15 @@
 # Validation
 
+## Automatic player width, and seconds that move every second, 2027-01-01 (not released, not installed)
+
+Program `EF667FC3BF0A7587CC8119FAC6F6EE6342A2B39F601FDFB87F3EAD63499D9D0A`. Reports in `.qa-data/laptop-0101`. No full suite, no measurement of processor or memory.
+- **Width.** The owner's picture (scale 1.0417) had a player 160.8 wide with nothing beside it: the saved `NowBarMediaWidth`, which the owner then confirmed. The entry below fixed another case. New `NowBarMediaWidthAuto`: on when neither it nor a width is saved; a width saved before stays. Automatic is 164 to 306 by the title, in all three styles. `nowbar-reference` goes through the settings file: nothing 164/306, 160 saved 160/160, 220 saved 220/220, 220 and automatic 164/306. A first run with the saved width always winning failed on the then wanted rule (`w-old`), which was replaced by this one.
+- **Seconds, cause 1 (interface 9.5):** the row skipped drawing when its words had not changed, but compared the card's words ("2 min"), not the chip's "02:45". With that put back (`sec-old2`) the chip's picture is the same five seconds later; fails in 95, passes in 100, where the row does not skip.
+- **Cause 2:** an assistant's time was worked out only when the watcher came round. It now counts on at reading (`activity::Advance`). By reading the code; the delay with a real minimized app was not measured.
+- **Cause 3:** timers were looked at every 500 ms at any moment: a shown second lasted 702 to 1437 ms (`sec-old`). The look is now when the second changes (`activity::NextLook`): 983 to 1013 ms (`sec1`). Island, top bar and its card use the same; only the chips' seconds were timed.
+- The first version of the picture check could not fail, because the running light moved in the picture; it now compares the words only.
+- Related checks (`related2`): 32 runs, 0 failed. `auto1` nowbar-reference-100 ended with 143: cut off by a 100 s limit on my command.
+
 ## The headline player on a laptop, and a shorter suite, 2027-01-01 (not released, not installed)
 
 Program `492643C5215B4112759646F74F2D975C73496D587CF23C15509F053AE570E5AB`. Reports in `.qa-data/laptop-0101`.

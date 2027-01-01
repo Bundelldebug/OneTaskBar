@@ -25,5 +25,6 @@ private:
     bool Extra(UINT message, WPARAM w, LPARAM, LRESULT&) override;
     void Leaving() override;
     void Refresh();
+    UINT NextLook() const;
 };
 }  // namespace otb

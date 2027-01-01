@@ -333,7 +333,7 @@ void DockDisplays::CheckLaptopHeadline(auto& check, const Json& original) {
                 for (int pass = 0; pass < 2; ++pass) chips.Refresh(), bar.Refresh(), PumpAlignment(200);
                 const auto box = bar.Fit(false);
                 check(L"The dock is laid out on a screen as wide as a laptop's", std::abs(across() - wide) < 1);
-                const float wanted = bar.HeadlineWidth(), gap = bar.DockLine().gap;
+                const float wanted = bar.FoldedWidth(), gap = bar.DockLine().gap;
                 char line[160];
                 snprintf(line, sizeof(line), "%s %.1f wide, %zu live: %.1f of %.1f, room %.1f, beside it %.1f", left ? "left" : "centred", across(), activity::List().size(), box.w, wanted, gap,
                          chips.Reserved(gap, wanted));

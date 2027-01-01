@@ -255,6 +255,9 @@ static std::vector<activity::Item> AppendAssistantActivity(const Json& settings,
         item.seconds = double(now - session.since) / 1000;
         if (clients[i].desktop != Desktop::None) busy |= 1u << i;
         item.title = clients[i].desktop != Desktop::None ? clients[i].name : Caption(session.window.title, clients[i].name);
+        item.counts = 1;
+        item.measured = now;
+        item.wording = Elapsed;
         item.detail = Elapsed(item.seconds);
         item.key = Lower(clients[i].name) + L"|" + std::to_wstring(session.since) + L"|" + std::to_wstring(ULONG_PTR(session.window.handle));
         item.icon = item.launchTarget = session.window.executable;

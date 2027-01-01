@@ -385,6 +385,7 @@ private:
     std::unique_ptr<LiveActivityDrop> activityDrop;
     std::unique_ptr<LiveActivityDrop> previousActivityDrop;
     std::vector<activity::Item> activities;
+    bool clockAligned = false;  // the clock's look waits for a counting activity's next second
     std::set<std::wstring> autoExpandedBuds;
     WifiWatcher::State network;
     MediaSession::State media;

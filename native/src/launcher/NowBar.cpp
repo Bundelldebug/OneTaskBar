@@ -3,6 +3,7 @@
 #include "gfx/GradientStops.h"
 #include "launcher/NowBar.h"
 #include "ui/NowPlayerLayout.h"
+#include "ui/NowPlayingFace.h"
 #include "ui/Headline.h"
 #include "ui/PillLook.h"
 #include "ui/FileDrop.h"
@@ -42,7 +43,9 @@ using draw::TextWidth;
 
 namespace {
 
-constexpr float kCompact = 44, kMargin = 12, kRadius = 22, kLeastWidth = 164, kStatusWidth = 306;
+constexpr float kCompact = 44, kMargin = 12, kRadius = 22, kLeastWidth = prefs::kMediaWidth.fallback, kStatusWidth = 306;
+// The classic capsule's title: its size, and where its line begins and ends in from the capsule's sides.
+constexpr float kTransportSize = 11.5f, kTransportLeft = 48, kTransportRight = 14;
 constexpr double kOmega = 36;
 NowBar* hooked = nullptr;
 
@@ -125,19 +128,26 @@ void NowBar::Replace() {
     if (shown && !expanded && !reorderDrag && !leavingMedia) Retarget(Fit(false), true);
 }
 
-// As long as the status capsule at the other end, or the width chosen in the settings. Where that capsule is short (no
-// battery, a small screen) a title that does not fit gets more, up to the length of a full status capsule.
-float NowBar::HeadlineWidth() const {
+// The folded capsule's words in the classic look: "title • artist" as one line.
+std::wstring NowBar::TransportTitle() const {
+    if (media.title.empty()) return L"미디어";
+    return media.artist.empty() ? media.title : media.title + L" • " + media.artist;
+}
+
+// The width chosen in the settings, or as long as the title needs: a longer title than the longest capsule has room for
+// scrolls inside it.
+float NowBar::FoldedWidth() const {
     if (widthChosen) return mediaWidth;
-    const float beside = std::max(kLeastWidth, statusWide ? statusWide() : kStatusWidth);
-    if (beside >= kStatusWidth) return beside;
-    if (!headlineMeasured || headlineTitle != media.title) {
-        headlineTitle = media.title;
-        headlineNeeds = headline::TileRight(kCompact, kStatusWidth) + 2 * headline::kTextGap +
-                        std::ceil(TextWidth(headlineTitle, headline::kTextSize, DWRITE_FONT_WEIGHT_SEMI_BOLD));
-        headlineMeasured = true;
+    if (!titleMeasured || measuredTitle != media.title || measuredArtist != media.artist) {
+        measuredTitle = media.title;
+        measuredArtist = media.artist;
+        const auto words = [](const std::wstring& text, float size) { return std::ceil(TextWidth(text, size, DWRITE_FONT_WEIGHT_SEMI_BOLD)); };
+        titleNeeds = headlineStyle    ? headline::TileRight(kCompact, kStatusWidth) + 2 * headline::kTextGap + words(media.title, headline::kTextSize)
+                     : referenceStyle ? now_playing::kTitleLeft + now_playing::kTitleRight + words(media.title, now_playing::kTitleSize)
+                                      : kTransportLeft + kTransportRight + words(TransportTitle(), kTransportSize);
+        titleMeasured = true;
     }
-    return std::clamp(headlineNeeds, beside, kStatusWidth);
+    return std::clamp(titleNeeds, kLeastWidth, std::max(kStatusWidth, statusWide ? statusWide() : 0.f));
 }
 
 NowBar::Box NowBar::FitPopupCover(bool& open, MONITORINFO& info, float& scale, float& screenWidth, float& zoom) const {
@@ -156,11 +166,10 @@ NowBar::Box NowBar::FitPopupCover(bool& open, MONITORINFO& info, float& scale, f
     }
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
     float gap = style::DockBottomLeft() ? live_layout::CentreRoom(screenWidth) : std::max(1.f, startX - 24);
-    const float wanted = headlineStyle ? HeadlineWidth() : mediaWidth;
+    const float wanted = FoldedWidth();
     float taken = reserve ? reserve(gap, wanted) : 0.f;
     float limit = std::max(1.f, std::min(wanted, gap - taken));
-    // Both styles keep the width chosen in the settings (NowBarMediaWidth): a short title no longer shrinks the capsule,
-    // and a long one scrolls inside it. Only a lack of room makes it smaller.
+    // A long title scrolls inside. Only a lack of room makes the capsule smaller than that.
     float compact = referenceStyle ? limit : limit < 84 ? std::min(kCompact, limit) : limit;
     const float foldedHeight = kCompact;
     float popupWidth = std::max(1.f, std::min(400.f, screenWidth - 24));
@@ -346,14 +355,14 @@ void NowBar::ResolveMediaBesideTray(auto& settings, bool& wanted) {
         float length = 0.f;
         if (wanted && !inside) {
             if (style::DockVertical()) length = sideCapsule ? 88.f : 44.f;
-            else length = headlineStyle ? HeadlineWidth() : mediaWidth;
+            else length = FoldedWidth();
         }
         if (style::DockBottomLeft() && enabled && !concealed) {
             const auto screen = Screen();
             const float room = live_layout::CentreRoom((screen.rcMonitor.right - screen.rcMonitor.left) / surface->Scale());
             // CentreRoom is a planning limit; reserve only the pieces actually shown.
             length = wanted ? Fit(false).w : 0.f;
-            if (reserve) length += reserve(room, !wanted ? 0.f : headlineStyle ? HeadlineWidth() : mediaWidth);
+            if (reserve) length += reserve(room, !wanted ? 0.f : FoldedWidth());
         }
         spaceChanged(length);
     }
@@ -384,9 +393,9 @@ void NowBar::Refresh() {
     if (outputOrigin && outputOrigin->Active()) return;
     outlined = settings["NowBarOutline"].Bool(true);
     hoverOpen = settings["NowBarHoverOpen"].Bool(true);
-    mediaWidth = float(std::clamp(settings["NowBarMediaWidth"].Number(164), 160.0, 360.0));
-    widthChosen = settings.Has("NowBarMediaWidth");
-    headlineMeasured = false;  // the font or the language may have changed too
+    mediaWidth = float(prefs::kMediaWidth.Read(settings));
+    widthChosen = !prefs::MediaWidthAuto(settings);
+    titleMeasured = false;  // the font or the language may have changed too
     RefreshSampleMedia(settings);
     bool wanted = enabled && media.active && !concealed && !(yielded && yielded());
     ResolveMediaBesideTray(settings, wanted);
@@ -899,15 +908,14 @@ void NowBar::StepCoverSwap() {
 
 void NowBar::DrawTransportTitle(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& miniKeys, ID2D1DeviceContext*& context,
     D2D1_RECT_F& realShape, bool& shrunk, bool& side, float& centerY, float& left) {
-    std::wstring title = media.title.empty() ? L"미디어" : media.title;
-    // "title • artist" as one line, the same type throughout.
-    if (!media.title.empty() && !media.artist.empty()) title += L" • " + media.artist;
+    const std::wstring title = TransportTitle();
     // the title raised a little, and previous / play·pause / next under it.
     bool twoLine = !side && media.active;
     if (expanded) capsuleTitle.Rest();
     else if (twoLine)
         // The title and the keys under it share the room right of the cover, both centred in it.
-        capsuleTitle.Draw(context, title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 38, centerY - 19, shape.right - 14, centerY - 3), light, true);
+        capsuleTitle.Draw(context, title, kTransportSize, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                          D2D1::RectF(shape.left + kTransportLeft, centerY - 19, shape.right - kTransportRight, centerY - 3), light, true);
     else capsuleTitle.Draw(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 36, centerY - 12, shape.right - 10, centerY + 12), light, false);
     if (twoLine && !expanded) {
         float k = shrunk ? current.h / kCompact : 1.f;
@@ -918,7 +926,7 @@ void NowBar::DrawTransportTitle(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, a
         };
         const char* marks[3] = {"previous", media.playing ? "pause" : "play", "next"};
         int ids[3] = {kMiniPrevious, kMiniPlay, kMiniNext};
-        float middle = (left + 38 + shape.right - 14) / 2;
+        float middle = (shape.left + kTransportLeft + shape.right - kTransportRight) / 2;
         for (int i = 0; i < 3; ++i) {
             // larger keys (15 / 14), further apart, with larger presses.
             D2D1_POINT_2F at = D2D1::Point2F(middle + (i - 1) * 34.f, centerY + 9);

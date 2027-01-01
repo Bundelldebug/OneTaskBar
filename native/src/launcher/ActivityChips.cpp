@@ -526,11 +526,25 @@ void ActivityChips::SetDiscTimer(bool active) {
     });
 }
 
-void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
-    bool running = false;
-    for (size_t i = 0; i < chips.size(); ++i) running = running || items[i].running;
-    if (running) SetTimer(surface->Handle(), kClock, open >= 0 && openKind == activity::Kind::Stopwatch ? 100 : 500, nullptr);
+// The next look is when a shown second changes, however often the row is refreshed meanwhile.
+void ActivityChips::ArmClock() {
+    constexpr UINT kTenths = 100;  // an open stopwatch shows them
+    UINT wait = activity::NextLook(items.data(), std::min(chips.size(), items.size()));
+    if (wait && open >= 0 && openKind == activity::Kind::Stopwatch) wait = std::min(wait, kTenths);
+    if (wait) SetTimer(surface->Handle(), kClock, wait, nullptr);
     else KillTimer(surface->Handle(), kClock);
+}
+
+// What the row says now: the chips' own words as well as the card's.
+std::wstring ActivityChips::RowWords() const {
+    std::wstring words;
+    for (const auto& item : items)
+        words += activity::Key(item) + L"\t" + live_view::CompactText(item) + L"\t" + item.title + L"\t" + item.detail + L"\t" + (item.running ? L"1" : L"0") + L"\n";
+    return words;
+}
+
+void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
+    ArmClock();
     SetDiscTimer(NeedsFrames());
     PlaceWindow();
     Paint();
@@ -2000,18 +2014,13 @@ void ActivityChips::Tick() {
         Refresh();
         return;
     }
+    ArmClock();
     if (!leaving.empty()) Animate();
     if (!shown || FrameClock::Instance().Running(this) || FrameClock::Instance().Running(&growTime)) return;
     // The same words as on the last tick: nothing to draw. What has a dial of its own is always drawn.
-    std::wstring words;
-    for (const auto& item : items) {
-        if (!activity::Live(item.kind) || item.progress >= 0 || item.total > 0) {
-            words.clear();
-            break;
-        }
-        words += activity::Key(item) + L"\t" + item.title + L"\t" + item.detail + L"\t" + (item.running ? L"1" : L"0") + L"\n";
-    }
-    if (lifted && Still() && !words.empty() && words == tickWords) return;
+    const bool dial = std::any_of(items.begin(), items.end(), [](const auto& item) { return !activity::Live(item.kind) || item.progress >= 0 || item.total > 0; });
+    std::wstring words = RowWords();
+    if (lifted && Still() && !dial && words == tickWords) return;
     tickWords = std::move(words);
     Paint();
 }

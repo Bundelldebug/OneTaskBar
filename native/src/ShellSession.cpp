@@ -1339,7 +1339,7 @@ struct ShellSession {
             if (island) {
                 island->Refresh();
             }
-        } else if (key == "ShowNowBar" || key == "NowBarStyle" || key == "NowBarLargeCover" || key == "NowBarSideCapsule" || key == "NowBarStack" || key == "NowBarOutline" || key == "NowBarMediaWidth" || key == "NowBarRound" || key == "NowBarOpen" || key == "NowBarDummy" || key == "NowBarDummyMedia" ||
+        } else if (key == "ShowNowBar" || key == "NowBarStyle" || key == "NowBarLargeCover" || key == "NowBarSideCapsule" || key == "NowBarStack" || key == "NowBarOutline" || key == prefs::kMediaWidth.key || key == prefs::kMediaWidthAuto || key == "NowBarRound" || key == "NowBarOpen" || key == "NowBarDummy" || key == "NowBarDummyMedia" ||
                    key.rfind("Live", 0) == 0) {
             if(key=="NowBarLargeCover" && top)top->ReloadHomePlayerMode();
             if (key == "LivePill") {

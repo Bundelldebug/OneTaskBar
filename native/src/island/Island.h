@@ -282,7 +282,7 @@ private:
     float levelShown = 0;      // the level pill's fill, 0..100, easing to the value
     Content content;
     std::vector<Spot> spots;
-    UINT clockPeriod = 0;
+    ULONGLONG clockDue = 0;  // when the next look at the running times is (GetTickCount64), 0 without one
     HHOOK outside = nullptr;
     double renderMs = 0;
     int renderCount = 0;

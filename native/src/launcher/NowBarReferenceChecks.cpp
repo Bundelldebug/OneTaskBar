@@ -413,7 +413,8 @@ void NowBar::CheckHeadline(auto& check, auto& bar, const auto& cover, auto& capt
     const float chosen = bar.Fit(false).w;
     bar.widthChosen = false;
     bar.statusWide = [] { return 297.f; };
-    check(L"Headline is as long as the status capsule", chosen == 164 && std::abs(bar.Fit(false).w - 297) < 1);
+    const float brief = bar.Fit(false).w;
+    check(L"Headline is no longer than a short title needs", chosen == 164 && brief >= 164 && brief < 297 - 1);
     bar.Replace();
     PumpReference(900);
     capture(L"headline-long");
@@ -446,22 +447,80 @@ int NowBar::TitlePixels(auto& bar, float top, float bottom) {
     return letters;
 }
 
+// The width setting, through the settings file: automatic until something is saved, a width saved before there was a choice
+// is kept, and the switch decides over both.
+void NowBar::CheckWidthSetting(auto& check, auto& bar, const std::wstring& lengthy, auto& capture) {
+    const std::wstring before = bar.media.title;
+    Json original;
+    data::Load(L"settings.json", original);
+    struct Case {
+        const char* name;
+        int width;      // saved, or 0
+        int automatic;  // saved, or -1
+        float expected; // or 0: the title's
+    };
+    constexpr float kSaved = 220;
+    const Case cases[] = {{"nothing", 0, -1, 0}, {"lowest width", prefs::kMediaWidth.low, -1, float(prefs::kMediaWidth.low)}, {"a width", int(kSaved), -1, kSaved},
+                          {"a width, automatic", int(kSaved), 1, 0}, {"a width, not automatic", int(kSaved), 0, kSaved},
+                          {"not automatic", 0, 0, float(prefs::kMediaWidth.fallback)}};
+    for (const int style : {2, 1, 0}) {
+        for (const auto& one : cases) {
+            Json settings = original;
+            settings.Set("NowBarStyle", Json::Of(double(style)));
+            settings.Remove(prefs::kMediaWidth.key);
+            settings.Remove(prefs::kMediaWidthAuto);
+            if (one.width) settings.Set(prefs::kMediaWidth.key, Json::Of(double(one.width)));
+            if (one.automatic >= 0) settings.Set(prefs::kMediaWidthAuto, Json::Of(one.automatic > 0));
+            check(L"Width setting saved", data::Save(L"settings.json", settings));
+            style::Reload();
+            bar.media.title = L"sans.";
+            bar.Refresh();
+            const float small = bar.Fit(false).w;
+            const bool looked = !one.width && one.automatic < 0;  // the rest differ only in what was saved
+            if (looked) PumpReference(700);
+            const bool drawnSmall = std::abs(bar.current.w - small) < 1;
+            if (looked) capture(style == 2 ? L"width-auto-short-headline" : style ? L"width-auto-short-new" : L"width-auto-short-classic");
+            if (looked) {
+                bar.media.title = L"Surface Laptop Ultra | Stepping";
+                bar.Refresh();
+                PumpReference(700);
+                const float middle = bar.Fit(false).w;
+                check(L"The automatic width shows a title of middle length whole", middle > small && middle < 306 && !bar.capsuleTitle.Moving());
+            }
+            bar.media.title = lengthy;
+            bar.Refresh();
+            const float large = bar.Fit(false).w;
+            if (looked) PumpReference(700);
+            const bool drawnLarge = std::abs(bar.current.w - large) < 1;
+            if (looked) capture(style == 2 ? L"width-auto-long-headline" : style ? L"width-auto-long-new" : L"width-auto-long-classic");
+            Log("nowbar", "width setting, style " + std::to_string(style) + ", " + one.name + ": short title " + std::to_string(small) + ", long title " + std::to_string(large));
+            if (one.expected > 0) check(L"A saved width is kept for every title", std::abs(small - one.expected) < 1 && std::abs(large - one.expected) < 1);
+            else check(L"The automatic width follows the title", small < large - 50 && small >= prefs::kMediaWidth.low);
+            if (looked) check(L"The capsule on the screen takes the new title's length", drawnSmall && drawnLarge);
+        }
+    }
+    check(L"Settings put back", data::Save(L"settings.json", original));
+    style::Reload();
+    bar.media.title = before;
+    bar.Refresh();
+    PumpReference(700);
+}
+
 // A long title: one title on the screen while it moves, and room for it where the status capsule is short.
 void NowBar::CheckHeadlineTitle(auto& check, auto& bar, auto& capture) {
     const std::wstring brief = bar.media.title;
     const std::wstring lengthy = L"긴 제목은 고정된 나우바 안에서 자동으로 흐릅니다 · A long media title remains inside a fixed width capsule";
     bar.statusWide = [] { return 165.f; };
-    const float little = bar.Fit(false).w;
     bar.media.title = lengthy;
     const float roomy = bar.Fit(false).w;
-    Log("nowbar", "headline beside a status capsule of 165: short title " + std::to_string(little) + ", long title " + std::to_string(roomy));
-    check(L"A short headline title keeps the status capsule's length", std::abs(little - 165) < 1);
+    Log("nowbar", "headline beside a status capsule of 165: long title " + std::to_string(roomy));
     check(L"A long headline title is not held to a short status capsule", roomy > 300);
     bar.Replace();
     PumpReference(900);
     check(L"The capsule on the screen has that length", std::abs(bar.current.w - roomy) < 1 && capture(L"headline-long-title"));
     bar.widthChosen = true;
     check(L"A width chosen in the settings holds for a long title too", std::abs(bar.Fit(false).w - bar.mediaWidth) < 1);
+    CheckWidthSetting(check, bar, lengthy, capture);
     bar.widthChosen = false;
     for (const int style : {2, 0}) {
         data::SetPreferenceNumber("NowBarStyle", style);

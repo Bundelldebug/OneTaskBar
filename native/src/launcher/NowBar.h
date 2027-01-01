@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "system/MediaSession.h"
+#include "settings/PrefSpecs.h"
 #include "ui/MediaCard.h"
 
 namespace otb {
@@ -248,13 +249,14 @@ private:
     custom::Rubber rubber;       // the held capsule's pull
     bool reorderDrag = false;    // the held capsule is being moved to another place
     bool outlined = true;        // NowBarOutline
-    float mediaWidth = 164;      // NowBarMediaWidth
-    bool widthChosen = false;    // it is in the settings
-    float HeadlineWidth() const;
-    // The length the headline capsule needs to show this title whole.
-    mutable std::wstring headlineTitle;
-    mutable float headlineNeeds = 0;
-    mutable bool headlineMeasured = false;
+    float mediaWidth = float(prefs::kMediaWidth.fallback);  // NowBarMediaWidth
+    bool widthChosen = false;    // that width is used, not the title's
+    float FoldedWidth() const;
+    std::wstring TransportTitle() const;
+    // The length the folded capsule needs to show this title whole.
+    mutable std::wstring measuredTitle, measuredArtist;
+    mutable float titleNeeds = 0;
+    mutable bool titleMeasured = false;
     // the capsule leaving (it draws in and closes before the window goes).
     bool leavingMedia = false, leaveDone = false;
     double leaveTime = 0;
@@ -330,6 +332,7 @@ private:
     std::optional<bool> HandleMediaRelease(UINT& message, float& x, auto& hit);
     std::optional<bool> HandleMediaTimer(UINT& message, WPARAM& wParam);
     static void CheckHeadline(auto& check, auto& bar, const auto& cover, auto& capture);
+    static void CheckWidthSetting(auto& check, auto& bar, const std::wstring& lengthy, auto& capture);
     static void CheckHeadlineTitle(auto& check, auto& bar, auto& capture);
     static int TitlePixels(auto& bar, float top, float bottom);
     static void ExerciseRibbonFrames(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar,

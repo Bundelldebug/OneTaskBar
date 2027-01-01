@@ -1233,7 +1233,7 @@ static void AddBarWidgetRows(auto& writer, auto& rows) {
     rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일", L"삼성 헤드라인"},
                          [writer] { const int v = writer.prefs().Int("NowBarStyle", 1); return v == 2 ? 2 : v == 0 ? 1 : 0; },
                          [writer](int value) { writer.Set("NowBarStyle", value == 2 ? 2 : value == 0 ? 1 : 0); }));
-    rows.back().detail = L"새 나우바는 고정 너비, 자동으로 흐르는 제목과 재생 중에만 나타나는 웨이브를 사용합니다";
+    rows.back().detail = L"새 나우바는 자동으로 흐르는 제목과 재생 중에만 나타나는 웨이브를 사용합니다";
     rows.push_back(Choice(writer, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
     rows.push_back(Pref(writer, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
     rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
@@ -1250,7 +1250,12 @@ static void AddBarWidgetRows(auto& writer, auto& rows) {
                          [writer] { return std::clamp(writer.prefs().Int("NowBarOpen", 0), 0, 2); }, [writer](int value) { writer.Set("NowBarOpen", value); }));
     rows.back().visible = [writer] { return writer.prefs().Int("NowBarStack", 0) == 0; };
     rows.back().detail = L"가운데는 화면 가운데에 오는 항목을 펼칩니다. 왼쪽 작업 표시줄이 길어 가운데에 닿지 못하면 맨 왼쪽 항목을 펼칩니다";
-    rows.push_back(PrefSlider(writer, L"미디어 플레이어 너비", "play", "NowBarMediaWidth", 164, 160, 360, 10, L"px"));
+    const auto automatic = [writer] { return prefs::MediaWidthAuto(writer.prefs().Snapshot()); };
+    rows.push_back(Toggle(L"미디어 플레이어 너비 자동", L"제목이 길면 늘어나고 짧으면 줄어듭니다. 끄면 너비를 직접 정합니다", [automatic] { return automatic() ? 1 : 0; },
+                          [writer](int value) { writer.Set(prefs::kMediaWidthAuto, value != 0); }));
+    rows.push_back(PrefSlider(writer, L"미디어 플레이어 너비", "play", prefs::kMediaWidth.key, prefs::kMediaWidth.fallback, prefs::kMediaWidth.low,
+                              prefs::kMediaWidth.high, 10, L"px"));
+    rows.back().visible = [automatic] { return !automatic(); };
     rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
     rows.push_back(Pref(writer, L"나우바 윤곽선", L"미디어 플레이어와 다른 나우바 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
 }

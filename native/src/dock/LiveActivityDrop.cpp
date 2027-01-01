@@ -36,8 +36,13 @@ void LiveActivityDrop::Show(const activity::Item& value, float center, LiveActiv
     }
     CompanionResumed();
 }
+// When the card's second changes, and never later than the usual look: its activity may be gone.
+UINT LiveActivityDrop::NextLook() const {
+    const UINT next = activity::NextLook(&item, 1);
+    return next ? std::min(next, activity::kUsualLook) : activity::kUsualLook;
+}
 void LiveActivityDrop::CompanionResumed() {
-    SetTimer(Handle(), kLook, 500, nullptr);
+    SetTimer(Handle(), kLook, NextLook(), nullptr);
     if (live_view::LoadingBar(item)) frame_timer::Start(Handle(), kBar);
     else frame_timer::Stop(Handle(), kBar);
 }
@@ -94,6 +99,7 @@ void LiveActivityDrop::Refresh() {
         const bool changed = live_view::LoadingBar(item) != live_view::LoadingBar(current);
         item = current;
         if (changed) CompanionResumed();
+        else SetTimer(Handle(), kLook, NextLook(), nullptr);
         Render();
         return;
     }

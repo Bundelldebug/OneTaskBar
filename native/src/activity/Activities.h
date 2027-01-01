@@ -55,7 +55,18 @@ struct Item {
     HWND sourceWindow = nullptr;
     // Set only for a provider-observed operation in this particular window, not a process-wide signal.
     unsigned long long sourceStarted = 0;
+    // A watcher looks when it can, the time goes on meanwhile: `seconds` was right at `measured` (GetTickCount64) and goes
+    // up (1) or down (-1) from there, with `wording` giving the detail for it where that holds the time. 0: it stands.
+    int counts = 0;
+    ULONGLONG measured = 0;
+    std::wstring (*wording)(double seconds) = nullptr;
 };
+// Brings a counting item to this moment.
+void Advance(Item& item, ULONGLONG now);
+// How long until a view of these has something new to show, in ms: the running one whose second changes first, or the
+// usual look for one that does not count. 0 when nothing runs.
+constexpr UINT kUsualLook = 500;
+UINT NextLook(const Item* items, size_t count);
 // true for the kinds custom/LiveSources gives.
 inline bool Live(Kind kind) { return kind >= Kind::Call; }
 // A press acts at once instead of opening a card: the helper's tab, Prism's record, a sign-in code (copied), the stash.
@@ -115,6 +126,8 @@ void Shutdown();
 
 // A running 5 minute timer and stopwatch of the probe's own (false: gone again), whatever the Clock app holds.
 void Probe(bool show);
+// With Probe: live sources of the check's own, shown as the watchers' are.
+void ProbeLive(std::vector<Item> items);
 
 // --activity-test: reads a made-up Clock file and watches a recording; true when all of it holds.
 bool SelfTest(std::string& report);

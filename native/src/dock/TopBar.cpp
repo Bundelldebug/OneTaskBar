@@ -44,6 +44,7 @@ namespace {
 
 float ClockSize() { return style::dexStyle && style::Version() != 95 ? 14.f : 11.5f; }
 float DateSize() { return style::dexStyle && style::Version() != 95 ? 12.5f : 11.5f; }
+constexpr UINT kClockLook = 1000;  // ms between looks at the clock
 constexpr UINT_PTR kClockTimer = 1, kLanguageTimer = 2, kWifiTimer = 3, kInkTimer = 4;
 constexpr UINT kInkMessage = WM_APP + 150, kBarMessage = WM_APP + 151;
 enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus, kWorldClock, kClipboard, kUpdate };
@@ -141,7 +142,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
     Layout();
     left->Show();
     right->Show();
-    SetTimer(right->Handle(), kClockTimer, 1000, nullptr);
+    SetTimer(right->Handle(), kClockTimer, kClockLook, nullptr);
     otb_battery_watch(right->Handle());
     SetTimer(right->Handle(), kLanguageTimer, OnBattery() ? 1500 : 700, nullptr);
     SetTimer(right->Handle(), kWifiTimer, OnBattery() ? 30000 : 10000, nullptr);
@@ -736,6 +737,11 @@ void TopBar::UpdateCompanionTime() {
     SYSTEMTIME now{};
     GetLocalTime(&now);
     if (!probe&&!activities.empty()) ReadActivities();
+    // With something counting beside the clock, the next look is when its second changes.
+    const UINT next = activity::NextLook(activities.data(), activities.size());
+    const UINT look = next ? std::min(next, kClockLook) : kClockLook;
+    if (look != kClockLook || clockAligned) SetTimer(right->Handle(), kClockTimer, look, nullptr);
+    clockAligned = look != kClockLook;
     const DWORD previous = foregroundPid;
     if (!concealed && style::companionBar) ForegroundName();
     if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid ||

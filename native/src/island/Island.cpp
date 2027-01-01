@@ -286,7 +286,7 @@ void Island::UpdateClocks() {
     if (!IsWindowVisible(surface.Handle()) || (outputOrigin && outputOrigin->Active())) {
         for (UINT_PTR timer : {kBars, kScroll}) frame_timer::Stop(surface.Handle(), timer);
         KillTimer(surface.Handle(), kClock);
-        clockPeriod = 0;
+        clockDue = 0;
         return;
     }
     UpdateBars();
@@ -294,22 +294,30 @@ void Island::UpdateClocks() {
     UINT clock = 0;
     const activity::Item* item = Activity(content.source);
     if (item && item->kind != activity::Kind::External && item->running && (content.kind == Kind::Compact || content.kind == Kind::Card))
-        clock = content.kind == Kind::Card && content.source == Source::Stopwatch ? 100 : 500;
+        clock = content.kind == Kind::Card && content.source == Source::Stopwatch ? 100 : activity::NextLook(item, 1);
     else if (content.kind == Kind::Card && content.source == Source::Media && media.playing)
         clock = 500;
     if (squircled && content.kind == Kind::Card) {
         for (size_t i = 1; i < std::min(deckSources.size(), size_t(3)); ++i) {
             const auto* header = Activity(deckSources[i]);
-            if (header && header->kind != activity::Kind::External && header->running) clock = clock ? std::min(clock, 500u) : 500;
+            if (header && header->kind != activity::Kind::External && header->running) {
+                const UINT next = activity::NextLook(header, 1);
+                clock = clock ? std::min(clock, next) : next;
+            }
         }
     }
     // The pill's day shows the timers and what plays: once a second while it is open.
     if (content.kind == Kind::Dashboard) clock = 1000;
-    if (clock != clockPeriod) {
-        clockPeriod = clock;
-        if (clock) SetTimer(surface.Handle(), kClock, clock, nullptr);
-        else KillTimer(surface.Handle(), kClock);
+    if (!clock) {
+        KillTimer(surface.Handle(), kClock);
+        clockDue = 0;
+        return;
     }
+    // A look already set for earlier stands: the list may be older than this moment, and a look is never put off.
+    const ULONGLONG due = GetTickCount64() + clock;
+    if (clockDue && clockDue <= due) return;
+    clockDue = due;
+    SetTimer(surface.Handle(), kClock, clock, nullptr);
 }
 
 void Island::MeasureIslandContent(const size_t& previousHeaders) {
@@ -380,6 +388,7 @@ bool Island::RefreshIslandSurface() {
 }
 
 bool Island::UpdateContentKind(WPARAM& wParam) {
+    if (wParam == kClock) clockDue = 0;
     if (wParam == kClock && (!fixedProbe || probeActivities)) {
         activities = activity::List();
         if ((content.kind == Kind::Compact || content.kind == Kind::Card) && !Present(content.source)) {
@@ -387,6 +396,7 @@ bool Island::UpdateContentKind(WPARAM& wParam) {
             return true;
         }
     }
+    if (wParam == kClock) UpdateClocks();
     // Nothing to draw while a fullscreen window has the island hidden.
     if (IsWindowVisible(surface.Handle()) && !FrameClock::Instance().Running(this)) Render();
     return true;
@@ -451,7 +461,7 @@ std::optional<bool> Island::HandleIslandWindow(UINT& message, WPARAM& wParam, LP
             CancelHold();
             for (UINT_PTR timer : {kBars, kScroll}) frame_timer::Stop(surface.Handle(), timer);
             KillTimer(surface.Handle(), kClock);
-            clockPeriod = 0;
+            clockDue = 0;
             headlinePlayer.Stop(surface.Handle());
             FrameClock::Instance().Stop(this);
             compactMask.Reset();
